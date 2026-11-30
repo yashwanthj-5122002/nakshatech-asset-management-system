@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from io import BytesIO
 
 from fastapi import APIRouter, Depends, File, HTTPException,Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Literal
@@ -19,6 +21,7 @@ from app.modules.employee_portal.service import record_audit
 from app.modules.finance.schemas import FinanceClientCreateRequest
 from app.modules.finance.service import client_payload
 from app.modules.operations.lifecycle_models import ProjectReworkCycle
+from app.modules.operations.lifecycle_service import complete_rework_operation, is_client_feedback_rework, sync_rework_cycle_with_packages
 from app.modules.operations.models import OrthoWorkPackage
 from app.modules.operations.schemas import (
     WorkflowDailyActivity,
@@ -46,7 +49,7 @@ from app.modules.operations.schemas import (
     WorkflowWorkAllocation,
 )
 from app.modules.operations import production_allocation, production_items, assignment_review, cld_bulk_delivery
-from app.modules.operations.models import WorkPackageItem
+from app.modules.operations.models import WorkPackageItem, WorkPackageItemActivity
 from app.modules.operations.workflow_service import (
     ADMIN_ROLE,
     BD_ROLE,
@@ -105,6 +108,49 @@ def _role(auth: CurrentAuth) -> str:
 def _roles(auth: CurrentAuth, *roles: str) -> None:
     if _role(auth) not in set(roles):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permission for this workflow action")
+
+
+def _guard_bd_feedback_file_setup(db: Session, package_id: int, *, selected_from_source: bool = False) -> None:
+    """Keep BD feedback file creation within its verified original-file selection flow."""
+    package = db.get(OrthoWorkPackage, package_id)
+    if package is None or package.rework_cycle_id is None:
+        return
+    cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
+    if not is_client_feedback_rework(cycle):
+        return
+    legacy_started = bool(package.current_stage != "not_started" or package.daily_updates or package.reviews)
+    has_active_files = db.scalar(select(WorkPackageItem.id).where(
+        WorkPackageItem.work_package_id == package.id,
+        WorkPackageItem.is_active.is_(True),
+    ).limit(1)) is not None
+    if legacy_started and not has_active_files:
+        raise ValueError(
+            "This client-feedback rework already contains legacy activity. "
+            "Its existing history cannot be converted automatically to file tracking."
+        )
+    if not selected_from_source:
+        raise ValueError(
+            "For BD client negative-feedback rework, select client-rejected original files "
+            "using the Rework File Setup on the assigned work package."
+        )
+
+
+def _sync_bd_feedback_file_rework(db: Session, *, actor, package_id: int, event: str) -> None:
+    """Sync only BD client correction cycles after existing file-level actions.
+
+    Internal QC/QA rework and normal file actions are never changed.
+    """
+    package = db.get(OrthoWorkPackage, package_id)
+    if package is None or package.rework_cycle_id is None:
+        return
+    cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
+    if not is_client_feedback_rework(cycle):
+        return
+    db.flush()
+    sync_rework_cycle_with_packages(
+        db, actor=actor, cycle_id=cycle.id,
+        note=f"Client feedback file workflow: {event} ({package.package_code})",
+    )
 
 
 def _error(exc: Exception) -> HTTPException:
@@ -400,6 +446,142 @@ def workflow_team_setup(
     return {"project_id": project_id, "workflow_status": workflow.status, "roles_by_user": roles_by_user}
 
 
+class BDFeedbackFileChoice(BaseModel):
+    source_item_id: int = Field(gt=0)
+    planned_quantity: Decimal = Field(gt=0)
+    planned_unit: str = Field(min_length=1, max_length=30)
+
+
+class BDFeedbackFileSetup(BaseModel):
+    files: list[BDFeedbackFileChoice] = Field(min_length=1, max_length=500)
+
+
+def _bd_feedback_setup_package(db: Session, *, actor, package_id: int, lock: bool = False) -> tuple[OrthoWorkPackage, ProjectReworkCycle, OrthoWorkPackage]:
+    """Strict BD negative-feedback only; never grant access to normal QC/QA rework."""
+    package = db.get(OrthoWorkPackage, package_id, with_for_update=lock)
+    if package is None or package.rework_cycle_id is None:
+        raise ValueError("Client-feedback rework package not found")
+    cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
+    if not is_client_feedback_rework(cycle):
+        raise ValueError("This action is only available for BD client negative-feedback rework")
+    if cycle.status != "REWORK_PRODUCTION" or cycle.closed_at is not None:
+        raise ValueError("Rework file setup is available only during Rework Production")
+    if actor.id != cycle.team_leader_user_id or actor.id != package.team_leader_user_id:
+        raise PermissionError("Only the Team Lead assigned to this client rework can select files")
+    source = db.get(OrthoWorkPackage, package.rework_of_package_id) if package.rework_of_package_id else None
+    if source is None or source.project_id != package.project_id or source.rework_cycle_id is not None:
+        raise ValueError("Rework must be linked to a valid original package of the same project")
+    _guard_bd_feedback_file_setup(db, package.id, selected_from_source=True)
+    return package, cycle, source
+
+
+@router.get("/ortho/work-packages/{work_package_id}/bd-feedback-source-files")
+def workflow_bd_feedback_source_files(
+    work_package_id: int,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    _roles(auth, EMPLOYEE_ROLE)
+    _ensure_package_project(db, auth, work_package_id)
+    package, cycle, source = _bd_feedback_setup_package(db, actor=auth.user, package_id=work_package_id)
+    original_files = list(db.scalars(select(WorkPackageItem).where(
+        WorkPackageItem.work_package_id == source.id,
+        WorkPackageItem.is_active.is_(True),
+    ).order_by(WorkPackageItem.sequence_no.asc(), WorkPackageItem.id.asc())).all())
+    existing = set(db.scalars(select(WorkPackageItem.item_number).where(
+        WorkPackageItem.work_package_id == package.id,
+    )).all())
+    return {
+        "package_id": package.id,
+        "cycle_number": cycle.cycle_number,
+        "source_package_code": source.package_code,
+        "target_quantity": float(package.area) if package.area is not None else None,
+        "target_unit": package.area_unit,
+        "files": [{
+            "id": row.id,
+            "item_number": row.item_number,
+            "item_name": row.item_name,
+            "planned_quantity": float(row.planned_quantity) if row.planned_quantity is not None else None,
+            "planned_unit": row.planned_unit,
+            "already_selected": row.item_number in existing,
+        } for row in original_files],
+    }
+
+
+@router.post("/ortho/work-packages/{work_package_id}/bd-feedback-files", status_code=status.HTTP_201_CREATED)
+def workflow_bd_feedback_setup_files(
+    work_package_id: int,
+    payload: BDFeedbackFileSetup,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    _roles(auth, EMPLOYEE_ROLE)
+    _ensure_package_project(db, auth, work_package_id)
+    try:
+        package, cycle, source = _bd_feedback_setup_package(db, actor=auth.user, package_id=work_package_id, lock=True)
+        source_ids = [entry.source_item_id for entry in payload.files]
+        if len(set(source_ids)) != len(source_ids):
+            raise ValueError("The same original file cannot be selected twice")
+        originals = list(db.scalars(select(WorkPackageItem).where(
+            WorkPackageItem.work_package_id == source.id,
+            WorkPackageItem.id.in_(source_ids),
+            WorkPackageItem.is_active.is_(True),
+        )).all())
+        original_by_id = {item.id: item for item in originals}
+        if len(original_by_id) != len(source_ids):
+            raise ValueError("Every selected file must belong to the linked original package")
+        if db.scalar(select(WorkPackageItemActivity.id).join(
+            WorkPackageItem, WorkPackageItem.id == WorkPackageItemActivity.work_package_item_id,
+        ).where(WorkPackageItem.work_package_id == package.id).limit(1)) is not None:
+            raise ValueError("Cannot add files after activities have started for this rework package")
+        current_files = list(db.scalars(select(WorkPackageItem).where(
+            WorkPackageItem.work_package_id == package.id,
+        )).all())
+        current_total = sum((Decimal(str(item.planned_quantity or 0)) for item in current_files if item.is_active), Decimal("0"))
+        entries = []
+        planned_total = Decimal("0")
+        selected_numbers = {item.item_number for item in current_files}
+        for entry in payload.files:
+            original = original_by_id[entry.source_item_id]
+            if original.item_number in selected_numbers:
+                raise ValueError(f"File {original.item_number} is already assigned to this rework package")
+            selected_numbers.add(original.item_number)
+            qty = entry.planned_quantity
+            if not qty.is_finite() or qty <= 0:
+                raise ValueError("Rework planned quantity must be finite and greater than zero")
+            unit = entry.planned_unit.strip()
+            if not unit or unit.lower() != (package.area_unit or "").strip().lower():
+                raise ValueError(f"Rework file {original.item_number}: unit must match the package unit {package.area_unit}")
+            planned_total += qty
+            entries.append({
+                "item_number": original.item_number,
+                "item_name": original.item_name,
+                "planned_quantity": qty,
+                "planned_unit": unit,
+                "production_user_id": package.production_user_id,
+                "qc_user_id": package.qc_user_id,
+                "qa_user_id": package.qa_user_id,
+            })
+        target = Decimal(str(package.area)) if package.area is not None else None
+        if target is not None and current_total + planned_total > target:
+            raise ValueError("Selected rework file quantities exceed the assigned rework package quantity")
+        created = production_items.add_items(
+            db, actor=auth.user, role=_role(auth), work_package_id=package.id, entries=entries,
+        )
+        _audit(request, db, auth, "BD_FEEDBACK_REWORK_FILES_SELECTED", "ortho_work_package", package.id, {
+            "cycle_id": cycle.id,
+            "original_package_id": source.id,
+            "source_item_ids": source_ids,
+            "rework_item_ids": [row.id for row in created],
+        })
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise _error(exc) from exc
+    return {"created": len(created), "file_ids": [row.id for row in created]}
+
+
 @router.post("/ortho/rework-cycles/{cycle_id}/team")
 def workflow_rework_team(
     cycle_id: int,
@@ -561,6 +743,31 @@ def workflow_deliver(
         raise _error(exc) from exc
     email_delivery_completion(db, work_package_id=work_package_id)
     return {"id": package.id, "current_stage": package.current_stage, "delivered_at": package.delivered_at.isoformat() if package.delivered_at else None}
+
+
+@router.post("/ortho/rework-cycles/{cycle_id}/complete-operation")
+def workflow_rework_operational_complete(
+    cycle_id: int,
+    payload: WorkflowOperationalCompletion,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """PM operational completion of a delivered client-feedback rework (same step as a fresh project)."""
+    _roles(auth, *TECHNICAL_PM_ROLES)
+    try:
+        cycle = complete_rework_operation(
+            db, actor=auth.user, cycle_id=cycle_id, completion_date=payload.completion_date,
+            final_delivery_reference=payload.final_delivery_reference, remarks=payload.remarks,
+        )
+        _audit(request, db, auth, "WORKFLOW_REWORK_OPERATIONAL_COMPLETION", "finance_project", cycle.project_id,
+               {"rework_cycle_id": cycle.id, "cycle_number": cycle.cycle_number,
+                "completion_date": payload.completion_date.isoformat(), "delivery_reference": payload.final_delivery_reference})
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise _error(exc) from exc
+    return {"rework_cycle_id": cycle_id, "project_id": cycle.project_id, "status": cycle.status, "operation_completed": True}
 
 
 @router.post("/ortho/projects/{project_id}/complete")
@@ -751,6 +958,7 @@ def workflow_create_items(
     _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
     _ensure_package_project(db, auth, work_package_id)
     try:
+        _guard_bd_feedback_file_setup(db, work_package_id)
         created = production_items.add_items(
             db, actor=auth.user, role=_role(auth), work_package_id=work_package_id,
             entries=[entry.model_dump() for entry in payload.items],
@@ -774,6 +982,7 @@ def workflow_generate_items(
     _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
     _ensure_package_project(db, auth, work_package_id)
     try:
+        _guard_bd_feedback_file_setup(db, work_package_id)
         created = production_items.generate_sequence(
             db, actor=auth.user, role=_role(auth), work_package_id=work_package_id,
             prefix=payload.prefix, start=payload.start, count=payload.count,
@@ -799,6 +1008,7 @@ async def workflow_import_items(
     _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
     _ensure_package_project(db, auth, work_package_id)
     try:
+        _guard_bd_feedback_file_setup(db, work_package_id)
         content = await file.read()
         created = production_items.import_items(
             db, actor=auth.user, role=_role(auth), work_package_id=work_package_id,
@@ -913,6 +1123,7 @@ def workflow_assignment_review_complete(
         result = assignment_review.complete_review(
             db, actor=auth.user, package_id=work_package_id, stage=stage
         )
+        _sync_bd_feedback_file_rework(db, actor=auth.user, package_id=work_package_id, event=f"{stage} complete")
         _audit(request, db, auth, "WORKFLOW_ASSIGNMENT_REVIEW_COMPLETED", "ortho_work_package",
                work_package_id, {"stage": stage, "item_ids": [i["item_id"] for i in result["completed"]]})
         db.commit()
@@ -938,6 +1149,7 @@ def workflow_assignment_review_rework(
             db, actor=auth.user, package_id=work_package_id, stage=stage,
             item_id=payload.item_id, reason=payload.reason
         )
+        _sync_bd_feedback_file_rework(db, actor=auth.user, package_id=work_package_id, event=f"{stage} file rejected")
         _audit(request, db, auth, "WORKFLOW_ASSIGNMENT_REVIEW_REWORK", "ortho_work_package",
                work_package_id, {"stage": stage, "item_id": payload.item_id, "activity_id": result["activity_id"]})
         db.commit()
@@ -963,6 +1175,7 @@ def workflow_assignment_review_rework_bulk(
             db, actor=auth.user, package_id=work_package_id, stage=stage,
             item_ids=payload.item_ids, reason=payload.reason,
         )
+        _sync_bd_feedback_file_rework(db, actor=auth.user, package_id=work_package_id, event=f"{stage} files rejected")
         _audit(request, db, auth, "WORKFLOW_ASSIGNMENT_REVIEW_BULK_REWORK", "ortho_work_package",
                work_package_id, {"stage": stage, "item_ids": result["item_ids"],
                                  "activity_ids": result["activity_ids"]})
@@ -1026,6 +1239,8 @@ def workflow_stop_item_activity(
             delay_remarks=payload.delay_remarks,
             finalize=payload.finalize,
         )
+        if payload.finalize:
+            _sync_bd_feedback_file_rework(db, actor=auth.user, package_id=done.work_package_id, event=f"{done.stage} {done.status}")
         _audit(request, db, auth, f"WORKFLOW_ITEM_{done.stage.upper()}_{'FINALIZED' if payload.finalize else 'PROGRESS_SAVED'}", "ortho_work_package",
                done.work_package_id, {
                    "item_id": done.work_package_item_id, "activity_id": done.id,
@@ -1055,10 +1270,15 @@ def workflow_deliver_item(
     _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
     item = _ensure_item_scope(db, auth, work_package_item_id)
     try:
+        package = db.get(OrthoWorkPackage, item.work_package_id)
+        cycle = db.get(ProjectReworkCycle, package.rework_cycle_id) if package and package.rework_cycle_id else None
+        if is_client_feedback_rework(cycle) and package.ready_for_delivery_at is None:
+            raise ValueError("Confirm Ready for Delivery before delivering client-feedback rework files")
         activity = production_items.deliver_item(
             db, actor=auth.user, role=_role(auth), work_package_item_id=work_package_item_id,
             remarks=payload.remarks, reference=payload.reference,
         )
+        _sync_bd_feedback_file_rework(db, actor=auth.user, package_id=item.work_package_id, event="file delivered")
         _audit(request, db, auth, "WORKFLOW_ITEM_DELIVERED", "ortho_work_package", item.work_package_id,
                {"item_id": item.id, "activity_id": activity.id, "reference": payload.reference})
         db.commit()
@@ -1372,6 +1592,7 @@ def workflow_ready_for_delivery(
 class CLDSourceReviewRequest(BaseModel):
     item_ids: list[int] = Field(min_length=1, max_length=512)
     reason: str | None = Field(default=None, max_length=2000)
+    rework_cycle_id: int | None = None  # BD client-feedback rework block only
 
 
 @router.post("/ortho/projects/{project_id}/cld-review/{stage}/{action}")
@@ -1390,8 +1611,11 @@ def workflow_cld_source_review(
         result = assignment_review.cld_source_review(
             db, actor=auth.user, role=_role(auth), project_id=project_id,
             stage=stage, action=action, item_ids=payload.item_ids,
-            reason=payload.reason,
+            reason=payload.reason, rework_cycle_id=payload.rework_cycle_id,
         )
+        if payload.rework_cycle_id is not None:
+            for pkg_id in sorted({i.work_package_id for i in db.scalars(select(WorkPackageItem).where(WorkPackageItem.id.in_(result["item_ids"]))).all()}):
+                _sync_bd_feedback_file_rework(db, actor=auth.user, package_id=pkg_id, event=f"{stage} bulk {action}")
         _audit(
             request, db, auth,
             f"WORKFLOW_CLD_{stage.upper()}_BLOCK_{action.upper()}",
@@ -1409,6 +1633,7 @@ def workflow_cld_source_review(
 # and per-package Ready for Delivery endpoints above are unchanged.
 class CLDGroupDeliveryRequest(BaseModel):
     item_ids: list[int] = Field(min_length=1, max_length=512)
+    rework_cycle_id: int | None = None  # BD client-feedback rework block only
 
 
 @router.post("/ortho/projects/{project_id}/cld-ready-for-delivery")
@@ -1424,7 +1649,7 @@ def workflow_cld_ready_for_delivery(
     try:
         result = cld_bulk_delivery.mark_cld_group_ready(
             db, actor=auth.user, role=_role(auth), project_id=project_id,
-            item_ids=payload.item_ids,
+            item_ids=payload.item_ids, rework_cycle_id=payload.rework_cycle_id,
         )
         _audit(request, db, auth, "WORKFLOW_CLD_GROUP_READY_FOR_DELIVERY", "finance_project", project_id,
                {"item_ids": result["item_ids"], "work_package_ids": result["package_ids"]})
@@ -1440,6 +1665,7 @@ def workflow_cld_ready_for_delivery(
 class CLDGroupFinalDeliveryRequest(BaseModel):
     item_ids: list[int] = Field(min_length=1, max_length=512)
     remarks: str | None = Field(default=None, max_length=5000)
+    rework_cycle_id: int | None = None  # BD client-feedback rework block only
 
 
 @router.post("/ortho/projects/{project_id}/cld-deliver")
@@ -1456,8 +1682,11 @@ def workflow_cld_group_deliver(
         result = cld_bulk_delivery.mark_cld_group_delivered(
             db, actor=auth.user, role=_role(auth), project_id=project_id,
             item_ids=payload.item_ids, remarks=payload.remarks,
+            rework_cycle_id=payload.rework_cycle_id,
         )
         for package_id in result["package_ids"]:
+            if payload.rework_cycle_id is not None:
+                _sync_bd_feedback_file_rework(db, actor=auth.user, package_id=package_id, event="bulk file delivery")
             _audit(request, db, auth, "WORKFLOW_DELIVERED", "ortho_work_package", package_id,
                    {"remarks": payload.remarks, "cld_source": result["source"]})
         _audit(request, db, auth, "WORKFLOW_CLD_GROUP_DELIVERED", "finance_project", project_id,

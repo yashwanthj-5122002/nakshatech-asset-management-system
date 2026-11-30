@@ -49,6 +49,7 @@ from app.modules.operations.lifecycle_models import ProjectChangeRequest, Projec
 from app.modules.operations.lifecycle_schemas import InvoiceClose
 from app.modules.operations.lifecycle_service import (
     CLOSED as LIFECYCLE_CLOSED,
+    REWORK_DELIVERED,
     REWORK_OPEN,
     REWORK_PRODUCTION,
     REWORK_RESUBMITTED,
@@ -56,7 +57,9 @@ from app.modules.operations.lifecycle_service import (
     assert_finance_closable,
     close_invoice,
     enter_feedback_lifecycle,
+    is_client_feedback_rework,
     record_project_closed_timeline,
+    rework_operation_completed,
     sync_rework_cycle_with_packages,
 )
 from app.modules.operations.models import (
@@ -1392,7 +1395,9 @@ def allocate_rework_work(
 
     The source package is never modified or reopened, and the workflow status stays REWORK_PRODUCTION.
     """
-    cycle = db.get(ProjectReworkCycle, cycle_id)
+    # Lock the rework cycle during allocation. Competing Team Lead requests must
+    # serialize before checking existing source links, not create duplicate rows.
+    cycle = db.get(ProjectReworkCycle, cycle_id, with_for_update=True)
     if cycle is None:
         raise ValueError("Rework cycle not found")
     project = _project(db, cycle.project_id)
@@ -1413,6 +1418,22 @@ def allocate_rework_work(
         raise ValueError("This project has more than one original work package. Select the original work package this rework is for")
     elif reuse and len(originals) == 1:
         source = originals[0]
+    if is_client_feedback_rework(cycle) and source is None:
+        raise ValueError("Select an original work package to link this client-feedback rework")
+
+    # A source can be allocated only once in the same rework cycle, regardless
+    # of the new package code. Older valid allocations stay in place and a new
+    # client-feedback cycle may allocate that same original package again.
+    if source is not None:
+        existing_source = db.scalar(select(OrthoWorkPackage.id).where(
+            OrthoWorkPackage.rework_cycle_id == cycle.id,
+            OrthoWorkPackage.rework_of_package_id == source.id,
+        ).limit(1))
+        if existing_source is not None:
+            raise ValueError(
+                f"Original package {source.package_code} is already allocated in Rework Cycle {cycle.cycle_number}. "
+                "Continue file setup in the existing rework package."
+            )
 
     code = payload.package_code or (source.package_code if source else None)
     area = payload.area_name or (source.package_name if source else None)
@@ -1526,6 +1547,8 @@ def _rework_context(db: Session, *, project: FinanceProject, actor: User, status
         "team_leader_name": team_lead.full_name if team_lead else None,
         "can_confirm_team": bool(viewer_is_pm and cycle.status == REWORK_OPEN and status_key == "rework_open"),
         "can_allocate": bool(cycle.team_leader_user_id == actor.id and cycle.status == REWORK_PRODUCTION and status_key == "rework_production"),
+        "operation_completed": rework_operation_completed(db, cycle),
+        "can_complete_operation": bool(viewer_is_pm and cycle.status == REWORK_DELIVERED and not rework_operation_completed(db, cycle)),
         # Possible source packages, with the work context a reused team carries forward.
         "original_packages": [
             {
@@ -1556,12 +1579,23 @@ def _rework_context(db: Session, *, project: FinanceProject, actor: User, status
 
 
 def _annotate_rework_packages(db: Session, project_id: int, payloads: list[dict], packages: list[OrthoWorkPackage], all_packages: list[OrthoWorkPackage]) -> None:
-    numbers = {int(row.id): int(row.cycle_number) for row in db.scalars(select(ProjectReworkCycle).where(ProjectReworkCycle.project_id == project_id)).all()}
+    cycles = {int(row.id): row for row in db.scalars(select(ProjectReworkCycle).where(ProjectReworkCycle.project_id == project_id)).all()}
+    numbers = {cycle_id: int(cycle.cycle_number) for cycle_id, cycle in cycles.items()}
     codes = {pkg.id: pkg.package_code for pkg in all_packages}
     for payload, pkg in zip(payloads, packages):
         payload["rework_cycle_id"] = pkg.rework_cycle_id
         payload["rework_cycle_number"] = numbers.get(pkg.rework_cycle_id) if pkg.rework_cycle_id else None
         payload["rework_of_package_code"] = codes.get(pkg.rework_of_package_id) if pkg.rework_of_package_id else None
+        # Stable source ID for the Team Lead allocation dropdown. Never infer
+        # duplicate allocation from package code, which may be corrected.
+        payload["rework_of_package_id"] = pkg.rework_of_package_id
+        # Exact server-side origin marker; do not infer client feedback from the UI's current cycle.
+        cycle = cycles.get(pkg.rework_cycle_id) if pkg.rework_cycle_id else None
+        payload["client_feedback_rework"] = bool(
+            cycle and cycle.cycle_type == "CORRECTION_REWORK"
+            and cycle.source_feedback_response_id is not None
+            and cycle.source_change_request_id is None
+        )
 
 
 def email_team_assignments(db: Session, *, project_id: int, roles_by_user: dict[int, list[str]]) -> None:
@@ -1736,8 +1770,37 @@ def package_by_id(db: Session, work_package_id: int) -> OrthoWorkPackage:
     return package
 
 
+def _guard_legacy_bd_feedback_rework(db: Session, package: OrthoWorkPackage) -> None:
+    """Preserve older *started* records, but forbid old endpoints for new BD feedback work.
+
+    Never change ordinary Production, internal QC/QA rework, or change requests.
+    New client-feedback rework must use the existing per-file tracking endpoints.
+    """
+    if package.rework_cycle_id is None:
+        return
+    cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
+    if not (
+        cycle and cycle.cycle_type == "CORRECTION_REWORK"
+        and cycle.source_feedback_response_id is not None
+        and cycle.source_change_request_id is None
+    ):
+        return
+    has_items = db.scalar(select(WorkPackageItem.id).where(
+        WorkPackageItem.work_package_id == package.id,
+        WorkPackageItem.is_active.is_(True),
+    ).limit(1)) is not None
+    legacy_started = bool(package.daily_updates or package.reviews or package.current_stage != "not_started")
+    if has_items or not legacy_started:
+        raise ValueError(
+            "Client-feedback rework uses file-level Production/QC/QA. "
+            "The Team Lead must set up only the rejected files in Production Tracking; "
+            "use Start Work / Complete File and file QC/QA review, not legacy package actions."
+        )
+
+
 def record_daily_activity(db: Session, *, actor: User, work_package_id: int, payload: WorkflowDailyActivity) -> OrthoDailyUpdate:
     package = package_by_id(db, work_package_id)
+    _guard_legacy_bd_feedback_rework(db, package)
     if package.production_user_id != actor.id:
         raise PermissionError("Only the Production employee assigned to this exact task can submit Daily Activity")
     if package.current_stage not in {"not_started", "production", "production_rework"}:
@@ -1785,6 +1848,7 @@ def _sync_rework_cycle(db: Session, *, actor: User, package: OrthoWorkPackage, n
 
 def complete_production(db: Session, *, actor: User, work_package_id: int) -> OrthoWorkPackage:
     package = package_by_id(db, work_package_id)
+    _guard_legacy_bd_feedback_rework(db, package)
     if package.production_user_id != actor.id:
         raise PermissionError("Only the Production employee assigned to this exact task can complete Production")
     total, _ = _daily_totals(package)
@@ -1919,6 +1983,7 @@ def _review_attempt(db: Session, package_id: int, kind: str) -> int:
 
 def review_work(db: Session, *, actor: User, work_package_id: int, kind: str, payload: WorkflowReviewRequest) -> OrthoWorkPackage:
     package = package_by_id(db, work_package_id)
+    _guard_legacy_bd_feedback_rework(db, package)
     kind = kind.lower()
     if payload.decision == "reject" and not (payload.comments or "").strip():
         raise ValueError(f"{kind.upper()} rejection comments are required for rework")
@@ -2001,6 +2066,7 @@ def review_work(db: Session, *, actor: User, work_package_id: int, kind: str, pa
 
 def mark_delivered(db: Session, *, actor: User, work_package_id: int, payload: WorkflowDeliveryRequest) -> OrthoWorkPackage:
     package = package_by_id(db, work_package_id)
+    _guard_legacy_bd_feedback_rework(db, package)
     project = _project(db, package.project_id)
     if not (_is_pm(project, actor.id) or package.team_leader_user_id == actor.id):
         raise PermissionError("Only the Team Lead or Project Manager can record Delivery")
