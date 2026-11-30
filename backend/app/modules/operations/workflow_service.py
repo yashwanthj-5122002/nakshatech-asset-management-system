@@ -108,6 +108,8 @@ from app.modules.operations.production_items import (
     item_rows_for_viewer,
 )
 
+from app.modules.operations.bd_feedback_auto_files import initialize_bd_feedback_rework_files
+
 logger = logging.getLogger(__name__)
 
 BD_ROLE = "bd"
@@ -1487,6 +1489,10 @@ def allocate_rework_work(
     )
     db.add(package)
     db.flush()
+    # BD client feedback only: create independent working files immediately.
+    # Any failure rolls back the new package in the calling transaction.
+    if is_client_feedback_rework(cycle):
+        initialize_bd_feedback_rework_files(db, actor=actor, package=package)
     note = f"{area} Ã‚Â· {payload.quantity} {unit} Ã‚Â· Target {payload.target_date.isoformat()}"
     if source is not None:
         note += f" Ã‚Â· linked to original package {source.package_code}"
