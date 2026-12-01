@@ -65,7 +65,33 @@ export function OrthoDashboardPage(){
   const [daily,setDaily]=useState<Record<number,DailyDraft>>({})
   const [expandedDeliveredPackages,setExpandedDeliveredPackages]=useState<Record<number,boolean>>({})
 
-  function load(){setError('');void apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard').then(v=>{setData(v);setSelectedId(current=>current&&v.projects.some(p=>p.project_id===current)?current:((requestedProjectId&&v.projects.some(p=>p.project_id===requestedProjectId)?requestedProjectId:null)??v.projects[0]?.project_id??null))}).catch(e=>setError(e instanceof Error?e.message:'Unable to load Ortho workflow'))}
+  function load(){
+    setError('')
+    void apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard').then(async initial=>{
+      let v=initial
+      let initialized=false
+      let initializationError=''
+      // Only BD client-negative-feedback packages. Never touches fresh projects
+      // or internal QC/QA rework, and never runs for a non-Team-Lead viewer.
+      const pending=initial.projects.flatMap(project=>
+        project.rework?.status==='REWORK_PRODUCTION' && project.rework.team_leader_id===user?.id
+          ? project.packages.filter(pkg=>pkg.client_feedback_rework===true && !pkg.has_items && pkg.current_stage==='not_started').map(pkg=>pkg.id)
+          : []
+      )
+      for(const packageId of pending){
+        try{
+          const result=await apiFetch<{created:number}>(`/operations/workflow/ortho/work-packages/${packageId}/initialize-bd-feedback-files`,{method:'POST'})
+          if(result.created>0)initialized=true
+        }catch(e){
+          if(!initializationError)initializationError=e instanceof Error?e.message:'Unable to initialize original rework files'
+        }
+      }
+      if(initialized)v=await apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard')
+      setData(v)
+      setSelectedId(current=>current&&v.projects.some(p=>p.project_id===current)?current:((requestedProjectId&&v.projects.some(p=>p.project_id===requestedProjectId)?requestedProjectId:null)??v.projects[0]?.project_id??null))
+      if(initializationError)setError(`BD rework automatic file setup: ${initializationError}`)
+    }).catch(e=>setError(e instanceof Error?e.message:'Unable to load Ortho workflow'))
+  }
   useEffect(load,[])
   const selected=useMemo(()=>data?.projects.find(p=>p.project_id===selectedId)??null,[data,selectedId])
   // One CLD master workbook imports MARCENA rows as SEPARATE work packages.
@@ -185,7 +211,7 @@ export function OrthoDashboardPage(){
         {f.reuse&&f.source&&<label className="operations-check operations-span-2"><input type="checkbox" checked={draft.correct} onChange={e=>setReworkAllocation(e.target.checked?{...draft,correct:true,package_code:f.source!.package_code,area_name:f.source!.area_name,quantity_unit:f.source!.quantity_unit||'unit'}:{...draft,correct:false,correction_reason:'',package_code:'',area_name:''})}/><span>Correct the carried-forward Code / Area / Unit (a written reason is required)</span></label>}
         {f.reuse&&draft.correct&&<label className="operations-field operations-span-2"><span>Correction reason *</span><input value={draft.correction_reason} onChange={e=>setReworkAllocation({...draft,correction_reason:e.target.value})} required/></label>}
         <label className="operations-field operations-span-2"><span>Instructions *</span><textarea value={draft.instructions} onChange={e=>setReworkAllocation({...draft,instructions:e.target.value})} required placeholder="What must be corrected / added in this rework"/></label>
-        {f.sources.length>0&&f.available.length===0&&<div className="operations-note operations-span-2" role="status">✓ All original work packages are already allocated in this cycle. Use the existing rework package cards below to select the client-rejected files. New allocation is disabled to prevent duplicate work.</div>}
+        {f.sources.length>0&&f.available.length===0&&<div className="operations-note operations-span-2" role="status">✓ All original work packages are already allocated in this cycle. Each rework package receives its linked files automatically. New allocation is disabled to prevent duplicate work.</div>}
         <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy||f.needsSource||(f.sources.length>0&&f.available.length===0)}>Assign Rework Work &amp; Notify</button></div>
       </form></section>
   }
@@ -339,14 +365,7 @@ export function OrthoDashboardPage(){
           {showPackageDetails&&<>
           {pkg.has_items && !!pkg.items?.length && !(pkg.lot_batch === 'CLD_IMPORT' && pkg.package_code.startsWith('CENTRELINE_M_') && !pkg.rework_cycle_id) && !cycleBlockShown && <AssignmentReviewControls packageId={pkg.id} items={pkg.items} myUserId={user?.id??0} onChanged={load} />}
           {pkg.instructions&&<div className="operations-instructions"><strong>Instructions:</strong> {pkg.instructions}</div>}
-          {isFeedbackRework&&!legacyHistoryStarted&&!pkg.has_items&&<details className="operations-instructions" open={!pkg.has_items}>
-            <summary><strong>Client negative-feedback rework · file setup{pkg.has_items?' (files configured)':''}</strong></summary>
-            <p>Only the client-rejected files from the linked original work package should be added here. The original delivered files and history are preserved. Once selected, the existing Start Work / Complete File and QC / QA controls appear in this card.</p>
-            <p><strong>Rework package:</strong> {pkg.package_code} · <strong>Cycle:</strong> {pkg.rework_cycle_number??'—'}</p>
-            {selected.rework?.cycle_id===pkg.rework_cycle_id&&selected.rework?.team_leader_id===user?.id&&selected.rework?.status==='REWORK_PRODUCTION'
-              ? <BDFeedbackReworkFileSetup packageId={pkg.id} onChanged={load}/>
-              : !pkg.has_items&&<div className="operations-note">Waiting for the assigned Team Lead to select the client-rejected files.</div>}
-          </details>}
+          {isFeedbackRework&&!pkg.has_items&&!legacyHistoryStarted&&<div className="operations-note" role="status">Preparing this rework package's existing original files automatically. If file initialization fails, the error appears above; no files are invented.</div>}
           {isFeedbackRework&&!pkg.has_items&&legacyHistoryStarted&&<div className="operations-instructions" role="status"><strong>Existing rework history preserved.</strong> This package has already started on the older workflow; it will not be converted automatically.</div>}
           <div className="operations-progress"><span style={{width:`${Math.min(100,pkg.progress_percent)}%`}}/></div><div className="operations-project-meta"><span>Assigned: {pkg.quantity??'—'} {pkg.quantity_unit}</span><span>Completed: {pkg.cumulative_completed} {pkg.quantity_unit}</span><span>Remaining: {pkg.remaining_quantity} {pkg.quantity_unit}</span><span>Progress: {pkg.progress_percent}%</span><span>Files: {pkg.has_items?(pkg.files_expected??0):pkg.files_completed}</span>{pkg.has_items&&<span>Completed Files: {pkg.files_production_done??0} of {pkg.files_expected??0}</span>}</div>
           {pkg.has_items
@@ -423,90 +442,5 @@ export function OrthoDashboardPage(){
       })()}
       </section>}
     </>}
-  </div>
-}
-
-// Only mounted on client-negative-feedback rework packages. Normal Production,
-// QC, QA, and internal rework continue using their existing components unmodified.
-type FeedbackSourceFile = {
-  id:number; item_number:string; item_name?:string|null;
-  planned_quantity?:number|null; planned_unit?:string|null; already_selected:boolean
-}
-type FeedbackSourceFiles = {
-  package_id:number; cycle_number:number; source_package_code:string;
-  target_quantity:number|null; target_unit:string; files:FeedbackSourceFile[]
-}
-
-function BDFeedbackReworkFileSetup({packageId,onChanged}:{packageId:number;onChanged:()=>void}){
-  const [open,setOpen]=useState(false)
-  const [loading,setLoading]=useState(false)
-  const [saving,setSaving]=useState(false)
-  const [error,setError]=useState('')
-  const [source,setSource]=useState<FeedbackSourceFiles|null>(null)
-  const [chosen,setChosen]=useState<Record<number,boolean>>({})
-  const [quantity,setQuantity]=useState<Record<number,string>>({})
-  const [unit,setUnit]=useState<Record<number,string>>({})
-
-  useEffect(()=>{
-    if(!open)return
-    let active=true
-    setLoading(true);setError('')
-    void apiFetch<FeedbackSourceFiles>(`/operations/workflow/ortho/work-packages/${packageId}/bd-feedback-source-files`)
-      .then(result=>{
-        if(!active)return
-        setSource(result)
-        setChosen({})
-        setQuantity(Object.fromEntries(result.files.map(f=>[f.id, String(f.planned_quantity??'')])))
-        setUnit(Object.fromEntries(result.files.map(f=>[f.id, f.planned_unit||result.target_unit||''])))
-      })
-      .catch(err=>{if(active)setError(err instanceof Error?err.message:'Could not load the original files')})
-      .finally(()=>{if(active)setLoading(false)})
-    return()=>{active=false}
-  },[open,packageId])
-
-  async function save(e:FormEvent){
-    e.preventDefault();if(!source||saving)return
-    const selected=source.files.filter(f=>chosen[f.id]&&!f.already_selected)
-    if(!selected.length){setError('Select at least one unassigned client-rejected file.');return}
-    const files=selected.map(f=>({source_item_id:f.id,planned_quantity:Number(quantity[f.id]),planned_unit:(unit[f.id]||'').trim()}))
-    if(files.some(f=>!Number.isFinite(f.planned_quantity)||f.planned_quantity<=0||!f.planned_unit||f.planned_unit.toLowerCase()!==source.target_unit?.trim().toLowerCase())){
-      setError(`Every selected file needs a positive quantity and package unit (${source.target_unit}).`);return
-    }
-    setSaving(true);setError('')
-    try{
-      await apiFetch(`/operations/workflow/ortho/work-packages/${packageId}/bd-feedback-files`,{
-        method:'POST',body:JSON.stringify({files}),
-      })
-      setOpen(false)
-      onChanged()
-    }catch(err){setError(err instanceof Error?err.message:'Unable to assign rework files')}
-    finally{setSaving(false)}
-  }
-
-  const available=source?.files.filter(f=>!f.already_selected)??[]
-  return <div style={{marginTop:12}}>
-    <button type="button" className="operations-button secondary" aria-expanded={open} onClick={()=>setOpen(value=>!value)}>
-      {open?'Close Rework File Setup':'Select Client-Rejected Files for This Rework'}
-    </button>
-    {open&&<form onSubmit={save} style={{marginTop:12}}>
-      {loading&&<div className="operations-note">Loading original files…</div>}
-      {error&&<div className="operations-alert error" role="alert">{error}</div>}
-      {source&&<>
-        <p>Original: <strong>{source.source_package_code}</strong> · Rework Cycle #{source.cycle_number} · Assigned target: {source.target_quantity??'—'} {source.target_unit}</p>
-        {!source.files.length&&<div className="operations-note" role="status">This original package has no file-level records. No files were created. It needs an authorized file-master setup before this rework can use the updated file controls.</div>}
-        {source.files.map(file=><div key={file.id} className="operations-item-block" style={{marginBottom:8}}>
-          <label className="operations-check">
-            <input type="checkbox" disabled={file.already_selected||saving} checked={file.already_selected||!!chosen[file.id]} onChange={e=>setChosen(prev=>({...prev,[file.id]:e.target.checked}))}/>
-            <span><strong>{file.item_number}</strong> {file.item_name||''} {file.already_selected?'✓ Already Added to This Rework':''}</span>
-          </label>
-          {!file.already_selected&&chosen[file.id]&&<div className="operations-form-grid" style={{marginTop:8}}>
-            <label className="operations-field"><span>Rework Planned Quantity *</span><input type="number" min="0.001" step="any" required value={quantity[file.id]??''} onChange={e=>setQuantity(prev=>({...prev,[file.id]:e.target.value}))}/></label>
-            <label className="operations-field"><span>Unit *</span><input required value={unit[file.id]??''} onChange={e=>setUnit(prev=>({...prev,[file.id]:e.target.value}))}/></label>
-          </div>}
-        </div>)}
-        {available.length>0&&<div className="operations-actions"><button className="operations-button" type="submit" disabled={saving||!available.some(f=>chosen[f.id])}>{saving?'Assigning…':'Assign Selected Rework Files'}</button></div>}
-        {source.files.length>0&&available.length===0&&<div className="operations-note" role="status">✓ All files in this original package have already been added to this rework. Use the existing Production controls in the rework card.</div>}
-      </>}
-    </form>}
   </div>
 }

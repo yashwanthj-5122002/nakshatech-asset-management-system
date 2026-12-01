@@ -49,6 +49,7 @@ from app.modules.operations.schemas import (
     WorkflowWorkAllocation,
 )
 from app.modules.operations import production_allocation, production_items, assignment_review, cld_bulk_delivery
+from app.modules.operations.bd_feedback_auto_files import initialize_bd_feedback_rework_files
 from app.modules.operations.models import WorkPackageItem, WorkPackageItemActivity
 from app.modules.operations.workflow_service import (
     ADMIN_ROLE,
@@ -580,6 +581,38 @@ def workflow_bd_feedback_setup_files(
         db.rollback()
         raise _error(exc) from exc
     return {"created": len(created), "file_ids": [row.id for row in created]}
+
+
+@router.post("/ortho/work-packages/{work_package_id}/initialize-bd-feedback-files")
+def workflow_initialize_bd_feedback_files(
+    work_package_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Idempotent initialization of OLD zero-file BD feedback packages only.
+
+    Frontend performs this automatically when the assigned Team Lead opens
+    their existing rework. No user selection UI and no original work edits.
+    """
+    _roles(auth, EMPLOYEE_ROLE)
+    _ensure_package_project(db, auth, work_package_id)
+    try:
+        package = db.get(OrthoWorkPackage, work_package_id, with_for_update=True)
+        if package is None:
+            raise ValueError("Rework package not found")
+        created = initialize_bd_feedback_rework_files(db, actor=auth.user, package=package)
+        if created:
+            _audit(request, db, auth, "BD_FEEDBACK_REWORK_FILES_AUTO_INITIALIZED", "ortho_work_package", package.id, {
+                "cycle_id": package.rework_cycle_id,
+                "original_package_id": package.rework_of_package_id,
+                "created_item_ids": [item.id for item in created],
+            })
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise _error(exc) from exc
+    return {"package_id": work_package_id, "created": len(created), "file_ids": [item.id for item in created]}
 
 
 @router.post("/ortho/rework-cycles/{cycle_id}/team")
