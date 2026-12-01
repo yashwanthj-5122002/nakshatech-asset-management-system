@@ -31,12 +31,12 @@ type Package = {
 
   item_assignees?:{production?:AssigneeLite[];qc?:AssigneeLite[];qa?:AssigneeLite[];team_leader?:AssigneeLite[]}
 }
-type ReworkSource = {id:number;package_code:string;area_name:string;quantity?:number|null;quantity_unit?:string|null;current_stage:string;team_leader_name?:string|null;production_user_id?:number|null;production_name?:string|null;qc_user_id?:number|null;qc_name?:string|null;qa_user_id?:number|null;qa_name?:string|null;carry_forward:{production:boolean;qc:boolean;qa:boolean}}
-type Rework = {operation_completed?:boolean;can_complete_operation?:boolean;cycle_id:number;cycle_number:number;cycle_type:string;cycle_label:string;status:string;team_mode?:string|null;reason:string;client_feedback?:string|null;change_request_code?:string|null;project_manager_name?:string|null;team_leader_id?:number|null;team_leader_name?:string|null;can_confirm_team:boolean;can_allocate:boolean;original_packages:ReworkSource[]}
+type ReworkSource = {id:number;bd_bulk_ineligible_reason?:string|null;package_code:string;area_name:string;quantity?:number|null;quantity_unit?:string|null;current_stage:string;team_leader_name?:string|null;production_user_id?:number|null;production_name?:string|null;qc_user_id?:number|null;qc_name?:string|null;qa_user_id?:number|null;qa_name?:string|null;carry_forward:{production:boolean;qc:boolean;qa:boolean}}
+type Rework = {client_feedback_rework?:boolean;operation_completed?:boolean;can_complete_operation?:boolean;cycle_id:number;cycle_number:number;cycle_type:string;cycle_label:string;status:string;team_mode?:string|null;reason:string;client_feedback?:string|null;change_request_code?:string|null;project_manager_name?:string|null;team_leader_id?:number|null;team_leader_name?:string|null;can_confirm_team:boolean;can_allocate:boolean;original_packages:ReworkSource[]}
 type Project = {
   project_id:number; project_code:string; client_code?:string|null; start_date?:string|null; end_date?:string|null; workflow_status:string;
   my_roles:string[]; summary:{packages:number;production:number;qc:number;qa:number;delivery_ready:number;delivered:number;production_progress_percent?:number;workflow_progress_percent?:number}; packages:Package[];
-  rework?:Rework|null; can_manage_team:boolean; can_allocate_work:boolean; can_complete_project:boolean; scope_text?:string|null;quantity?:number|null;quantity_unit?:string|null;priority?:string|null;members?:Member[]
+  bd_review_cycle_id?:number; rework?:Rework|null; can_manage_team:boolean; can_allocate_work:boolean; can_complete_project:boolean; scope_text?:string|null;quantity?:number|null;quantity_unit?:string|null;priority?:string|null;members?:Member[]
 }
 type OrthoDashboard = {viewer_mode:'project_manager'|'participant'|'read_only';projects:Project[];employees:Employee[]}
 type TeamDraft={team_leader_user_id:string;production_user_ids:number[];qc_user_ids:number[];qa_user_ids:number[]}
@@ -53,6 +53,20 @@ const emptyReworkAllocation:ReworkAllocationDraft={...emptyAllocation,rework_of_
 function label(value:string){return value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}
 function localDate(){return new Date().toISOString().slice(0,10)}
 function uniqMembers(rows:Member[]|undefined,role:string){const seen=new Set<number>();return (rows??[]).filter(r=>r.member_role===role&&!seen.has(r.user_id)&&seen.add(r.user_id))}
+
+function bdFeedbackReviewItems(project:Project|null, viewerId:number|undefined):ActivityItem[]{
+  const cycleId=project?.bd_review_cycle_id
+  if(cycleId==null||viewerId==null)return []
+  const items=new Map<number,ActivityItem>()
+  for(const pkg of project?.packages??[]){
+    if(pkg.client_feedback_rework!==true||pkg.rework_cycle_id!==cycleId)continue
+    for(const item of pkg.items??[]){
+      if(item.is_active===false||(item.qc_user_id!==viewerId&&item.qa_user_id!==viewerId))continue
+      items.set(item.work_package_item_id,item)
+    }
+  }
+  return [...items.values()]
+}
 
 export function OrthoDashboardPage(){
   const [searchParams] = useSearchParams()
@@ -94,6 +108,10 @@ export function OrthoDashboardPage(){
   }
   useEffect(load,[])
   const selected=useMemo(()=>data?.projects.find(p=>p.project_id===selectedId)??null,[data,selectedId])
+  // BD feedback group is independent of the PM/TL-only rework context.
+  const bdReviewItems=useMemo(()=>bdFeedbackReviewItems(selected,user?.id),[selected,user?.id])
+  const bdReviewCycleId=selected?.bd_review_cycle_id
+  const bdReviewCycleNumber=selected?.packages.find(p=>p.client_feedback_rework===true&&p.rework_cycle_id===bdReviewCycleId)?.rework_cycle_number
   // One CLD master workbook imports MARCENA rows as SEPARATE work packages.
   // Group by authoritative import_source (not package ID), so 32 file rows
   // receive ONE block toolbar. Other area/package workflows remain unchanged.
@@ -193,6 +211,7 @@ export function OrthoDashboardPage(){
 
   function reworkAllocationPanel(project:Project){
     const rw=project.rework;if(!rw)return null
+    if(rw.client_feedback_rework===true)return <BDFeedbackBulkAllocation key={rw.cycle_id} project={project} rw={rw} busy={busy} setBusy={setBusy} onAllocated={count=>{load();setNotice(`${count} rework package${count===1?'':'s'} allocated. Assigned employees notified.`)}} onError={message=>{setError(message);setNotice('')}}/>
     const f=reworkForm(rw);const draft=reworkAllocation
     const lockedStyle=f.locked?{background:'#f1f5f9'}:undefined
     const gone=f.source?(['production','qc','qa'] as const).filter(r=>f.reuse&&f.source&&!f.source.carry_forward[r]&&f.source[({production:'production_user_id',qc:'qc_user_id',qa:'qa_user_id'} as const)[r]]):[]
@@ -344,6 +363,7 @@ export function OrthoDashboardPage(){
       {selected&&<section className="operations-panel"><header><div><span className="operations-kicker">ASSIGNMENT TRACKER</span><h2>{selected.can_manage_team||selected.can_allocate_work?'Project Work Packages':'My Exact Assigned Work'}</h2><p>Daily progress is calculated from activity entries. Cumulative quantity and progress percentage cannot be manually overwritten.</p></div>{selected.can_complete_project&&<button className="operations-button success" disabled={busy} onClick={()=>completeProject(selected)}><CheckCircle2 size={15}/> Complete Project</button>}</header>
         {cldDeliveryGroups.map(group => <CLDGroupDeliveryControls key={`delivery-${group.source}`} projectId={selected.project_id} sourceName={group.source} items={group.items} onChanged={load} />)}
         {cldGroups.map(group => <CLDGroupReviewControls key={group.source} projectId={selected.project_id} sourceName={group.source || null} items={group.items} myUserId={user?.id??0} onChanged={load} />)}
+        {bdReviewCycleId!=null&&bdReviewItems.length>0&&<CLDGroupReviewControls key={`bd-review-${selected.project_id}-${bdReviewCycleId}-${user?.id}`} projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${bdReviewCycleNumber??bdReviewCycleId} — ${bdReviewItems.length} assigned file(s)`} reworkCycleId={bdReviewCycleId} items={bdReviewItems} myUserId={user?.id??0} onChanged={load} />}
         {!selected.packages.length?<div className="nk-empty"><span className="nk-empty-icon"><ClipboardList size={22}/></span><h3>No work packages allocated yet</h3><p>This project has no assigned work packages yet — the Team Lead's Area / Code / Quantity allocations appear here.</p><div className="nk-empty-action"><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></div></div>:(()=>{const renderPkg=(pkg:Package)=>{
           const d=daily[pkg.id]??emptyDaily
           const completedPackage = isEmployeeTracking &&
@@ -357,7 +377,7 @@ export function OrthoDashboardPage(){
           // Client-feedback rework cards behave exactly like fresh project cards: always expanded.
           const showPackageDetails = isFeedbackRework ? true : (!completedPackage || !!expandedDeliveredPackages[pkg.id])
           // The cycle-level "Entire Block" QC/QA bar replaces the per-card bulk bar (same as fresh CLD blocks).
-          const cycleBlockShown = isFeedbackRework && !!selected.rework
+          const cycleBlockShown = isFeedbackRework && (bdReviewCycleId!=null && pkg.rework_cycle_id===bdReviewCycleId && bdReviewItems.length>0 || !!selected.rework)
           const legacyHistoryStarted = !!pkg.daily_updates.length || !!pkg.review_history.length || pkg.current_stage !== 'not_started'
           const requireFileTracking = isFeedbackRework && (pkg.has_items || !legacyHistoryStarted)
           return <article className="operations-daily-card" key={pkg.id}>
@@ -435,7 +455,6 @@ export function OrthoDashboardPage(){
             <div className="operations-project-meta"><span>Team Lead: {rw?.team_leader_name||'—'}</span><span>Allocated packages: {fbPkgs.length}</span><span>Files awaiting Production: {awaiting.prod}</span><span>QC: {awaiting.qc}</span><span>QA: {awaiting.qa}</span><span>Delivery: {awaiting.del} pkg</span>{rw&&<span>Status: {label(rw.status)}</span>}</div>
             <small>Production at 100% does not mean the rework cycle is complete — QC, QA and Delivery are still required.</small></div>
           {rw&&(selected.my_roles.includes('team_leader')||selected.my_roles.includes('project_manager'))&&<CLDGroupDeliveryControls projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${rw.cycle_number} — ${live.length} file(s)`} reworkCycleId={rw.cycle_id} items={live} onChanged={load} />}
-          {rw&&<CLDGroupReviewControls projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${rw.cycle_number} — ${live.length} file(s)`} reworkCycleId={rw.cycle_id} items={live.filter(i=>fbPkgs.some(p=>(p.items??[]).includes(i)))} myUserId={user?.id??0} onChanged={load} />}
           <div className="operations-daily-list">{active.map(renderPkg)}</div>
           {!!originals.length&&<details className="operations-legacy" style={{marginTop:12}}><summary><strong>Original Delivered Work ({originals.length}) — read-only history</strong></summary><div className="operations-daily-list">{originals.map(renderPkg)}</div></details>}
         </>
@@ -443,4 +462,100 @@ export function OrthoDashboardPage(){
       </section>}
     </>}
   </div>
+}
+
+// BD feedback only: single or multiple original packages, one atomic request.
+function BDFeedbackBulkAllocation({project,rw,busy,setBusy,onAllocated,onError}:{project:Project;rw:Rework;busy:boolean;setBusy:(value:boolean)=>void;onAllocated:(count:number)=>void;onError:(message:string)=>void}){
+  const [ids,setIds]=useState<number[]>([])
+  const [search,setSearch]=useState('')
+  const [quantities,setQuantities]=useState<Record<number,string>>({})
+  const [date,setDate]=useState('')
+  const [instructions,setInstructions]=useState('')
+  const [assignees,setAssignees]=useState({production:'',qc:'',qa:''})
+  const [singleDetails,setSingleDetails]=useState<{package_code?:string;area_name?:string;quantity_unit?:string;correction_reason:string}>({correction_reason:''})
+  const [submittedIds,setSubmittedIds]=useState<number[]>([])
+  const allocated=new Set([...submittedIds,...project.packages.filter(p=>p.rework_cycle_id===rw.cycle_id&&p.rework_of_package_id!=null).map(p=>p.rework_of_package_id)])
+  const available=rw.original_packages.filter(p=>!allocated.has(p.id)&&p.bd_bulk_ineligible_reason===null)
+  const chosen=available.filter(p=>ids.includes(p.id))
+  const single=chosen.length===1?chosen[0]:null
+  const visible=rw.original_packages.filter(p=>`${p.area_name} ${p.package_code}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const eligibleVisible=visible.filter(p=>available.some(a=>a.id===p.id))
+  const allVisible=eligibleVisible.length>0&&eligibleVisible.every(p=>ids.includes(p.id))
+  const roles=['production','qc','qa'] as const
+  const members={production:uniqMembers(project.members,'production'),qc:uniqMembers(project.members,'qc'),qa:uniqMembers(project.members,'qa')}
+  const key={production:'production_user_id',qc:'qc_user_id',qa:'qa_user_id'} as const
+  const reuse=rw.team_mode==='reuse'
+  const qty=(p:ReworkSource)=>quantities[p.id]??(p.quantity==null?'':String(p.quantity))
+  const unit=(p:ReworkSource)=>single&&single.id===p.id?(singleDetails.quantity_unit??p.quantity_unit??''):(p.quantity_unit||'')
+  const code=single?(singleDetails.package_code??single.package_code):''
+  const area=single?(singleDetails.area_name??single.area_name):''
+  const edited=!!single&&(code.trim().toLowerCase()!==single.package_code.trim().toLowerCase()||area.trim().toLowerCase()!==single.area_name.trim().toLowerCase()||unit(single)!==(single.quantity_unit||''))
+  const resolveAssignee=(p:ReworkSource,role:typeof roles[number])=>{
+    const explicit=Number(assignees[role])
+    if(explicit&&members[role].some(m=>m.user_id===explicit))return explicit
+    if(!assignees[role]&&reuse&&p.carry_forward[role]&&members[role].some(m=>m.user_id===p[key[role]]))return p[key[role]]??null
+    if(!assignees[role]&&members[role].length===1)return members[role][0].user_id
+    return null
+  }
+  const totals=new Map<string,number>()
+  chosen.forEach(p=>totals.set(unit(p),(totals.get(unit(p))??0)+(Number(qty(p))||0)))
+  const valid=chosen.length>0&&chosen.length<=500&&!!date&&!!instructions.trim()&&chosen.every(p=>Number.isFinite(Number(qty(p)))&&Number(qty(p))>0&&!!unit(p).trim()&&roles.every(role=>resolveAssignee(p,role)!=null))&&(!single||!!code.trim()&&!!area.trim())&&(!reuse||!edited||!!singleDetails.correction_reason.trim())
+  const changeIds=(next:number[])=>{setIds(next);setSingleDetails({correction_reason:''})}
+  async function submit(e:FormEvent){
+    e.preventDefault();if(busy||!valid)return
+    setBusy(true);onError('')
+    try{
+      const payload=chosen.map(p=>({rework_of_package_id:p.id,package_code:single?code:p.package_code,area_name:single?area:p.area_name,quantity:Number(qty(p)),quantity_unit:unit(p),target_date:date,instructions:instructions.trim(),production_user_id:resolveAssignee(p,'production'),qc_user_id:resolveAssignee(p,'qc'),qa_user_id:resolveAssignee(p,'qa'),correction_reason:reuse&&edited?singleDetails.correction_reason.trim():null}))
+      const result=await apiFetch<{allocated_count:number}>(`/operations/workflow/ortho/rework-cycles/${rw.cycle_id}/work-packages/bulk`,{method:'POST',body:JSON.stringify(payload)})
+      setSubmittedIds(prev=>Array.from(new Set([...prev,...chosen.map(p=>p.id)])));changeIds([]);setQuantities({});setInstructions('');onAllocated(result.allocated_count)
+    }catch(err){onError(err instanceof Error?err.message:'Unable to allocate the selected rework packages. Refresh before retrying if the connection was interrupted.')}
+    finally{setBusy(false)}
+  }
+  const tableHeaderStyle={textAlign:'left' as const,padding:'10px 12px',whiteSpace:'nowrap' as const,background:'#edf5f5',color:'#27485c',fontSize:11,fontWeight:700,position:'sticky' as const,top:0,zIndex:1}
+  const tableCellStyle={padding:'7px 12px',verticalAlign:'middle' as const,borderBottom:'1px solid #dce7ed',fontSize:13}
+  const fieldGridStyle={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 180px),1fr))',gap:12,alignItems:'start' as const,minWidth:0}
+  const selectedHidden=chosen.filter(p=>!visible.some(v=>v.id===p.id)).length
+  return <section className="operations-panel"><header><div><span className="operations-kicker">TEAM LEAD · REWORK ALLOCATION · CYCLE #{rw.cycle_number}</span><h2>Allocate Rework Files</h2><p>Select one or multiple original delivered work packages. Each keeps its own code, area, quantity and unit unless corrected below. Assigned files appear automatically in the normal work controls.</p></div></header>
+    <form className="operations-form-grid" onSubmit={submit} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:14,minWidth:0}}>
+      <div style={{display:'grid',gap:10,minWidth:0}}>
+        <label className="operations-field"><span>Original Work Packages</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search files or package codes" disabled={busy}/></label>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:10,padding:'8px 12px',background:'#f0f7f7',border:'1px solid #d6e4e7',borderRadius:8}}>
+          <label className="operations-check" style={{display:'inline-flex',alignItems:'center',gap:8,margin:0}}><input type="checkbox" checked={allVisible} disabled={busy||!eligibleVisible.length} onChange={e=>changeIds(e.target.checked?Array.from(new Set([...ids,...eligibleVisible.map(p=>p.id)])):ids.filter(id=>!eligibleVisible.some(p=>p.id===id)))}/><span>{search.trim()?'Select All Matching Files':'Select All Files'}</span></label>
+          <strong>{chosen.length} of {available.length} available selected</strong>
+        </div>
+        <div style={{maxHeight:400,overflow:'auto',border:'1px solid #d6e4ef',borderRadius:10,minWidth:0}}>
+          <table aria-label="Original work packages for client rework" style={{width:'100%',minWidth:880,borderCollapse:'separate',borderSpacing:0,tableLayout:'fixed',textAlign:'left'}}>
+            <colgroup><col style={{width:48}}/><col style={{width:'28%'}}/><col style={{width:'19%'}}/><col style={{width:'12%'}}/><col style={{width:'15%'}}/><col style={{width:70}}/><col/></colgroup>
+            <thead><tr><th scope="col" style={{...tableHeaderStyle,textAlign:'center',padding:'10px 4px'}}>Select</th><th scope="col" style={tableHeaderStyle}>Code</th><th scope="col" style={tableHeaderStyle}>Area (Package)</th><th scope="col" style={{...tableHeaderStyle,textAlign:'right'}}>Original Qty</th><th scope="col" style={{...tableHeaderStyle,textAlign:'right'}}>Planned Qty</th><th scope="col" style={tableHeaderStyle}>Unit</th><th scope="col" style={tableHeaderStyle}>Status</th></tr></thead>
+            <tbody>
+              {visible.map(p=>{const assigned=allocated.has(p.id);const eligible=available.some(a=>a.id===p.id);const checked=eligible&&ids.includes(p.id);return <tr key={p.id} style={{background:checked?'#e7f5f1':assigned?'#f3f6f8':'transparent',opacity:eligible?1:0.72}}>
+                <td style={{...tableCellStyle,textAlign:'center',padding:'7px 4px'}}><input aria-label={`Select ${p.area_name}`} type="checkbox" checked={checked} disabled={busy||!eligible} onChange={e=>changeIds(e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))} style={{width:16,height:16,margin:0,accentColor:'#008b80',verticalAlign:'middle'}}/></td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere'}}>{p.package_code}</td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere',fontWeight:600}}>{p.area_name}</td>
+                <td style={{...tableCellStyle,textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{p.quantity??'—'}</td>
+                <td style={{...tableCellStyle,textAlign:'right'}}>{checked?<input aria-label={`Quantity for ${p.area_name}`} type="number" min="0.000001" step="any" value={qty(p)} disabled={busy} onChange={e=>setQuantities(prev=>({...prev,[p.id]:e.target.value}))} required style={{width:'100%',minWidth:0,maxWidth:150,boxSizing:'border-box',height:34,minHeight:34,padding:'5px 8px',border:'1px solid #a9c9d4',borderRadius:6,background:'#fff',textAlign:'right',fontVariantNumeric:'tabular-nums'}}/>:<span style={{color:'#708394'}}>—</span>}</td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere'}}>{unit(p)||'—'}</td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere'}}><span style={{display:'inline-block',padding:'3px 8px',borderRadius:6,background:eligible?'#e4f3ee':'#e9eef2',color:eligible?'#176653':'#516477',fontSize:11,fontWeight:600}}>{assigned?'✓ Assigned':!eligible?(p.bd_bulk_ineligible_reason||'Unavailable'):checked?'Selected':'Available'}</span></td>
+              </tr>})}
+              {!visible.length&&<tr><td colSpan={7} style={{...tableCellStyle,textAlign:'center'}}>No matching original work packages.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        {!available.length&&<div className="operations-note" role="status">No eligible unallocated original packages remain in this cycle.</div>}
+        <div className="operations-note" role="status" style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8}}><strong>{chosen.length} selected{selectedHidden?` (${selectedHidden} outside search)`:''}</strong><span><strong>Total selected quantity: </strong>{chosen.length?Array.from(totals).map(([u,q])=>`${q.toLocaleString('en-US',{maximumFractionDigits:6})} ${u||'(unit required)'}`).join(' + '):'0'}</span></div>
+      </div>
+      {single&&<div style={fieldGridStyle}><label className="operations-field"><span>Code *</span><input value={code} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,package_code:e.target.value}))} required/></label><label className="operations-field"><span>Area *</span><input value={area} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,area_name:e.target.value}))} required/></label><label className="operations-field"><span>Unit *</span><input value={unit(single)} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,quantity_unit:e.target.value}))} required/></label>{reuse&&edited&&<label className="operations-field"><span>Correction reason *</span><input value={singleDetails.correction_reason} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,correction_reason:e.target.value}))} required/></label>}</div>}
+      <div style={{display:'grid',gap:10,minWidth:0,borderTop:'1px solid #dce7ed',paddingTop:12}}>
+        <strong>Assignment Details</strong>
+        <div style={fieldGridStyle}>
+          <label className="operations-field"><span>Team Lead</span><input value={rw.team_leader_name??''} readOnly/></label>
+          <label className="operations-field"><span>Target Date *</span><input type="date" value={date} disabled={busy} onChange={e=>setDate(e.target.value)} required/></label>
+          {roles.map(role=><label className="operations-field" key={role}><span>{role.toUpperCase()} *</span><select value={assignees[role]} disabled={busy} onChange={e=>setAssignees(prev=>({...prev,[role]:e.target.value}))}><option value="">{reuse?'Carry original if still on team (or sole team member)':members[role].length===1?`Default: ${members[role][0].full_name}`:'Select employee'}</option>{members[role].map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} · `:''}{m.full_name}</option>)}</select></label>)}
+        </div>
+        {!!chosen.length&&roles.some(role=>chosen.some(p=>resolveAssignee(p,role)==null))&&<div className="operations-note">Choose an eligible employee for each missing role. A common selection applies to every selected package.</div>}
+        <label className="operations-field"><span>Rework Instructions *</span><textarea value={instructions} disabled={busy} onChange={e=>setInstructions(e.target.value)} required placeholder="What must be corrected in these files" style={{width:'100%',boxSizing:'border-box'}}/></label>
+        {chosen.length>500&&<div className="operations-note">Select at most 500 packages in a single allocation.</div>}
+        <div className="operations-actions" style={{display:'flex',justifyContent:'flex-end'}}><button className="operations-button" disabled={busy||!valid}>{busy?'Assigning…':`Assign ${chosen.length||''} ${chosen.length===1?'File':'Files'} & Notify`}</button></div>
+      </div>
+    </form></section>
 }

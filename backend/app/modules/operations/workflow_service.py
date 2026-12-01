@@ -1139,7 +1139,7 @@ def _validate_employee(db: Session, user_id: int, label: str, *, department_code
     return user
 
 
-def _assert_removable_members_not_assigned(db: Session, *, project_id: int, role: str, removed_ids: set[int]) -> None:
+def _assert_removable_members_not_assigned(db: Session, *, project_id: int, role: str, removed_ids: set[int], historical_rework_cycle_ids: set[int] | None = None) -> None:
     if not removed_ids:
         return
     field = {
@@ -1148,18 +1148,27 @@ def _assert_removable_members_not_assigned(db: Session, *, project_id: int, role
         "qc": OrthoWorkPackage.qc_user_id,
         "qa": OrthoWorkPackage.qa_user_id,
     }[role]
-    referenced = set(db.scalars(select(field).where(
+    query = select(field).where(
         OrthoWorkPackage.project_id == project_id,
         field.in_(removed_ids),
         OrthoWorkPackage.current_stage != "delivered",
-    )).all())
+    )
+
+    # Only explicitly identified historical rework cycles are excluded.
+    if historical_rework_cycle_ids:
+        query = query.where(
+            OrthoWorkPackage.rework_cycle_id.is_(None)
+            | OrthoWorkPackage.rework_cycle_id.notin_(historical_rework_cycle_ids)
+        )
+
+    referenced = set(db.scalars(query).all())
     if referenced:
         raise ValueError(f"Reassign active work packages before removing {role.replace('_', ' ')} employee(s): {sorted(referenced)}")
 
 
-def _set_role_members(db: Session, *, project_id: int, actor: User, role: str, selected_ids: set[int]) -> None:
+def _set_role_members(db: Session, *, project_id: int, actor: User, role: str, selected_ids: set[int], historical_rework_cycle_ids: set[int] | None = None) -> None:
     current = _active_member_ids(db, project_id=project_id, role=role)
-    _assert_removable_members_not_assigned(db, project_id=project_id, role=role, removed_ids=current - selected_ids)
+    _assert_removable_members_not_assigned(db, project_id=project_id, role=role, removed_ids=current - selected_ids, historical_rework_cycle_ids=historical_rework_cycle_ids)
     rows = list(db.scalars(select(OrthoProjectMember).where(
         OrthoProjectMember.project_id == project_id,
         OrthoProjectMember.member_role == role,
@@ -1326,8 +1335,28 @@ def confirm_rework_team(
         raise ValueError("Exactly one Team Lead is required")
 
     if payload.mode == "adjust":
+        historical_rework_cycle_ids: set[int] = set()
+
+        # BD client-feedback rework only.
+        # Previously resubmitted cycles must not block new team selection.
+        if is_client_feedback_rework(cycle):
+            historical_rework_cycle_ids = set(db.scalars(
+                select(ProjectReworkCycle.id).where(
+                    ProjectReworkCycle.project_id == project.id,
+                    ProjectReworkCycle.cycle_number < cycle.cycle_number,
+                    ProjectReworkCycle.status == REWORK_RESUBMITTED,
+                )
+            ).all())
+
         for role, ids in selected.items():
-            _set_role_members(db, project_id=project.id, actor=actor, role=role, selected_ids=ids)
+            _set_role_members(
+                db,
+                project_id=project.id,
+                actor=actor,
+                role=role,
+                selected_ids=ids,
+                historical_rework_cycle_ids=historical_rework_cycle_ids,
+            )
         _sync_finance_assignments(db, project_id=project.id, actor=actor, selected_ids=set().union(*selected.values()))
 
     team_lead = db.get(User, next(iter(selected["team_leader"])))
@@ -1526,6 +1555,16 @@ def allocate_rework_work(
     return package
 
 
+def bd_bulk_source_ineligible_reason(package: OrthoWorkPackage, item_ctx: dict | None) -> str | None:
+    """BD bulk allocation uses the same physical-file delivery truth as the dashboard."""
+    ctx = item_ctx or {}
+    active_count = int(ctx.get("active_count") or 0)
+    if not ctx.get("has_items") or active_count <= 0:
+        return "No active original file records (automatic rework initialization unavailable)"
+    if int(ctx.get("aggregate", {}).get("files_delivered", 0)) < active_count:
+        return "Original files are not all delivered"
+    return None
+
 def _rework_context(db: Session, *, project: FinanceProject, actor: User, status_key: str, viewer_is_pm: bool, all_packages: list[OrthoWorkPackage]) -> dict | None:
     cycle = _active_rework_cycle(db, project.id)
     if cycle is None:
@@ -1538,10 +1577,13 @@ def _rework_context(db: Session, *, project: FinanceProject, actor: User, status
     user_ids = {uid for pkg in originals for uid in (pkg.team_leader_user_id, pkg.production_user_id, pkg.qc_user_id, pkg.qa_user_id) if uid}
     names = {u.id: u.full_name for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
     on_team = {role: _active_member_ids(db, project_id=project.id, role=role) for role in ("production", "qc", "qa")}
+    is_bd_feedback = is_client_feedback_rework(cycle)
+    source_contexts = item_dashboard_context(db, originals) if is_bd_feedback and originals else {}
     return {
         "cycle_id": cycle.id,
         "cycle_number": cycle.cycle_number,
         "cycle_type": cycle.cycle_type,
+        "client_feedback_rework": is_client_feedback_rework(cycle),
         "cycle_label": _rework_cycle_label(cycle.cycle_type),
         "status": cycle.status,
         "team_mode": _rework_team_mode(db, cycle),
@@ -1564,6 +1606,7 @@ def _rework_context(db: Session, *, project: FinanceProject, actor: User, status
                 "quantity": float(pkg.area) if pkg.area is not None else None,
                 "quantity_unit": pkg.area_unit,
                 "current_stage": pkg.current_stage,
+                **({"bd_bulk_ineligible_reason": bd_bulk_source_ineligible_reason(pkg, source_contexts.get(pkg.id))} if is_bd_feedback else {}),
                 "team_leader_user_id": pkg.team_leader_user_id,
                 "team_leader_name": names.get(pkg.team_leader_user_id),
                 "production_user_id": pkg.production_user_id,
@@ -2528,6 +2571,24 @@ def _user_min(user: User | None) -> dict | None:
     return {"id": user.id, "full_name": user.full_name, "email": user.email, "employee_id": user.employee_id}
 
 
+def _bd_feedback_review_cycle_id(cycle: ProjectReworkCycle | None, package_payloads: list[dict], viewer_id: int) -> int | None:
+    """Expose only a cycle ID to assigned reviewers, not the PM/TL rework context."""
+    if cycle is None or not is_client_feedback_rework(cycle):
+        return None
+    if cycle.status not in {"REWORK_PRODUCTION", "REWORK_QC", "REWORK_QA"} or cycle.closed_at is not None:
+        return None
+    for package in package_payloads:
+        if package.get("client_feedback_rework") is not True or package.get("rework_cycle_id") != cycle.id:
+            continue
+        if any(
+            item.get("is_active", True) is not False
+            and viewer_id in (item.get("qc_user_id"), item.get("qa_user_id"))
+            for item in package.get("items", [])
+        ):
+            return int(cycle.id)
+    return None
+
+
 def ortho_dashboard(db: Session, *, actor: User, role: str) -> dict:
     project_ids: set[int] = set()
     if is_technical_pm_role(role):
@@ -2655,6 +2716,17 @@ def ortho_dashboard(db: Session, *, actor: User, role: str) -> dict:
                 "members": _member_map(db, project.id),
                 "rework": _rework_context(db, project=project, actor=actor, status_key=status_key, viewer_is_pm=viewer_is_pm, all_packages=all_packages),
             })
+        # A QC/QA-only employee does not receive the privileged `rework` object.
+        # Provide just the current BD cycle ID when the viewer owns a review item.
+        # Keep the normal project payload and PM/TL context unchanged.
+        if status_key in {"rework_production", "rework_qc", "rework_qa"} and any(
+            p.get("client_feedback_rework") is True for p in package_payloads
+        ):
+            review_cycle_id = _bd_feedback_review_cycle_id(
+                _active_rework_cycle(db, project.id), package_payloads, actor.id
+            )
+            if review_cycle_id is not None:
+                base["bd_review_cycle_id"] = review_cycle_id
         result.append(base)
     return {
         "viewer_mode": "read_only" if role in {ADMIN_ROLE, MANAGEMENT_ROLE} else ("project_manager" if is_technical_pm_role(role) else "participant"),

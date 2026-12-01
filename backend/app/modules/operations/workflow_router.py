@@ -59,6 +59,7 @@ from app.modules.operations.workflow_service import (
     MANAGEMENT_ROLE,
     ORTHO_ROLE,
     allocate_rework_work,
+    bd_bulk_source_ineligible_reason,
     allocate_work,
     assign_project_manager,
     bd_dashboard,
@@ -632,6 +633,64 @@ def workflow_rework_team(
         db.rollback()
         raise _error(exc) from exc
     return {"rework_cycle_id": cycle_id, "status": cycle.status, "project_id": cycle.project_id, "roles_by_user": roles_by_user}
+
+
+@router.post("/ortho/rework-cycles/{cycle_id}/work-packages/bulk", status_code=status.HTTP_201_CREATED)
+def workflow_allocate_bd_rework_bulk(
+    cycle_id: int,
+    payload: list[WorkflowReworkAllocation],
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """BD feedback only. Reuse the single allocator in one transaction."""
+    _roles(auth, EMPLOYEE_ROLE)
+    _ensure_cycle_project(db, auth, cycle_id)
+    try:
+        cycle = db.get(ProjectReworkCycle, cycle_id, with_for_update=True, populate_existing=True)
+        if cycle is None or not is_client_feedback_rework(cycle):
+            raise ValueError("Bulk allocation is only available for BD client-feedback rework")
+        if cycle.team_leader_user_id != auth.user.id:
+            raise PermissionError("Only the confirmed Team Lead may allocate this rework")
+        if not payload or len(payload) > 500:
+            raise ValueError("Select between 1 and 500 original work packages")
+        source_ids = [entry.rework_of_package_id for entry in payload]
+        if None in source_ids or len(set(source_ids)) != len(source_ids):
+            raise ValueError("Every selected original work package must be distinct and linked")
+        originals = list(db.scalars(select(OrthoWorkPackage).where(
+            OrthoWorkPackage.project_id == cycle.project_id,
+            OrthoWorkPackage.rework_cycle_id.is_(None),
+            OrthoWorkPackage.id.in_(source_ids),
+        )).all())
+        if len(originals) != len(source_ids):
+            raise ValueError("Select only delivered original work packages from this project")
+        contexts = production_items.item_dashboard_context(db, originals)
+        for original in originals:
+            reason = bd_bulk_source_ineligible_reason(original, contexts.get(original.id))
+            if reason:
+                raise ValueError(f"{original.package_code}: {reason}")
+        already = db.scalar(select(OrthoWorkPackage.id).where(
+            OrthoWorkPackage.rework_cycle_id == cycle_id,
+            OrthoWorkPackage.rework_of_package_id.in_(source_ids),
+        ).limit(1))
+        if already is not None:
+            raise ValueError("A selected package is already allocated in this cycle. Refresh and select the remaining packages.")
+        result = []
+        for entry in payload:
+            # The same allocator enforces active cycle, role membership, quantities,
+            # duplicate codes and automatic initialization of independent file items.
+            package = allocate_rework_work(db, actor=auth.user, cycle_id=cycle_id, payload=entry)
+            _audit(request, db, auth, "WORKFLOW_TL_REWORK_WORK_ALLOCATED", "finance_project", package.project_id, {
+                "rework_cycle_id": cycle_id, "package_code": package.package_code,
+                "rework_of_package_id": package.rework_of_package_id,
+            })
+            result.append({"id": package.id, "package_code": package.package_code,
+                           "rework_of_package_id": package.rework_of_package_id})
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise _error(exc) from exc
+    return {"allocated_count": len(result), "packages": result}
 
 
 @router.post("/ortho/rework-cycles/{cycle_id}/work-packages", status_code=status.HTTP_201_CREATED)
