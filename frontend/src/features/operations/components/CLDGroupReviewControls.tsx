@@ -13,11 +13,13 @@ type Props = {
   items: ActivityItem[]
   myUserId: number
   onChanged: () => void
+  reworkCycleId?: number // BD client-feedback rework block only; omitted for fresh CLD imports
+  title?: string
 }
 
 function isRework(status: string) { return status === 'rework' || status === 'rejected' }
 
-function StageActions({ stage, projectId, items, myUserId, onChanged }: Props & { stage: Stage }) {
+function StageActions({ stage, projectId, items, myUserId, onChanged, reworkCycleId }: Props & { stage: Stage }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -91,7 +93,7 @@ function StageActions({ stage, projectId, items, myUserId, onChanged }: Props & 
     try {
       const response = await apiFetch<{ count: number }>(
         `/operations/workflow/ortho/projects/${projectId}/cld-review/${stage}/${action}`,
-        { method: 'POST', body: JSON.stringify({ item_ids: target, ...(action === 'rework' ? { reason: reason.trim() } : {}) }) },
+        { method: 'POST', body: JSON.stringify({ item_ids: target, ...(reworkCycleId ? { rework_cycle_id: reworkCycleId } : {}), ...(action === 'rework' ? { reason: reason.trim() } : {}) }) },
       )
       setNotice(`${stage.toUpperCase()}: ${response.count} file(s) ${action === 'start' ? 'started' : action === 'complete' ? 'passed' : 'sent to Production for rework'}.`)
       if (action === 'rework') { setOpen(false); setSelectedIds([]); setReason('') }
@@ -165,13 +167,13 @@ export function CLDGroupReviewControls(props: Props) {
   if (!hasQc && !hasQa) return null
   return <div className="cld-block-review">
     <div className="cld-block-heading">
-      <div><span className="operations-kicker">ASSIGNMENT BLOCK · CLD IMPORT</span>
-        <h3>CENTRELINE_M — {props.items.length} MARCENA files</h3>
+      <div><span className="operations-kicker">{props.reworkCycleId ? `ASSIGNMENT BLOCK · CLIENT REWORK` : 'ASSIGNMENT BLOCK · CLD IMPORT'}</span>
+        <h3>{props.title ?? `CENTRELINE_M — ${props.items.length} MARCENA files`}</h3>
         <small>Source: {props.sourceName || 'CLD import'} · Actions apply only to your assigned files</small>
       </div>
     </div>
     {hasQc && <StageActions {...props} stage="qc" />}
     {hasQa && <StageActions {...props} stage="qa" />}
-    <small className="cld-review-note">The individual Start QC, QC Pass, Complete QC and Open Production Tracking buttons remain below each file.</small>
+    {!props.reworkCycleId && <small className="cld-review-note">The individual Start QC, QC Pass, Complete QC and Open Production Tracking buttons remain below each file.</small>}
   </div>
 }

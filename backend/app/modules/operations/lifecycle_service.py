@@ -1003,6 +1003,15 @@ def _rework_cycle_packages(db: Session, cycle_id: int) -> list[OrthoWorkPackage]
     ).order_by(OrthoWorkPackage.id.asc())).all())
 
 
+def is_client_feedback_rework(cycle: ProjectReworkCycle | None) -> bool:
+    """Only negative feedback correction, not a change request or internal QC/QA rework."""
+    return bool(
+        cycle and cycle.cycle_type == "CORRECTION_REWORK"
+        and cycle.source_feedback_response_id is not None
+        and cycle.source_change_request_id is None
+    )
+
+
 def _expected_rework_status(db: Session, cycle: ProjectReworkCycle) -> str | None:
     """The status a rework cycle must have, given where its rework work packages actually are.
 
@@ -1015,8 +1024,36 @@ def _expected_rework_status(db: Session, cycle: ProjectReworkCycle) -> str | Non
     packages = _rework_cycle_packages(db, cycle.id)
     if not packages:
         return None
-    lowest = min(_PACKAGE_STAGE_RANK.get(pkg.current_stage, 0) for pkg in packages)
-    return _REWORK_STAGE_ORDER[_RANK_TO_CYCLE_INDEX[lowest]]
+    if not is_client_feedback_rework(cycle):
+        # Original behavior for change requests and other rework types.
+        lowest = min(_PACKAGE_STAGE_RANK.get(pkg.current_stage, 0) for pkg in packages)
+        return _REWORK_STAGE_ORDER[_RANK_TO_CYCLE_INDEX[lowest]]
+
+    # Only BD negative-feedback rework uses file-stage truth when files exist.
+    # A previously started legacy package without files keeps its existing lifecycle.
+    from app.modules.operations import production_items
+    file_context = production_items.item_dashboard_context(db, packages)
+    item_packages = [pkg for pkg in packages if file_context[pkg.id].get("has_items")]
+    pending_rework_ids: set[int] = set()
+    if item_packages:
+        ids = [pkg.id for pkg in item_packages]
+        latest = production_items.latest_activities_by_item(db, ids)
+        for item in production_items.items_for_packages(db, ids):
+            if item.is_active and production_items.pending_production_rework(latest.get(item.id, {})):
+                pending_rework_ids.add(item.work_package_id)
+
+    stage_ranks = []
+    for pkg in packages:
+        context = file_context[pkg.id]
+        if context.get("has_items"):
+            stage = "production" if pkg.id in pending_rework_ids else context.get("stage_bucket", "production")
+            # Ready confirmation is mandatory for the BD correction delivery cycle.
+            if stage == "delivered" and pkg.ready_for_delivery_at is None:
+                stage = "delivery_ready"
+        else:
+            stage = pkg.current_stage
+        stage_ranks.append(_PACKAGE_STAGE_RANK.get(stage, 0))
+    return _REWORK_STAGE_ORDER[_RANK_TO_CYCLE_INDEX[min(stage_ranks)]]
 
 
 def _rework_delivery_notes(db: Session, cycle: ProjectReworkCycle, packages: list[OrthoWorkPackage], note: str | None) -> str:
@@ -1081,6 +1118,66 @@ def reconcile_rework_cycle(db: Session, *, actor: User, cycle_id: int) -> tuple[
     return cycle, before, cycle.status
 
 
+REWORK_OPERATION_COMPLETE_EVENT = "rework_operational_completion"
+
+
+def rework_operation_completed(db: Session, cycle: ProjectReworkCycle) -> bool:
+    """True once the PM confirmed this cycle's operational completion (event-based; no schema change)."""
+    return db.scalar(select(ProjectWorkflowEvent.id).where(
+        ProjectWorkflowEvent.project_id == cycle.project_id,
+        ProjectWorkflowEvent.event_type == REWORK_OPERATION_COMPLETE_EVENT,
+        ProjectWorkflowEvent.comments.like(f"Rework Cycle {cycle.cycle_number}:%"),
+    ).limit(1)) is not None
+
+
+def complete_rework_operation(
+    db: Session, *, actor: User, cycle_id: int, completion_date: date,
+    final_delivery_reference: str | None = None, remarks: str | None = None,
+) -> ProjectReworkCycle:
+    """PM operational completion for a delivered client-feedback rework cycle.
+
+    Mirrors fresh-project PM completion: it records the confirmation and hands the
+    delivered rework to BD for client resubmission. The workflow status is unchanged.
+    """
+    cycle = db.get(ProjectReworkCycle, cycle_id, with_for_update=True)
+    if cycle is None:
+        raise ValueError("Rework cycle not found")
+    project = _project(db, cycle.project_id)
+    workflow = _workflow(db, cycle.project_id)
+    pm_id = project.master_profile.project_manager_id if project.master_profile else None
+    if actor.id not in {cycle.project_manager_user_id, pm_id}:
+        raise PermissionError("Only the BD-assigned Project Manager can confirm rework Operational Completion")
+    if cycle.status != REWORK_DELIVERED:
+        raise ValueError("Rework Operational Completion is only available once the rework is delivered")
+    if rework_operation_completed(db, cycle):
+        raise ValueError("This rework cycle is already operationally completed")
+    reference = (final_delivery_reference or "").strip()
+    detail = f"Rework Cycle {cycle.cycle_number}: completed {completion_date.isoformat()}"
+    if reference:
+        detail += f" · Delivery reference: {reference}"
+    if (remarks or "").strip():
+        detail += f" · {remarks.strip()}"
+    db.add(ProjectWorkflowEvent(
+        project_id=cycle.project_id, event_type=REWORK_OPERATION_COMPLETE_EVENT,
+        from_status=workflow.status, to_status=workflow.status, comments=detail, actor_user_id=actor.id,
+    ))
+    add_timeline_event(
+        db, project_id=cycle.project_id, event_type=REWORK_OPERATION_COMPLETE_EVENT,
+        title=f"Rework Cycle {cycle.cycle_number} operationally completed",
+        status=workflow.status, actor_user_id=actor.id, details=detail,
+    )
+    if workflow.bd_owner_user_id:
+        _notify(
+            db, project=project, event_type="lifecycle.rework_operation_completed",
+            title=f"Rework delivered: {project.project_code} (Cycle {cycle.cycle_number})",
+            message="The Project Manager completed the corrected delivery. Resubmit it to the client for feedback.",
+            target_url="/bd/feedback", recipient_user_ids=[workflow.bd_owner_user_id],
+            dedupe_key=f"lifecycle:rework-operation-complete:{cycle.id}",
+        )
+    db.flush()
+    return cycle
+
+
 def resubmit_rework(
     db: Session,
     *,
@@ -1096,6 +1193,8 @@ def resubmit_rework(
         raise PermissionError("Only the project BD owner can resubmit a rework delivery")
     if cycle.status != REWORK_DELIVERED:
         raise ValueError("The rework must be delivered before client resubmission")
+    if not rework_operation_completed(db, cycle):
+        raise ValueError("The Project Manager must complete the rework operation before client resubmission")
     cycle.status = REWORK_RESUBMITTED
     cycle.resubmitted_at = utc_now()
     _transition(

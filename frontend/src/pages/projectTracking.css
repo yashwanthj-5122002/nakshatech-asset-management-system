@@ -1,5 +1,5 @@
 /* Scoped styles: no changes to Finance, Sales, QC or Production components. */
-.ptm-page{--ptm-ink:#163961;--ptm-blue:#124c87;--ptm-border:#d6e2ee;--ptm-bg:#f0f6fc;color:var(--ptm-ink);padding:20px 24px 48px;max-width:1800px;margin:0 auto;min-width:0}
+.ptm-page{--ptm-ink:#163961;--ptm-blue:#124c87;--ptm-border:#d6e2ee;--ptm-bg:#f0f6fc;color:var(--ptm-ink);padding:20px 24px 48px;max-width:1800px;margin:0 auto;min-width:0;overflow-x:hidden}
 .ptm-page *{box-sizing:border-box}
 .ptm-page button,.ptm-page input,.ptm-page select{font:inherit}
 .ptm-banner{background:linear-gradient(105deg,#1c4e91,#052946);color:#fff;border-radius:17px;padding:25px 30px;display:flex;justify-content:space-between;gap:18px;align-items:start}
@@ -37,15 +37,15 @@
 .ptm-filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:13px}
 .ptm-filters input{flex:1;min-width:220px}
 .ptm-filters select{min-width:175px}
-.ptm-table-scroll{max-width:100%;overflow:auto;border-radius:10px}
-.ptm-table{width:100%;border-collapse:collapse;min-width:850px;font-size:12px;text-align:left}
-.ptm-table th{background:#eaf2fa;text-transform:uppercase;letter-spacing:.45px;font-size:10px;color:#476584;padding:12px;white-space:nowrap}
-.ptm-table td{border-bottom:1px solid #e1eaf3;padding:12px;vertical-align:middle;min-width:90px}
-.ptm-table td:first-child{min-width:160px}
+.ptm-table-scroll{max-width:100%;min-width:0;overflow-x:auto;overflow-y:visible;overscroll-behavior-inline:contain;border-radius:10px}
+.ptm-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;text-align:left}
+.ptm-table th{background:#eaf2fa;text-transform:uppercase;letter-spacing:.45px;font-size:10px;color:#476584;padding:12px;white-space:normal;overflow-wrap:anywhere;vertical-align:bottom;line-height:1.35}
+.ptm-table td{border-bottom:1px solid #e1eaf3;padding:12px;vertical-align:top;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.ptm-table td:first-child{min-width:0}
 .ptm-table td small{display:block;color:#71859b;margin-top:5px}
 .ptm-table tbody tr:hover{background:#f6faff}
-.ptm-progress-cell{min-width:230px!important}
-.ptm-progress{min-width:155px}
+.ptm-progress-cell{min-width:0!important;vertical-align:top}
+.ptm-progress{min-width:0}
 .ptm-progress-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:5px}
 .ptm-progress-head strong{font-size:14px}
 .ptm-progress-head small{color:#657f95;font-size:11px}
@@ -55,7 +55,40 @@
 .ptm-heatmap{display:flex;flex-wrap:wrap;gap:3px;margin-top:9px;max-width:265px}
 .ptm-heatmap button{width:12px;height:13px;padding:0;border:1px solid #ffffff70;border-radius:2px}
 .ptm-heatmap small{width:100%;font-size:10px;color:#657d97}
-.ptm-description{min-width:155px;max-width:250px;line-height:1.5;overflow-wrap:anywhere}
+.ptm-description{white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.5;vertical-align:top}
+/* Fixed column widths for the Department Project Register table */
+.ptm-table th:nth-child(1),.ptm-table td:nth-child(1){width:170px}
+.ptm-table th:nth-child(2),.ptm-table td:nth-child(2){width:90px}
+.ptm-table th:nth-child(3),.ptm-table td:nth-child(3){width:120px}
+.ptm-table th:nth-child(4),.ptm-table td:nth-child(4){width:120px}
+.ptm-table th:nth-child(5),.ptm-table td:nth-child(5){width:110px}
+.ptm-table th:nth-child(6),.ptm-table td:nth-child(6){width:200px}
+.ptm-table th:nth-child(7),.ptm-table td:nth-child(7){width:300px}
+/* Department Project Register: wrapping, widths and alignment.
+   Selectors are scoped to .ptm-page .ptm-register-table so they outrank the
+   global .app-shell thead th / .app-shell tbody td rules without editing them. */
+.ptm-page .ptm-register-table{width:100%;min-width:1000px;table-layout:fixed;border-collapse:collapse;border-spacing:0}
+.ptm-page .ptm-register-table thead th{white-space:normal;overflow-wrap:anywhere;word-break:break-word;vertical-align:bottom;line-height:1.35;padding:12px 14px;text-align:left}
+.ptm-page .ptm-register-table tbody td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;vertical-align:top;line-height:1.5;padding:12px 14px;min-width:0;text-align:left}
+.ptm-page .ptm-register-table th:nth-child(1),.ptm-page .ptm-register-table td:nth-child(1){width:20%}
+.ptm-page .ptm-register-table th:nth-child(2),.ptm-page .ptm-register-table td:nth-child(2){width:9%}
+.ptm-page .ptm-register-table th:nth-child(3),.ptm-page .ptm-register-table td:nth-child(3){width:11%}
+.ptm-page .ptm-register-table th:nth-child(4),.ptm-page .ptm-register-table td:nth-child(4){width:12%}
+.ptm-page .ptm-register-table th:nth-child(5),.ptm-page .ptm-register-table td:nth-child(5){width:12%}
+.ptm-page .ptm-register-table th:nth-child(6),.ptm-page .ptm-register-table td:nth-child(6){width:15%}
+.ptm-page .ptm-register-table th:nth-child(7),.ptm-page .ptm-register-table td:nth-child(7){width:21%}
+.ptm-page .ptm-register-table .ptm-project-cell strong{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.4;font-size:13px}
+.ptm-page .ptm-register-table .ptm-project-cell small{white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.4}
+.ptm-page .ptm-register-table .ptm-client-cell{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.ptm-page .ptm-register-table .ptm-manager-cell{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.ptm-page .ptm-register-table .ptm-description{width:auto;min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.5}
+.ptm-page .ptm-register-table .ptm-progress-cell{min-width:0}
+.ptm-page .ptm-register-table .ptm-progress-head{flex-wrap:wrap;row-gap:2px}
+.ptm-page .ptm-register-table .ptm-progress-head small{white-space:normal;overflow-wrap:anywhere;word-break:break-word;text-align:right}
+.ptm-page .ptm-register-table .ptm-progress-note{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.ptm-page .ptm-register-table .pt-project-value{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.ptm-page .ptm-register-table .ptm-outline{white-space:nowrap}
+.ptm-page .ptm-register-table .ptm-heatmap{max-width:100%}
 .ptm-legend{display:flex;gap:13px;align-items:center;flex-wrap:wrap;margin-top:15px;color:#60798e;font-size:11px}
 .ptm-legend span{display:inline-flex;align-items:center;gap:5px}
 .ptm-legend i{height:11px;width:11px;border-radius:2px;display:inline-block}

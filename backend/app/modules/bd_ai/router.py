@@ -10,14 +10,21 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.entities import User
 from app.modules.employee_portal.service import record_audit
-from app.modules.naksha_copilot.service import enforce_rate_limit
-
+from app.modules.bd_ai.guardrails import (
+    validate_bd_ai_request,
+    enforce_bd_ai_rate_limit,
+    daily_limit_for,
+)
 from app.modules.bd_ai.schemas import (
     BDAIAnalysis,
     BDAIContext,
     BDAIRefineRequest,
 )
 from app.modules.bd_ai.service import generate_analysis
+from app.modules.bd_ai.providers import (
+    provider_status,
+    last_provider,
+)
 from app.modules.bd_ai import submission_models  # noqa: F401
 
 
@@ -71,12 +78,14 @@ def require_bd_ai_user(
 def bd_ai_status(
     user: User = Depends(require_bd_ai_user),
 ):
+    providers = provider_status()
     return {
-        "configured": bool(settings.gemini_api_key.strip()),
-        "model": settings.gemini_model,
+        "configured": bool(providers),
+        "model": providers[0]["model"] if providers else settings.gemini_model,
+        "providers": providers,
         "requests_per_hour": settings.naksha_copilot_requests_per_hour,
+        "requests_per_day": daily_limit_for(user),
     }
-
 async def _run_analysis(
     *,
     context: BDAIContext,
@@ -88,20 +97,25 @@ async def _run_analysis(
     answers=None,
 ) -> BDAIAnalysis:
 
-    # Reuse the existing limiter. This currently shares
-    # the per-user quota with Naksha Copilot.
-    enforce_rate_limit(user.id)
-
     fingerprint = hashlib.sha256(
         context.requirements.encode("utf-8")
     ).hexdigest()
 
     try:
+        validate_bd_ai_request(
+            context,
+            previous=previous,
+            answers=answers,
+        )
+
+        enforce_bd_ai_rate_limit(user)
+
         result = await generate_analysis(
             context,
             previous=previous,
             answers=answers,
         )
+
     except HTTPException as exc:
         record_audit(
             db,
@@ -133,9 +147,10 @@ async def _run_analysis(
         details={
             "stage": stage,
             "input_sha256": fingerprint,
-            "model": settings.gemini_model,
+            **last_provider(),
         },
     )
+
     db.commit()
     return result
 

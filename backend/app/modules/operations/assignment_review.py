@@ -274,7 +274,7 @@ def send_files_to_rework(
 # package-level review and per-file stage controls above remain unchanged.
 def _cld_source_items(
     db: Session, *, actor: User, project_id: int, stage: str,
-    item_ids: list[int], require_entire_source: bool,
+    item_ids: list[int], require_entire_source: bool, rework_cycle_id: int | None = None,
 ) -> list[WorkPackageItem]:
     if stage not in REVIEW_STAGES:
         raise ValueError("Only QC and QA are supported")
@@ -284,6 +284,16 @@ def _cld_source_items(
     stage_col = WorkPackageItem.qc_user_id if stage == "qc" else WorkPackageItem.qa_user_id
     # Query only the current reviewer's project-scoped CLD files. Never trust a
     # client-supplied package/source name to authorize other people's work.
+    # Optional add-only scope for ONE BD client-feedback rework cycle: only that
+    # cycle's packages are eligible (never original CLD files). Default unchanged.
+    if rework_cycle_id is not None:
+        package_filters = [OrthoWorkPackage.rework_cycle_id == rework_cycle_id]
+    else:
+        package_filters = [
+            OrthoWorkPackage.lot_batch == "CLD_IMPORT",
+            OrthoWorkPackage.rework_cycle_id.is_(None),
+            OrthoWorkPackage.package_code.startswith("CENTRELINE_M_"),
+        ]
     rows = list(db.scalars(
         select(WorkPackageItem).join(
             OrthoWorkPackage, OrthoWorkPackage.id == WorkPackageItem.work_package_id
@@ -292,9 +302,7 @@ def _cld_source_items(
             WorkPackageItem.is_active.is_(True),
             stage_col == actor.id,
             OrthoWorkPackage.project_id == project_id,
-            OrthoWorkPackage.lot_batch == "CLD_IMPORT",
-            OrthoWorkPackage.rework_cycle_id.is_(None),
-            OrthoWorkPackage.package_code.startswith("CENTRELINE_M_"),
+            *package_filters,
         ).order_by(WorkPackageItem.id).with_for_update()
     ).all())
     indexed = {row.id: row for row in rows}
@@ -313,6 +321,7 @@ def _cld_source_items(
 def cld_source_review(
     db: Session, *, actor: User, role: str, project_id: int,
     stage: str, action: str, item_ids: list[int], reason: str | None = None,
+    rework_cycle_id: int | None = None,
 ) -> dict:
     """Perform source-grouped QC/QA actions atomically across CLD work packages.
 
@@ -324,6 +333,7 @@ def cld_source_review(
     selected = _cld_source_items(
         db, actor=actor, project_id=project_id, stage=stage,
         item_ids=item_ids, require_entire_source=action != "rework",
+        rework_cycle_id=rework_cycle_id,
     )
     package_ids = sorted({item.work_package_id for item in selected})
     # Lock all packages in a stable order before changing any activity.

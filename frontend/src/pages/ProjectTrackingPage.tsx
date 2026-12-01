@@ -1020,7 +1020,7 @@ export default function ProjectTrackingPage() {
         </div>
 
         <div className="ptm-table-scroll">
-          <table className="ptm-table">
+          <table className="ptm-table ptm-register-table">
             <thead>
               <tr>
                 <th>Project / Code</th>
@@ -1037,13 +1037,13 @@ export default function ProjectTrackingPage() {
             <tbody>
               {shown.map(p => (
                 <tr key={p.id}>
-                  <td>
+                  <td className="ptm-project-cell">
                     <strong>{p.project_name}</strong>
                     <small>{p.project_code}</small>
                     <small>{p.department_label}</small>
                   </td>
 
-                  <td>
+                  <td className="ptm-client-cell">
                     {p.client_code || 'Not recorded'}
                   </td>
 
@@ -1054,7 +1054,7 @@ export default function ProjectTrackingPage() {
                     )}
                   </td>
 
-                  <td>
+                  <td className="ptm-manager-cell">
                     {p.project_manager || 'Not assigned'}
                   </td>
 

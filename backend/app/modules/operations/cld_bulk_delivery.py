@@ -14,6 +14,21 @@ from app.modules.operations import production_items
 from app.modules.operations.models import OrthoWorkPackage, WorkPackageItem
 
 
+def _scope_packages(db: Session, project_id: int, rework_cycle_id: int | None) -> list[OrthoWorkPackage]:
+    """Fresh CLD packages by default; ONE client-feedback rework cycle when given."""
+    if rework_cycle_id is not None:
+        return list(db.scalars(select(OrthoWorkPackage).where(
+            OrthoWorkPackage.project_id == project_id,
+            OrthoWorkPackage.rework_cycle_id == rework_cycle_id,
+        ).order_by(OrthoWorkPackage.id).with_for_update()).all())
+    packages = list(db.scalars(select(OrthoWorkPackage).where(
+        OrthoWorkPackage.project_id == project_id,
+        OrthoWorkPackage.lot_batch == "CLD_IMPORT",
+        OrthoWorkPackage.rework_cycle_id.is_(None),
+    ).order_by(OrthoWorkPackage.id).with_for_update()).all())
+    return [p for p in packages if p.package_code.startswith("CENTRELINE_M_")]
+
+
 def _is_eligible(db: Session, package: OrthoWorkPackage, item: WorkPackageItem) -> bool:
     if package.ready_for_delivery_at is not None or package.delivered_at is not None:
         return False
@@ -23,7 +38,8 @@ def _is_eligible(db: Session, package: OrthoWorkPackage, item: WorkPackageItem) 
 
 
 def mark_cld_group_ready(
-    db: Session, *, actor: User, role: str, project_id: int, item_ids: list[int]
+    db: Session, *, actor: User, role: str, project_id: int, item_ids: list[int],
+    rework_cycle_id: int | None = None,
 ) -> dict:
     """Mark ALL currently eligible files for one import source ready, atomically.
 
@@ -34,12 +50,7 @@ def mark_cld_group_ready(
     if not item_ids or len(item_ids) > 512 or len(set(item_ids)) != len(item_ids):
         raise ValueError("Select between 1 and 512 distinct CLD files")
 
-    packages = list(db.scalars(select(OrthoWorkPackage).where(
-        OrthoWorkPackage.project_id == project_id,
-        OrthoWorkPackage.lot_batch == "CLD_IMPORT",
-        OrthoWorkPackage.rework_cycle_id.is_(None),
-    ).order_by(OrthoWorkPackage.id).with_for_update()).all())
-    packages = [p for p in packages if p.package_code.startswith("CENTRELINE_M_")]
+    packages = _scope_packages(db, project_id, rework_cycle_id)
     if not packages:
         raise ValueError("No CLD import assignments exist in this project")
 
@@ -55,20 +66,22 @@ def mark_cld_group_ready(
         raise PermissionError("One or more files are outside the CLD project assignment")
 
     source = selected[0].import_source
-    if not source or any(item.import_source != source for item in selected):
-        raise ValueError("Bulk confirmation requires files from one identified CLD import source")
-
-    same_source = [item for item in rows if item.import_source == source]
-    candidate_by_package: dict[int, WorkPackageItem] = {}
+    if rework_cycle_id is None:
+        if not source or any(item.import_source != source for item in selected):
+            raise ValueError("Bulk confirmation requires files from one identified CLD import source")
+        same_source = [item for item in rows if item.import_source == source]
+    else:  # a rework cycle is its own block; scope is the cycle, not an import source
+        same_source = list(rows)
+    candidate_by_package: dict[int, list[WorkPackageItem]] = {}
     for item in same_source:
         package = by_package[item.work_package_id]
         ctx = production_items.actor_context(db, package, actor, role)
         if ctx["read_only_role"] or not (ctx["is_tl"] or ctx["is_pm"]):
             continue
         if _is_eligible(db, package, item):
-            candidate_by_package[package.id] = item
+            candidate_by_package.setdefault(package.id, []).append(item)
 
-    eligible_ids = {item.id for item in candidate_by_package.values()}
+    eligible_ids = {item.id for group in candidate_by_package.values() for item in group}
     if set(item_ids) != eligible_ids:
         raise ValueError(
             "The eligible file list changed or contains unauthorized/unready files. "
@@ -89,7 +102,7 @@ def mark_cld_group_ready(
         confirmed_packages.append(package_id)
     db.flush()
     return {
-        "count": len(candidate_by_package),
+        "count": len(eligible_ids),
         "item_ids": sorted(eligible_ids),
         "package_ids": confirmed_packages,
         "source": source,
@@ -101,7 +114,7 @@ def mark_cld_group_ready(
 # delivery activities, timestamps, notifications and rework-cycle synchronization.
 def mark_cld_group_delivered(
     db: Session, *, actor: User, role: str, project_id: int,
-    item_ids: list[int], remarks: str | None = None,
+    item_ids: list[int], remarks: str | None = None, rework_cycle_id: int | None = None,
 ) -> dict:
     """Deliver exactly the eligible ready-confirmed, undelivered files in one source.
 
@@ -111,12 +124,7 @@ def mark_cld_group_delivered(
     if not item_ids or len(item_ids) > 512 or len(set(item_ids)) != len(item_ids):
         raise ValueError("Select between 1 and 512 distinct CLD files")
 
-    packages = list(db.scalars(select(OrthoWorkPackage).where(
-        OrthoWorkPackage.project_id == project_id,
-        OrthoWorkPackage.lot_batch == "CLD_IMPORT",
-        OrthoWorkPackage.rework_cycle_id.is_(None),
-    ).order_by(OrthoWorkPackage.id).with_for_update()).all())
-    packages = [p for p in packages if p.package_code.startswith("CENTRELINE_M_")]
+    packages = _scope_packages(db, project_id, rework_cycle_id)
     if not packages:
         raise ValueError("No CLD import assignments exist in this project")
     by_package = {p.id: p for p in packages}
@@ -130,15 +138,17 @@ def mark_cld_group_delivered(
     if any(item is None for item in selected):
         raise PermissionError("One or more files are outside the CLD project assignment")
     source = selected[0].import_source
-    if not source or any(item.import_source != source for item in selected):
-        raise ValueError("Bulk delivery requires files from one identified CLD import source")
-
-    source_items = [item for item in rows if item.import_source == source]
+    if rework_cycle_id is None:
+        if not source or any(item.import_source != source for item in selected):
+            raise ValueError("Bulk delivery requires files from one identified CLD import source")
+        source_items = [item for item in rows if item.import_source == source]
+    else:  # a rework cycle is its own block; scope is the cycle, not an import source
+        source_items = list(rows)
     # mark_delivered operates on the entire package; never include a package
     # containing active files from a different imported source.
     source_package_ids = {item.work_package_id for item in source_items}
-    if any(item.import_source != source for item in rows
-           if item.work_package_id in source_package_ids):
+    if rework_cycle_id is None and any(item.import_source != source for item in rows
+                                       if item.work_package_id in source_package_ids):
         raise ValueError("A CLD package contains files from different import sources")
     items_by_package: dict[int, list[WorkPackageItem]] = {}
     for item in source_items:
@@ -177,6 +187,17 @@ def mark_cld_group_delivered(
     from app.modules.operations.workflow_service import mark_delivered
     delivered_packages = []
     for package_id in sorted(candidates):
+        if rework_cycle_id is not None:
+            # Client-feedback rework is file-level: package-level mark_delivered is
+            # intentionally blocked for it. Use the same per-file delivery as the
+            # single-file route; the router then syncs the rework cycle.
+            for item in candidates[package_id]:
+                production_items.deliver_item(
+                    db, actor=actor, role=role, work_package_item_id=item.id,
+                    remarks=(remarks or "").strip() or None, reference=None,
+                )
+            delivered_packages.append(package_id)
+            continue
         result = mark_delivered(
             db, actor=actor, work_package_id=package_id,
             payload=WorkflowDeliveryRequest(remarks=remarks),

@@ -5,14 +5,17 @@ import './assignment-review-controls.css'
 
 type Props = {
   projectId: number
-  sourceName: string
+  sourceName: string | null
   items: ActivityItem[]
   onChanged: () => void
+  reworkCycleId?: number // BD client-feedback rework block only; omitted for fresh CLD imports
+  title?: string
 }
 
 // Dedicated TL / PM toolbar. Existing per-file Mark Ready for Delivery actions,
 // QC/QA review controls, and actual delivery actions are NOT modified.
-export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChanged }: Props) {
+export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChanged, reworkCycleId, title }: Props) {
+  const cycle = reworkCycleId ? { rework_cycle_id: reworkCycleId } : {}
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -36,7 +39,7 @@ export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChang
     try {
       const result = await apiFetch<{ count: number }>(
         `/operations/workflow/ortho/projects/${projectId}/cld-ready-for-delivery`,
-        { method: 'POST', body: JSON.stringify({ item_ids: eligible.map(item => item.work_package_item_id) }) },
+        { method: 'POST', body: JSON.stringify({ item_ids: eligible.map(item => item.work_package_item_id), ...cycle }) },
       )
       setNotice(`${result.count} MARCENA file(s) marked Ready for Delivery. The Project Manager was notified.`)
       onChanged()
@@ -55,7 +58,7 @@ export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChang
       const result = await apiFetch<{ count: number }>(
         `/operations/workflow/ortho/projects/${projectId}/cld-deliver`,
         { method: 'POST', body: JSON.stringify({
-          item_ids: deliverable.map(item => item.work_package_item_id), remarks: remarks || null,
+          item_ids: deliverable.map(item => item.work_package_item_id), remarks: remarks || null, ...cycle,
         }) },
       )
       setNotice(`${result.count} MARCENA file(s) marked Delivered.`)
@@ -67,9 +70,9 @@ export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChang
 
   return <section className="cld-block-review" aria-label="Team Lead CLD bulk Ready for Delivery">
     <div className="cld-block-heading">
-      <span className="operations-kicker">TEAM LEAD / PM · CLD IMPORT</span>
-      <h3>CENTRELINE_M — {items.length} MARCENA files</h3>
-      <small>Source: {sourceName} · {count} QA-passed file(s) waiting for confirmation</small>
+      <span className="operations-kicker">{reworkCycleId ? 'TEAM LEAD / PM · CLIENT REWORK' : 'TEAM LEAD / PM · CLD IMPORT'}</span>
+      <h3>{title ?? `CENTRELINE_M — ${items.length} MARCENA files`}</h3>
+      <small>{sourceName ? `Source: ${sourceName} · ` : ''}{count} QA-passed file(s) waiting for confirmation</small>
     </div>
     <div className="assignment-review-buttons">
       <button type="button" className="operations-button success" disabled={busy || count === 0}
@@ -80,7 +83,7 @@ export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChang
         onClick={() => void markAllDelivered()}>
         {busy ? 'Delivering…' : `Mark All ${deliveryCount} Delivered`}
       </button>
-      <small className="cld-review-note">Ready confirmation and final delivery are separate steps. Individual delivery buttons below remain unchanged.</small>
+      <small className="cld-review-note">Ready confirmation and final delivery are separate steps.{reworkCycleId ? '' : ' Individual delivery buttons below remain unchanged.'}</small>
     </div>
     {error && <div className="operations-alert error" role="alert">{error}</div>}
     {notice && <div className="operations-alert success" role="status">{notice}</div>}

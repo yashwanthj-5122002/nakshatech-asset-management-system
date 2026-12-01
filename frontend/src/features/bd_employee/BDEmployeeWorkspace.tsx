@@ -1,4 +1,6 @@
 import { Wallet } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
+import { BDAIPage } from '../bd_ai/BDAIPage'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
@@ -76,6 +78,7 @@ const nav = [
   { to:'/bd-employee/my-expenses', label:'My Expenses', icon:Wallet },
   { to:'/bd-employee/lead-hub', label:'Daily Activity Report', icon:Users },
   { to:'/bd-employee/clients', label:'Client Management', icon:Building2 },
+  { to:'/bd-employee/bd-ai', label:'BD AI', icon:Sparkles },
   { to:'/bd-employee/projects', label:'Project Management', icon:FolderKanban },
   { to:'/bd-employee/feedback', label:'Client Feedback', icon:MessageSquareText },
   { to:'/bd-employee/tracking', label:'Project Tracking', icon:Activity },
@@ -113,6 +116,7 @@ const leadHubTabs = [
   {to:'/bd-employee/lead-hub/followups',label:'Follow-Up Tracker',icon:CalendarClock},
 ]
 const pageTitles:Record<string,string> = {
+  'bd-ai': 'BD AI',
   overview:'Support Dashboard', 'lead-hub':'Daily Activity Report', clients:'Client Management',
   projects:'Project Management', tracking:'Project Tracking', commercial:'Commercial Estimates',
   notifications:'Notifications', business:'Business & Total Sell',
@@ -378,7 +382,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
     </aside>
     {mobileOpen && <button type="button" className="sidebar-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close BD employee menu"/>}
     <main className="bde-main"><div className="bde-notification-bell"><GlobalNotificationBell /></div>{embeddedContent ? embeddedContent : <>
-      {!['overview', 'support', 'tickets', 'projects', 'clients', 'tracking', 'business', 'expense', 'finance', 'notifications', 'profile', 'feedback'].includes(tab) && tab!=='lead-hub' && <header className="bde-topbar"><div><span className="bde-overline">BUSINESS DEVELOPMENT · PERSONAL WORKSPACE</span><h1>{pageTitles[tab]||'My BD Workspace'}</h1><p>{tab==='lead-hub'?'Manage your prospects, client communications and follow-ups in one place.':'Your private BD workspace — only your own records are shown.'}</p></div><button className="bde-outline" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={16}/> Refresh</button></header>}
+      {!['overview', 'support', 'tickets', 'projects', 'clients', 'tracking', 'business', 'expense', 'finance', 'bd-ai','notifications', 'profile', 'feedback'].includes(tab) && tab!=='lead-hub' && <header className="bde-topbar"><div><span className="bde-overline">BUSINESS DEVELOPMENT · PERSONAL WORKSPACE</span><h1>{pageTitles[tab]||'My BD Workspace'}</h1><p>{tab==='lead-hub'?'Manage your prospects, client communications and follow-ups in one place.':'Your private BD workspace — only your own records are shown.'}</p></div><button className="bde-outline" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={16}/> Refresh</button></header>}
       {error && <p className="bde-error" role="alert">{error}</p>}
       {notice && <p className="bde-success" role="status">{notice}</p>}
       {loading && <p className="bde-muted">Loading your BD records…</p>}
@@ -450,6 +454,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
         </>}
       </>}
       {tab==='clients' && <BDEmployeeClientManagement />}
+      {tab==='bd-ai' && <BDAIPage />}
       {tab==='projects' && <BDEmployeeProjectManagement />}
       {tab==='feedback' && <BDClientFeedbackPage />}
       {tab==='tracking' && <BDEmployeeProjectTracking />}
