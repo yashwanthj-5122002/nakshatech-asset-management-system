@@ -2,7 +2,7 @@
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import CurrentAuth, get_current_auth
 from app.core.database import get_db
 from app.models.entities import User, utc_now
-from .models import AttendanceDay, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday, HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile
+from app.modules.employee_portal.service import record_audit
+from .attendance_profile import (
+    CorrectionInput, audit_json, effective_punch, employee_leave_rows, employee_report,
+    get_employee, leave_json, register_status, save_correction, utc_json,
+)
+from .models import AttendanceCorrection, AttendanceDay, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday, HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile
 from .policy import PAID_KINDS, active_policy, chargeable_days, compute_balance, policy_json, leave_calendar_days, leave_chargeable_days
 
 router = APIRouter(prefix="/hrms", tags=["Leave and Attendance"])
@@ -46,17 +51,6 @@ def punch_json(row: AttendanceDay):
 def explanation_json(row: AbsenceExplanation):
     return {"id": row.id, "work_date": row.work_date.isoformat(), "reason": row.reason,
             "status": row.status, "hr_note": row.hr_note}
-
-
-def leave_json(row: LeaveRequest):
-    return {"id": row.id, "user_id": row.user_id, "leave_type": row.leave_type,
-            "from_date": row.from_date.isoformat(), "to_date": row.to_date.isoformat(),
-            "requested_calendar_days": row.requested_calendar_days, "reason": row.reason,
-             "status": row.status, "decision_note": row.decision_note,
-             "duration": row.duration, "half_day_session": row.half_day_session,
-             "office_time": row.office_time, "cancellation_status": row.cancellation_status,
-             "cancellation_reason": row.cancellation_reason,
-             "cancellation_note": row.cancellation_note}
 
 
 class ExplanationIn(BaseModel):
@@ -128,6 +122,7 @@ def my_attendance(month: str = Query(..., pattern=r"^\d{4}-\d{2}$"),
 
 @router.post("/me/check-in", status_code=201)
 def check_in(db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+    get_employee(db, auth.user.id, lock=True)
     work_date = today_ist()
     current = db.scalar(select(AttendanceDay).where(AttendanceDay.user_id == auth.user.id,
                                                           AttendanceDay.work_date == work_date))
@@ -146,6 +141,7 @@ def check_in(db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_curr
 
 @router.post("/me/check-out")
 def check_out(db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+    get_employee(db, auth.user.id, lock=True)
     row = db.scalar(select(AttendanceDay).where(AttendanceDay.user_id == auth.user.id,
         AttendanceDay.work_date == today_ist()).with_for_update())
     if not row:
@@ -461,12 +457,7 @@ def hr_employee_leave_history(user_id: int, year: int | None = Query(default=Non
     employee = db.get(User, user_id)
     if not employee:
         raise HTTPException(404, "Employee not found")
-    conditions = [LeaveRequest.user_id == user_id]
-    if year is not None:
-        conditions += [LeaveRequest.from_date <= date(year, 12, 31),
-                       LeaveRequest.to_date >= date(year, 1, 1)]
-    history = db.scalars(select(LeaveRequest).where(*conditions).order_by(
-        LeaveRequest.from_date.desc(), LeaveRequest.id.desc())).all()
+    history = employee_leave_rows(db, user_id, date(year, 1, 1), date(year, 12, 31)) if year else employee_leave_rows(db, user_id)
     approved = [row for row in history if row.status == "approved"]
     pending = [row for row in history if row.status == "pending"]
     return {"employee": {"user_id": employee.id, "name": employee.full_name,
@@ -491,6 +482,10 @@ def hr_overview(day: date | None = None, db: Session = Depends(get_db),
         raise HTTPException(422, "Date out of supported reporting range")
     people = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.full_name)).all()
     punches = {x.user_id: x for x in db.scalars(select(AttendanceDay).where(AttendanceDay.work_date == work_date)).all()}
+    corrections = {}
+    for row in db.scalars(select(AttendanceCorrection).where(AttendanceCorrection.work_date == work_date)
+                          .order_by(AttendanceCorrection.revision.desc())):
+        corrections.setdefault(row.user_id, row)
     reasons = {x.user_id: x for x in db.scalars(select(AbsenceExplanation).where(
         AbsenceExplanation.work_date == work_date)).all()}
     leaves = db.scalars(select(LeaveRequest).where(LeaveRequest.status == "approved",
@@ -498,15 +493,13 @@ def hr_overview(day: date | None = None, db: Session = Depends(get_db),
     away = {x.user_id: x.leave_type for x in leaves}
     rows = []
     for user in people:
-        punch = punches.get(user.id)
+        check_in, check_out = effective_punch(punches.get(user.id), corrections.get(user.id))
         reason = reasons.get(user.id)
-        status = ("on_approved_leave" if user.id in away else
-                  "checked_out" if punch and punch.check_out_utc else
-                  "checked_in" if punch else "no_punch_recorded")
+        status = register_status(check_in, check_out, user.id in away)
         rows.append({"user_id": user.id, "name": user.full_name, "employee_id": user.employee_id,
                      "department": user.department, "role": user.role, "status": status,
-                     "check_in_utc": punch.check_in_utc.isoformat() + "Z" if punch else None,
-                     "check_out_utc": punch.check_out_utc.isoformat() + "Z" if punch and punch.check_out_utc else None,
+                     "check_in_utc": utc_json(check_in),
+                     "check_out_utc": utc_json(check_out),
                      "absence_reason": reason.reason if reason else None,
                      "explanation_status": reason.status if reason else None})
     pending_leaves = db.scalars(select(LeaveRequest).where(LeaveRequest.status == "pending").order_by(
@@ -524,6 +517,57 @@ def hr_overview(day: date | None = None, db: Session = Depends(get_db),
         "pending_explanations": [dict(explanation_json(x), user_id=x.user_id,
             employee_name=next((u.full_name for u in people if u.id == x.user_id), str(x.user_id)))
             for x in pending_explanations], "notice": "No punch is not an automatic absence finding."}
+
+
+def employee_report_period(from_date: date, to_date: date):
+    if from_date.year < 2020 or to_date.year > 2100 or not 0 <= (to_date - from_date).days < 1830:
+        raise HTTPException(422, "Choose an ordered date range of up to five years between 2020 and 2100")
+    return from_date, to_date
+
+
+@router.get("/hr/employees/{user_id}/attendance-profile")
+def hr_attendance_profile(user_id: int, response: Response, period=Depends(employee_report_period),
+                          db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+    require_hr(auth)
+    response.headers["Cache-Control"] = "no-store"
+    return employee_report(db, get_employee(db, user_id), *period, today_ist())
+
+
+@router.post("/hr/employees/{user_id}/attendance/{work_date}/corrections", status_code=201)
+def hr_correct_attendance(user_id: int, work_date: date, payload: CorrectionInput, request: Request,
+                          db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+    require_hr(auth)
+    correction = save_correction(db, user_id, work_date, payload, auth.user, today_ist())
+    record_audit(db, request=request, user=auth.user, event_type="HR_ATTENDANCE_CORRECTED", module="hrms",
+                 target_type="employee_attendance", target_id=user_id,
+                 details={"date": work_date.isoformat(), "revision": correction.revision})
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Attendance changed since it was opened. Refresh and review the latest punches.") from None
+    return audit_json(correction)
+
+
+@router.get("/hr/employees/{user_id}/attendance-profile/export/{format}")
+def hr_attendance_export(user_id: int, format: str, period=Depends(employee_report_period),
+                         db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+    from .profile_exports import build_excel, build_pdf
+
+    require_hr(auth)
+    exporters = {
+        "xlsx": (build_excel, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        "pdf": (build_pdf, "application/pdf"),
+    }
+    if format not in exporters:
+        raise HTTPException(404, "Unsupported attendance export format")
+    employee = get_employee(db, user_id)
+    builder, media_type = exporters[format]
+    report = employee_report(db, employee, *period, today_ist())
+    filename = f"attendance-{employee.id}-{period[0]}-{period[1]}.{format}"
+    return Response(builder(report), media_type=media_type, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store",
+    })
 
 
 @router.post("/hr/leave/{leave_id}/decision")

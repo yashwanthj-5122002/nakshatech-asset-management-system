@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { LogIn, LogOut, ChevronDown, ChevronLeft, ChevronRight, ArrowUpRight, CalendarDays, Bell, History } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { governmentHolidays2026, KARNATAKA_GOV_CALENDAR_URL } from './karnatakaGovernmentCalendar'
 import { apiFetch } from '../../lib/api'
+import { EmployeeAttendanceProfile } from './EmployeeAttendanceProfile'
 import './hrms.css'
 
 type Punch = { id: number; work_date: string; check_in_utc: string; check_out_utc: string | null }
@@ -434,11 +435,11 @@ return <main className="hrms-page">
 
 const departmentCollator = new Intl.Collator('en-IN', { numeric: true, sensitivity: 'base' })
 const unassignedDepartment = 'Unassigned Department'
-const attendanceStatuses = ['checked_in', 'checked_out', 'on_approved_leave', 'no_punch_recorded']
+const attendanceStatuses = ['checked_in', 'checked_out', 'on_approved_leave', 'no_punch_recorded', 'missing_check_in']
 
 function attendanceCounts(employees: HREmployee[]) {
   return {
-    punched: employees.filter(({ status }) => status === 'checked_in' || status === 'checked_out').length,
+    punched: employees.filter(({ status }) => status === 'checked_in' || status === 'checked_out' || status === 'missing_check_in').length,
     onLeave: employees.filter(({ status }) => status === 'on_approved_leave').length,
     noPunch: employees.filter(({ status }) => status === 'no_punch_recorded').length,
   }
@@ -565,6 +566,7 @@ function DepartmentRegister<T extends DepartmentEmployee>({
 
 export function HRManagementPage() {
   const [day, setDay] = useState(todayIST())
+  const [profileEmployee, setProfileEmployee] = useState<number | null>(null)
   const [data, setData] = useState<HROverview | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -703,14 +705,20 @@ export function HRManagementPage() {
         summarize={attendanceDepartmentSummary} renderRows={employees => (
           <div className="hrms-table-wrap hrms-department-table" tabIndex={0}>
             <table><thead><tr><th scope="col">Employee / ID</th><th scope="col">Status</th><th scope="col">Check in / out (IST)</th><th scope="col">Explanation</th></tr></thead>
-              <tbody>{employees.map(employee => <tr key={employee.user_id}>
-                <td><button type="button" className="hrms-employee-link" onClick={() => void openHistory(employee.user_id, historyYear)}>
+              <tbody>{employees.map(employee => <Fragment key={employee.user_id}><tr>
+                <td><button type="button" className="hrms-employee-link" aria-expanded={profileEmployee === employee.user_id}
+                  onClick={() => setProfileEmployee(previous => previous === employee.user_id ? null : employee.user_id)}>
                   <strong>{employee.name}</strong><small>{employee.employee_id || `User ${employee.user_id}`}</small>
                 </button></td>
                 <td><Badge status={employee.status}/></td>
                 <td>{fmt(employee.check_in_utc)}<br/>{fmt(employee.check_out_utc)}</td>
                 <td>{employee.absence_reason || 'Not provided'} {employee.explanation_status && <Badge status={employee.explanation_status}/>}</td>
-              </tr>)}</tbody>
+              </tr>
+              {profileEmployee === employee.user_id && <tr className="hrms-profile-row"><td colSpan={4}>
+                <EmployeeAttendanceProfile employeeId={employee.user_id} name={employee.name}
+                  onClose={() => setProfileEmployee(null)} onSaved={() => void load()}/>
+              </td></tr>}
+              </Fragment>)}</tbody>
             </table>
           </div>
         )}/>
