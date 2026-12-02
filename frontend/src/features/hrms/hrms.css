@@ -80,8 +80,92 @@
 .hrms-weekday-field legend { font-size: .85rem; padding: 0 4px; font-weight: 600; }
 .hrms-weekday-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
 .hrms-weekday-options label { display: inline-flex; align-items: center; gap: 6px; }
-.hrms-selection-list { max-height: 310px; overflow: auto; border: 1px solid #cadce8; border-radius: 10px; padding: 8px; margin: 12px 0; }
-.hrms-selection-row { display: flex; align-items: center; gap: 12px; padding: 9px; border-bottom: 1px solid #e0e9ef; cursor: pointer; }
+.hrms-department-register {
+  container-type: inline-size;
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.hrms-department-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 8px 12px;
+}
+.hrms-department-filters input,
+.hrms-department-filters select { min-width: 0; padding: 7px 9px; }
+.hrms-department-groups { display: grid; gap: 6px; min-width: 0; }
+.hrms-department-group {
+  min-width: 0;
+  border: 1px solid #cadce8;
+  border-radius: 9px;
+  background: #fff;
+}
+.hrms-department-group h3 { margin: 0; }
+.hrms-department-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #f1f8fc;
+  color: #0b3155;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.hrms-department-toggle:hover { background: #e7f4fb; }
+.hrms-department-toggle:focus-visible { outline: 2px solid #087bb9; outline-offset: 1px; }
+.hrms-department-toggle[aria-expanded="true"] { border-radius: 8px 8px 0 0; }
+.hrms-department-toggle > svg { flex: none; transform: rotate(-90deg); }
+.hrms-department-toggle[aria-expanded="true"] > svg { transform: none; }
+.hrms-department-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hrms-department-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.hrms-department-counts > span { padding: 3px 6px; border-radius: 6px; background: #e5eff6; color: #345a74; }
+.hrms-department-counts > .hrms-department-punched { background: #e0f9ee; color: #08734a; }
+.hrms-department-counts > .hrms-department-leave { background: #e5efff; color: #24579a; }
+.hrms-department-counts b { font-variant-numeric: tabular-nums; }
+.hrms-department-table { max-height: 31rem; overflow: auto; }
+.hrms-department-table table { border-collapse: separate; border-spacing: 0; }
+.hrms-department-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.hrms-department-table :is(td, th) { padding: 6px 9px; overflow-wrap: anywhere; }
+.hrms-department-table tr:last-child td { border-bottom: 0; }
+.hrms-department-table .hrms-employee-link { padding: 0; }
+.hrms-department-table .hrms-employee-link small { margin: 0; }
+.hrms-department-table .hrms-status { white-space: normal; }
+.hrms-department-table .hrms-status--on_approved_leave { background: #e5efff; color: #24579a; }
+.hrms-department-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 9px;
+  border-top: 1px solid #dbe9f1;
+  color: #385c76;
+  font-size: 12px;
+}
+@container (max-width: 620px) {
+  .hrms-department-counts { flex-basis: 100%; }
+}
+@container (max-width: 420px) {
+  .hrms-department-table :is(td, th) { padding: 5px; }
+}
+
+.hrms-selection-row { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-bottom: 1px solid #e0e9ef; cursor: pointer; }
 .hrms-selection-row:last-child { border-bottom: none; }
-.hrms-selection-row span { display: flex; flex-direction: column; gap: 3px; }
+.hrms-selection-row span { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .hrms-selection-row small { color: #526879; }
