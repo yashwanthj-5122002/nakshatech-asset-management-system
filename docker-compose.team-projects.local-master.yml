@@ -1,0 +1,4 @@
+services:
+  backend:
+    environment:
+      TEAM_PROJECTS_ENABLED: "true"
