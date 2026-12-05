@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { LogIn, LogOut, ChevronLeft, ChevronRight, ArrowUpRight, CalendarDays, Bell, History } from 'lucide-react'
+import { LogIn, LogOut, ChevronDown, ChevronLeft, ChevronRight, ArrowUpRight, CalendarDays, Bell, History } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { governmentHolidays2026, KARNATAKA_GOV_CALENDAR_URL } from './karnatakaGovernmentCalendar'
 import { apiFetch } from '../../lib/api'
+import { EmployeeAttendanceProfile } from './EmployeeAttendanceProfile'
 import './hrms.css'
 
 type Punch = { id: number; work_date: string; check_in_utc: string; check_out_utc: string | null }
@@ -432,12 +433,143 @@ return <main className="hrms-page">
   </main>
 }
 
+const departmentCollator = new Intl.Collator('en-IN', { numeric: true, sensitivity: 'base' })
+const unassignedDepartment = 'Unassigned Department'
+const attendanceStatuses = ['checked_in', 'checked_out', 'on_approved_leave', 'no_punch_recorded', 'missing_check_in']
+
+function attendanceCounts(employees: HREmployee[]) {
+  return {
+    punched: employees.filter(({ status }) => status === 'checked_in' || status === 'checked_out' || status === 'missing_check_in').length,
+    onLeave: employees.filter(({ status }) => status === 'on_approved_leave').length,
+    noPunch: employees.filter(({ status }) => status === 'no_punch_recorded').length,
+  }
+}
+
+function attendanceDepartmentSummary(employees: HREmployee[]) {
+  const { punched, onLeave, noPunch } = attendanceCounts(employees)
+  return <>
+    <span className="hrms-department-punched"><b>{punched}</b> Checked in/out</span>
+    <span className="hrms-department-leave"><b>{onLeave}</b> On approved leave</span>
+    <span><b>{noPunch}</b> No punch recorded</span>
+  </>
+}
+
+function DepartmentPage<T>({ rows, pageSize, renderRows }: {
+  rows: T[]
+  pageSize: number
+  renderRows: (rows: T[]) => ReactNode
+}) {
+  const [page, setPage] = useState(1)
+  const pageCount = Math.ceil(rows.length / pageSize)
+  const currentPage = Math.min(page, pageCount)
+  const start = (currentPage - 1) * pageSize
+  const end = Math.min(start + pageSize, rows.length)
+  return <>
+    {renderRows(rows.slice(start, end))}
+    {pageCount > 1 && <div className="hrms-department-pagination">
+      <span aria-live="polite">{start + 1}–{end} of {rows.length}</span>
+      <div className="hrms-actions">
+        <button type="button" className="hrms-small" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
+        <button type="button" className="hrms-small" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+      </div>
+    </div>}
+  </>
+}
+
+type DepartmentEmployee = { user_id: number; department: string | null }
+
+function DepartmentRegister<T extends DepartmentEmployee>({
+  employees, nameOf, employeeIdOf, statusOf, summarize, renderRows,
+}: {
+  employees: T[]
+  nameOf: (employee: T) => string
+  employeeIdOf?: (employee: T) => string | null
+  statusOf?: (employee: T) => string
+  summarize: (employees: T[]) => ReactNode
+  renderRows: (employees: T[]) => ReactNode
+}) {
+  const id = useId()
+  const [search, setSearch] = useState('')
+  const [department, setDepartment] = useState('')
+  const [status, setStatus] = useState('')
+  const [pageSize, setPageSize] = useState(10)
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [searchExpansion, setSearchExpansion] = useState<Record<string, boolean>>({})
+  const query = search.trim().toLowerCase()
+  const isOpen = (key: string) => query ? searchExpansion[key] ?? true : expanded[key] ?? false
+  const changeExpansion = query ? setSearchExpansion : setExpanded
+  const grouped = new Map<string, { name: string; employees: T[] }>()
+  for (const employee of employees) {
+    const name = employee.department?.trim()
+    const key = name ? `department:${name.toLowerCase()}` : 'unassigned'
+    const group = grouped.get(key)
+    if (group) group.employees.push(employee)
+    else grouped.set(key, { name: name || unassignedDepartment, employees: [employee] })
+  }
+  const departments = [...grouped].sort(([, a], [, b]) => departmentCollator.compare(a.name, b.name))
+  const visible = departments.flatMap(([key, group], index) => {
+    if (department && department !== key && grouped.has(department)) return []
+    const rows = group.employees.filter(employee => (
+      (!statusOf || !status || statusOf(employee) === status) &&
+      `${nameOf(employee)} ${group.name} ${employeeIdOf?.(employee) || ''}`.toLowerCase().includes(query)
+    )).sort((a, b) => departmentCollator.compare(nameOf(a), nameOf(b)) || a.user_id - b.user_id)
+    return rows.length ? [{ key, group, index, rows }] : []
+  })
+  const setAll = (open: boolean) => changeExpansion(previous => ({
+    ...previous, ...Object.fromEntries(visible.map(({ key }) => [key, open])),
+  }))
+
+  return <div className="hrms-department-register">
+    <div className="hrms-department-filters">
+      <label>Search employees<input type="search" placeholder={employeeIdOf ? 'Name, department, employee ID' : 'Name or department'}
+        value={search} onChange={event => { setSearch(event.target.value); setSearchExpansion({}) }}/></label>
+      <label>Department<select value={grouped.has(department) ? department : ''} onChange={event => setDepartment(event.target.value)}>
+        <option value="">All departments</option>
+        {departments.map(([key, group]) => <option key={key} value={key}>{group.name}</option>)}
+      </select></label>
+      {statusOf && <label>Attendance status<select value={status} onChange={event => setStatus(event.target.value)}>
+        <option value="">All statuses</option>
+        {attendanceStatuses.map(value => <option key={value} value={value}>{statusName(value)}</option>)}
+      </select></label>}
+      <label>Employees per page<select value={pageSize} onChange={event => setPageSize(Number(event.target.value))}>
+        {[10, 25, 50].map(size => <option key={size} value={size}>{size}</option>)}
+      </select></label>
+    </div>
+    <div className="hrms-actions">
+      <button type="button" className="hrms-small" disabled={visible.every(({ key }) => isOpen(key))} onClick={() => setAll(true)}>Expand All</button>
+      <button type="button" className="hrms-small" disabled={visible.every(({ key }) => !isOpen(key))} onClick={() => setAll(false)}>Collapse All</button>
+    </div>
+    <div className="hrms-department-groups">
+      {visible.map(({ key, group, index, rows }) => {
+        const panelId = `${id}-department-${index}`
+        const open = isOpen(key)
+        return <div className="hrms-department-group" key={key}>
+          <h3><button type="button" className="hrms-department-toggle" aria-expanded={open} aria-controls={panelId}
+            onClick={() => changeExpansion(previous => ({ ...previous, [key]: !open }))}>
+            <ChevronDown size={16} aria-hidden="true"/>
+            <span className="hrms-department-name">{group.name}</span>
+            <span className="hrms-department-counts">
+              <span><b>{group.employees.length}</b> Total employees</span>
+              {summarize(group.employees)}
+              {rows.length < group.employees.length && <span><b>{rows.length}</b> Matching</span>}
+            </span>
+          </button></h3>
+          <div id={panelId} hidden={!open}>
+            {open && <DepartmentPage key={JSON.stringify([query, status, department, pageSize])} rows={rows} pageSize={pageSize} renderRows={renderRows}/>}
+          </div>
+        </div>
+      })}
+      {!visible.length && <p className="hrms-muted">No employees match the current filters.</p>}
+    </div>
+  </div>
+}
+
 export function HRManagementPage() {
   const [day, setDay] = useState(todayIST())
+  const [profileEmployee, setProfileEmployee] = useState<number | null>(null)
   const [data, setData] = useState<HROverview | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState(false)
   const [alerts, setAlerts] = useState<HRNotices | null>(null)
   const [selectedEmployee, setSelectedEmployee] = useState<number | null>(null)
@@ -484,7 +616,6 @@ export function HRManagementPage() {
       await Promise.all([loadAlerts(), openHistory(item.user_id, historyYear)])
     } catch (err) { setError(errorText(err)) }
   }
-  const filtered = useMemo(() => data?.employees.filter(e => `${e.name} ${e.department || ''} ${e.employee_id || ''}`.toLowerCase().includes(filter.toLowerCase())) ?? [], [data, filter])
   async function decide(kind: 'leave' | 'absence', id: number, status: 'approved' | 'rejected') {
     setBusy(true); setError(''); setNotice('')
     try { const note = window.prompt('Optional HR decision note:', '') ; if (note === null) return
@@ -540,6 +671,11 @@ export function HRManagementPage() {
     try { await apiFetch('/hrms/hr/holidays', { method: 'POST', body: JSON.stringify({ ...holiday, official_source_url: holiday.official_source_url || null }) }); setNotice('Holiday saved; employees can view the source and verification status.') }
     catch (err) { setError(errorText(err)) } finally { setBusy(false) }
   }
+  const attendanceEmployees = data?.employees ?? []
+  const { punched, onLeave, noPunch } = attendanceCounts(attendanceEmployees)
+  const eligibleEmployees = employmentRows.filter(row => row.role !== 'hr')
+  const selectedUserIds = new Set(selectedUsers)
+
   return <main className="hrms-page">
     <Header hr title="HR Leave & Attendance" description="Company-wide attendance monitoring, absence explanations, leave approvals and policy administration."/>
     <Failure message={error}/><Success message={notice}/>
@@ -556,18 +692,36 @@ export function HRManagementPage() {
         {!alerts?.notifications.length && <div className="hrms-empty">No pending employee leave notifications.</div>}
       </div>
     </section>
-    <section className="hrms-panel"><div className="hrms-row"><h2>Attendance register</h2><label>Reporting date<input type="date" value={day} onChange={e => setDay(e.target.value)}/></label></div>
+    <section className="hrms-panel" aria-label="Attendance register"><div className="hrms-row"><h2>Attendance register</h2><label>Reporting date<input type="date" value={day} onChange={e => setDay(e.target.value)}/></label></div>
       <p className="hrms-muted">{data?.notice} Only authenticated active ERP accounts are included; Employee Master staff without accounts need account linking.</p>
       <div className="hrms-grid">{[
-        ['Active ERP accounts', data?.employees.length ?? 0],
-        ['Checked in/out', data?.employees.filter(x => ['checked_in', 'checked_out'].includes(x.status)).length ?? 0],
-        ['Approved leave', data?.employees.filter(x => x.status === 'on_approved_leave').length ?? 0],
-        ['No punch recorded', data?.employees.filter(x => x.status === 'no_punch_recorded').length ?? 0],
+        ['Active ERP accounts', attendanceEmployees.length],
+        ['Checked in/out', punched],
+        ['Approved leave', onLeave],
+        ['No punch recorded', noPunch],
       ].map(([name, value]) => <article className="hrms-metric" key={String(name)}><span>{name}</span><strong>{value}</strong></article>)}</div>
-      <label>Search employees<input placeholder="Name, department, employee ID" value={filter} onChange={e => setFilter(e.target.value)}/></label>
-      <div className="hrms-table-wrap"><table><thead><tr><th>Employee</th><th>Department</th><th>Status</th><th>Check in / out (IST)</th><th>Explanation</th></tr></thead>
-      <tbody>{filtered.map(e => <tr key={e.user_id}><td><button type="button" className="hrms-employee-link" onClick={() => void openHistory(e.user_id, historyYear)}>
-        <strong>{e.name}</strong><small>{e.employee_id || `User ${e.user_id}`}</small></button></td><td>{e.department || '—'}</td><td><Badge status={e.status}/></td><td>{fmt(e.check_in_utc)}<br/>{fmt(e.check_out_utc)}</td><td>{e.absence_reason || 'Not provided'} {e.explanation_status && <Badge status={e.explanation_status}/>}</td></tr>)}</tbody></table></div>
+      <DepartmentRegister employees={attendanceEmployees} nameOf={employee => employee.name}
+        employeeIdOf={employee => employee.employee_id} statusOf={employee => employee.status}
+        summarize={attendanceDepartmentSummary} renderRows={employees => (
+          <div className="hrms-table-wrap hrms-department-table" tabIndex={0}>
+            <table><thead><tr><th scope="col">Employee / ID</th><th scope="col">Status</th><th scope="col">Check in / out (IST)</th><th scope="col">Explanation</th></tr></thead>
+              <tbody>{employees.map(employee => <Fragment key={employee.user_id}><tr>
+                <td><button type="button" className="hrms-employee-link" aria-expanded={profileEmployee === employee.user_id}
+                  onClick={() => setProfileEmployee(previous => previous === employee.user_id ? null : employee.user_id)}>
+                  <strong>{employee.name}</strong><small>{employee.employee_id || `User ${employee.user_id}`}</small>
+                </button></td>
+                <td><Badge status={employee.status}/></td>
+                <td>{fmt(employee.check_in_utc)}<br/>{fmt(employee.check_out_utc)}</td>
+                <td>{employee.absence_reason || 'Not provided'} {employee.explanation_status && <Badge status={employee.explanation_status}/>}</td>
+              </tr>
+              {profileEmployee === employee.user_id && <tr className="hrms-profile-row"><td colSpan={4}>
+                <EmployeeAttendanceProfile employeeId={employee.user_id} name={employee.name}
+                  onClose={() => setProfileEmployee(null)} onSaved={() => void load()}/>
+              </td></tr>}
+              </Fragment>)}</tbody>
+            </table>
+          </div>
+        )}/>
     </section>
     {selectedEmployee !== null && <section className="hrms-panel hrms-history-panel" id="hrms-employee-history" aria-label="Employee leave history">
       <div className="hrms-row"><h2><History size={19}/> {history?.employee.name ?? 'Loading employee'} — Leave history</h2>
@@ -626,12 +780,17 @@ export function HRManagementPage() {
       <section className="hrms-panel" aria-label="Bulk employment category assignment">
         <div className="hrms-row"><h2>Assign Employee Categories — Bulk</h2><span className="hrms-notice-count">{selectedUsers.length} selected</span></div>
         <p className="hrms-muted">Choose employees and assign Intern or Staff. Staff automatically transitions from probation to 7–12 months to full-time using a verified joining date. Leave policy is applied to everyone assigned to the category.</p>
-        <div className="hrms-row"><button type="button" className="hrms-secondary" onClick={() => setSelectedUsers(employmentRows.filter(row => row.role !== 'hr').map(row => row.user_id))}>Select all non-HR employees</button>
+        <div className="hrms-row"><button type="button" className="hrms-secondary" onClick={() => setSelectedUsers(eligibleEmployees.map(row => row.user_id))}>Select all non-HR employees</button>
           <button type="button" className="hrms-secondary" onClick={() => setSelectedUsers([])}>Clear selection</button></div>
-        <div className="hrms-selection-list">{employmentRows.filter(row => row.role !== 'hr').map(row => <label key={row.user_id} className="hrms-selection-row">
-          <input type="checkbox" checked={selectedUsers.includes(row.user_id)} onChange={e => setSelectedUsers(e.target.checked ? [...selectedUsers, row.user_id] : selectedUsers.filter(id => id !== row.user_id))}/>
-          <span><strong>{row.employee_name}</strong><small>{row.department || row.role} · {row.employment_category || 'Not assigned'} · Joined: {row.joining_date || 'Missing date'}</small></span>
-        </label>)}</div>
+        <DepartmentRegister employees={eligibleEmployees} nameOf={employee => employee.employee_name}
+          summarize={employees => <span><b>{employees.filter(employee => selectedUserIds.has(employee.user_id)).length}</b> Selected</span>}
+          renderRows={employees => <div>{employees.map(employee => <label key={employee.user_id} className="hrms-selection-row">
+            <input type="checkbox" checked={selectedUserIds.has(employee.user_id)} onChange={event => {
+              const { checked } = event.target
+              setSelectedUsers(previous => checked ? [...previous, employee.user_id] : previous.filter(id => id !== employee.user_id))
+            }}/>
+            <span><strong>{employee.employee_name}</strong><small>{employee.employment_category || 'Not assigned'} · Joined: {employee.joining_date || 'Missing date'}</small></span>
+          </label>)}</div>}/>
         <form className="hrms-form" onSubmit={e => void assignEmployment(e)}>
           <label>Category<select value={employmentCategory} onChange={e => setEmploymentCategory(e.target.value as 'intern' | 'staff')}>
             <option value="staff">Staff — automatic service-based stages</option><option value="intern">Intern — monthly accrual</option></select></label>

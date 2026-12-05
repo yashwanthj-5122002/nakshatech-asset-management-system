@@ -55,6 +55,7 @@ import { GlobalSearch } from './GlobalSearch'
 import { canAccessRole, isFullAccessRole, isTechnicalProjectManager, roleHomePath, TECHNICAL_PM_ROLES } from '../lib/roles'
 import { monthLabel, withITMonth } from '../lib/itMonth'
 import { apiFetch } from '../lib/api'
+import { TeamProjectsNav } from '../features/team_projects/TeamProjectsPage' // NAKSHA_TEAM_PROJECTS
 import { canAccessBDAI } from '../features/bd_ai/access'
 
 interface NavItem {
@@ -454,6 +455,7 @@ canShowInSidebar(currentUser.role, item))
             : 'Asset Operations'}
         </span>
         <nav className={groupedNavigation ? 'grouped-navigation' : ''}>
+          <TeamProjectsNav key={currentUser.id} userId={currentUser.id} onNavigate={() => setMobileOpen(false)} /> {/* NAKSHA_TEAM_PROJECTS */}
           {groupedNavigation && isManagement && available.filter(item => item.to === '/management/project-management').map(renderNavItem)}
           {groupedNavigation
             ? activeNavGroups.map(group => {

@@ -13,14 +13,14 @@ from sqlalchemy.pool import StaticPool
 from app.api.dependencies import get_current_auth
 from app.core.database import get_db
 from app.models.entities import User
-from app.modules.hrms.models import AttendanceDay, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday, HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile
+from app.modules.hrms.models import AttendanceCorrection, AttendanceDay, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday, HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile
 from app.modules.hrms.router import router, today_ist
 
 
 def test_attendance_and_leave_and_hr_permissions():
     engine = create_engine('sqlite+pysqlite:///:memory:', connect_args={'check_same_thread': False}, poolclass=StaticPool)
     User.__table__.create(engine)
-    for model in (AttendanceDay, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday, HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile):
+    for model in (AttendanceDay, AttendanceCorrection, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday, HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile):
         model.__table__.create(engine)
     with Session(engine) as db:
         employee = User(email='staff@example.test', full_name='Example Employee', password_hash='none', role='employee', branch='HO', is_active=True)

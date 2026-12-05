@@ -17,6 +17,29 @@ class AttendanceDay(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
 
+class AttendanceCorrection(Base):
+    """Append-only effective punches and the audit snapshot taken at each revision."""
+    __tablename__ = "hrms_attendance_corrections"
+    __table_args__ = (UniqueConstraint("user_id", "work_date", "revision", name="uq_hrms_attendance_revision"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    work_date: Mapped[date] = mapped_column(Date, index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    original_in: Mapped[datetime | None] = mapped_column(DateTime)
+    original_out: Mapped[datetime | None] = mapped_column(DateTime)
+    previous_in: Mapped[datetime | None] = mapped_column(DateTime)
+    previous_out: Mapped[datetime | None] = mapped_column(DateTime)
+    corrected_in: Mapped[datetime | None] = mapped_column(DateTime)
+    corrected_out: Mapped[datetime | None] = mapped_column(DateTime)
+    override_in: Mapped[bool] = mapped_column(Boolean)
+    override_out: Mapped[bool] = mapped_column(Boolean)
+    reason: Mapped[str] = mapped_column(Text)
+    corrected_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    corrected_by_name: Mapped[str] = mapped_column(String(255))
+    corrected_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
 class AbsenceExplanation(Base):
     __tablename__ = "hrms_absence_explanations"
     __table_args__ = (UniqueConstraint("user_id", "work_date", name="uq_hrms_absence_explanation"),)

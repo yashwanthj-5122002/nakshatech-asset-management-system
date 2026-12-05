@@ -1,7 +1,8 @@
 import { indiaDateInput } from '../lib/date'
-import { CalendarDays, CheckCircle2, KeyRound, Mail, RefreshCcw, ShieldCheck, UserRound, Briefcase, Building2 } from 'lucide-react'
+import { CalendarDays, CheckCircle2, KeyRound, Mail, ShieldCheck, UserRound, Briefcase, Building2 } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
-import { DashboardHeader } from '../components/DashboardHeader'
+import { PersonalizedProfileHeader } from '../components/PersonalizedProfileHeader'
+import { PersonalizedWorkOverview } from '../components/PersonalizedWorkOverview'
 import { useAuth } from '../context/AuthContext'
 import { apiFetch } from '../lib/api'
 import { roleDisplayName } from '../lib/roles'
@@ -102,17 +103,13 @@ export function ProfilePage() {
   const roleLabel = profile ? roleDisplayName(profile.role) : ''
 
   return <div className="profile-page">
-    <DashboardHeader
-      eyebrow="MY ACCOUNT"
-      title="User Profile"
-      description="Review your account details, keep your contact information current, and change your password."
-      actions={<button className="secondary-button" onClick={load}><RefreshCcw size={16} /> Refresh</button>}
-    />
+    <PersonalizedProfileHeader profile={profile} onRefresh={load} />
 
     {loadError && <div className="profile-alert error" aria-live="polite">{loadError}<button className="secondary-button" onClick={load}>Retry</button></div>}
     {loading && <section className="panel"><div className="profile-empty"><span className="profile-spinner" /> Loading your profile…</div></section>}
 
     {profile && !loading && <>
+      <PersonalizedWorkOverview key={profile.email} />
       <section className="panel profile-identity">
         <div className="profile-avatar">{(profile.full_name || '?').charAt(0).toUpperCase()}</div>
         <div className="profile-identity-copy">

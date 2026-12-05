@@ -48,6 +48,7 @@ services:
       ENVIRONMENT: development
       APP_ENV: ${APP_ENV:-development}
       API_PREFIX: /api
+      TEAM_PROJECTS_ENABLED: ${TEAM_PROJECTS_ENABLED:-false} # NAKSHA_TEAM_PROJECTS
       ROOT_PATH: ""
       DOCS_ENABLED: "true"
       ENABLE_BACKGROUND_WATCHER: "true"
