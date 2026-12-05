@@ -21,7 +21,10 @@ from app.modules.employee_portal.service import record_audit
 from app.modules.finance.schemas import FinanceClientCreateRequest
 from app.modules.finance.service import client_payload
 from app.modules.operations.lifecycle_models import ProjectReworkCycle
-from app.modules.operations.lifecycle_service import complete_rework_operation, is_client_feedback_rework, sync_rework_cycle_with_packages
+from app.modules.operations.lifecycle_service import (
+    complete_rework_operation, is_client_feedback_rework,
+    is_approved_change_request_execution, sync_rework_cycle_with_packages,
+)
 from app.modules.operations.models import OrthoWorkPackage
 from app.modules.operations.schemas import (
     WorkflowDailyActivity,
@@ -49,7 +52,9 @@ from app.modules.operations.schemas import (
     WorkflowWorkAllocation,
 )
 from app.modules.operations import production_allocation, production_items, assignment_review, cld_bulk_delivery
-from app.modules.operations.bd_feedback_auto_files import initialize_bd_feedback_rework_files
+from app.modules.operations.bd_feedback_auto_files import (
+    initialize_bd_feedback_rework_files, initialize_approved_change_request_file,
+)
 from app.modules.operations.models import WorkPackageItem, WorkPackageItemActivity
 from app.modules.operations.workflow_service import (
     ADMIN_ROLE,
@@ -138,7 +143,7 @@ def _guard_bd_feedback_file_setup(db: Session, package_id: int, *, selected_from
 
 
 def _sync_bd_feedback_file_rework(db: Session, *, actor, package_id: int, event: str) -> None:
-    """Sync only BD client correction cycles after existing file-level actions.
+    """Sync client correction and approved additional-scope file execution only.
 
     Internal QC/QA rework and normal file actions are never changed.
     """
@@ -146,7 +151,7 @@ def _sync_bd_feedback_file_rework(db: Session, *, actor, package_id: int, event:
     if package is None or package.rework_cycle_id is None:
         return
     cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
-    if not is_client_feedback_rework(cycle):
+    if not (is_client_feedback_rework(cycle) or is_approved_change_request_execution(cycle)):
         return
     db.flush()
     sync_rework_cycle_with_packages(
@@ -591,10 +596,10 @@ def workflow_initialize_bd_feedback_files(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    """Idempotent initialization of OLD zero-file BD feedback packages only.
+    """Idempotent initialization of unstarted zero-file client-origin packages.
 
     Frontend performs this automatically when the assigned Team Lead opens
-    their existing rework. No user selection UI and no original work edits.
+    the existing cycle. No user selection UI and no original work edits.
     """
     _roles(auth, EMPLOYEE_ROLE)
     _ensure_package_project(db, auth, work_package_id)
@@ -602,9 +607,15 @@ def workflow_initialize_bd_feedback_files(
         package = db.get(OrthoWorkPackage, work_package_id, with_for_update=True)
         if package is None:
             raise ValueError("Rework package not found")
-        created = initialize_bd_feedback_rework_files(db, actor=auth.user, package=package)
+        cycle = db.get(ProjectReworkCycle, package.rework_cycle_id) if package.rework_cycle_id else None
+        additional = is_approved_change_request_execution(cycle)
+        if additional:
+            created = initialize_approved_change_request_file(db, actor=auth.user, package=package)
+        else:
+            created = initialize_bd_feedback_rework_files(db, actor=auth.user, package=package)
         if created:
-            _audit(request, db, auth, "BD_FEEDBACK_REWORK_FILES_AUTO_INITIALIZED", "ortho_work_package", package.id, {
+            event = "APPROVED_CHANGE_REQUEST_FILE_AUTO_INITIALIZED" if additional else "BD_FEEDBACK_REWORK_FILES_AUTO_INITIALIZED"
+            _audit(request, db, auth, event, "ortho_work_package", package.id, {
                 "cycle_id": package.rework_cycle_id,
                 "original_package_id": package.rework_of_package_id,
                 "created_item_ids": [item.id for item in created],
@@ -643,13 +654,13 @@ def workflow_allocate_bd_rework_bulk(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    """BD feedback only. Reuse the single allocator in one transaction."""
+    """Client correction and approved additional scope: allocate linked originals atomically."""
     _roles(auth, EMPLOYEE_ROLE)
     _ensure_cycle_project(db, auth, cycle_id)
     try:
         cycle = db.get(ProjectReworkCycle, cycle_id, with_for_update=True, populate_existing=True)
-        if cycle is None or not is_client_feedback_rework(cycle):
-            raise ValueError("Bulk allocation is only available for BD client-feedback rework")
+        if cycle is None or not (is_client_feedback_rework(cycle) or is_approved_change_request_execution(cycle)):
+            raise ValueError("Bulk allocation is only available for client correction or approved additional scope")
         if cycle.team_leader_user_id != auth.user.id:
             raise PermissionError("Only the confirmed Team Lead may allocate this rework")
         if not payload or len(payload) > 500:

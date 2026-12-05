@@ -1012,6 +1012,15 @@ def is_client_feedback_rework(cycle: ProjectReworkCycle | None) -> bool:
     )
 
 
+def is_approved_change_request_execution(cycle: ProjectReworkCycle | None) -> bool:
+    """Approved additional-scope origin, independent of correction allocation rules."""
+    return bool(
+        cycle and cycle.cycle_type == "APPROVED_CHANGE_REQUEST"
+        and cycle.source_feedback_response_id is not None
+        and cycle.source_change_request_id is not None
+    )
+
+
 def _expected_rework_status(db: Session, cycle: ProjectReworkCycle) -> str | None:
     """The status a rework cycle must have, given where its rework work packages actually are.
 
@@ -1024,12 +1033,12 @@ def _expected_rework_status(db: Session, cycle: ProjectReworkCycle) -> str | Non
     packages = _rework_cycle_packages(db, cycle.id)
     if not packages:
         return None
-    if not is_client_feedback_rework(cycle):
-        # Original behavior for change requests and other rework types.
+    if not (is_client_feedback_rework(cycle) or is_approved_change_request_execution(cycle)):
+        # Original behavior for other rework types.
         lowest = min(_PACKAGE_STAGE_RANK.get(pkg.current_stage, 0) for pkg in packages)
         return _REWORK_STAGE_ORDER[_RANK_TO_CYCLE_INDEX[lowest]]
 
-    # Only BD negative-feedback rework uses file-stage truth when files exist.
+    # Both client-origin execution types use file-stage truth when files exist.
     # A previously started legacy package without files keeps its existing lifecycle.
     from app.modules.operations import production_items
     file_context = production_items.item_dashboard_context(db, packages)
@@ -1048,7 +1057,7 @@ def _expected_rework_status(db: Session, cycle: ProjectReworkCycle) -> str | Non
         if context.get("has_items"):
             stage = "production" if pkg.id in pending_rework_ids else context.get("stage_bucket", "production")
             # Ready confirmation is mandatory for the BD correction delivery cycle.
-            if stage == "delivered" and pkg.ready_for_delivery_at is None:
+            if is_client_feedback_rework(cycle) and stage == "delivered" and pkg.ready_for_delivery_at is None:
                 stage = "delivery_ready"
         else:
             stage = pkg.current_stage
