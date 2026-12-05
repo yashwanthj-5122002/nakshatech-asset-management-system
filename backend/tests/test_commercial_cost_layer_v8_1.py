@@ -135,9 +135,13 @@ def test_finance_project_approval_freezes_baseline_and_later_revision_updates_su
         )
         db.flush()
 
+        # Revision status is the internal estimate lifecycle (DRAFT -> APPROVED);
+        # "finance_approved" is the PROJECT WORKFLOW status asserted below.
+        # Finance signoff on the revision is proven by approved_by_id/approved_at + lock.
         assert baseline.status == "APPROVED"
         assert baseline.is_locked is True
         assert baseline.approved_by_id == finance.id
+        assert baseline.approved_at is not None
         assert workflow.status == "finance_approved"
         assert project.is_active is True
         assert Decimal(workflow.commercial_value) == Decimal("100000.00")
