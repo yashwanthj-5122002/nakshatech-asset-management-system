@@ -64,17 +64,29 @@ def add_contribution(db,a,p,data):
     return fields(c)
 
 @router.get('/access')
-def access(db:Session=Depends(get_db),a:Access=Depends(module_access)):
+def access(db: Session = Depends(get_db), a: Access = Depends(module_access)):
     # A directory is not an access grant. Oversight sees even departments with no projects.
     if a.oversight:
-        codes=set(SUPPORTED_DEPARTMENTS)|{'software_team','drone','bd'}|set(a.departments)
-        codes.update(db.scalars(select(EmployeeMaster.department_code).where(EmployeeMaster.employment_status=='active').distinct()).all())
-        codes.update(db.scalars(select(Contribution.department_code).distinct()).all())
+        codes = set(SUPPORTED_DEPARTMENTS) | {'software_team', 'drone', 'bd'} | set(a.departments)
+
+        codes.update(db.scalars(
+            select(EmployeeMaster.department_code).where(
+                EmployeeMaster.employment_status == 'active',
+                EmployeeMaster.department_code.notin_(
+                    ['housekeeping', 'tender']
+                )
+            ).distinct()
+        ).all())
+
+        codes.update(db.scalars(
+            select(Contribution.department_code).distinct()
+        ).all())
     else:
-        codes=set(a.departments)
-    labels={'software_team':'Software Development','drone':'Drone','ortho':'Ortho'}
-    catalog=[dict(code=code,label=labels.get(code,department_label(code))) for code in sorted(c for c in codes if c and c!='*')]
-    return dict(oversight=a.oversight,departments=a.departments,department_catalog=sorted(catalog,key=lambda d:d['label'].casefold()))
+        codes = set(a.departments)
+
+    labels = {'software_team': 'Software Development', 'drone': 'Drone', 'ortho': 'Ortho'}
+    catalog = [dict(code=code, label=labels.get(code, department_label(code))) for code in sorted(c for c in codes if c and c != '*')]
+    return dict(oversight=a.oversight, departments=a.departments, department_catalog=sorted(catalog, key=lambda d: d['label'].casefold()))
 
 @router.get('/directory')
 def directory(q:str='',db:Session=Depends(get_db),a:Access=Depends(module_access)):
