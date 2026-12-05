@@ -1,0 +1,4 @@
+backend/app/modules/team_projects/automatic.py
+backend/scripts/verify_team_projects_automatic.py
+frontend/src/features/team_projects/AutomaticProgress.tsx
+docker-compose.team-projects.automatic.yml

@@ -8,9 +8,9 @@ from app.modules.employee_portal.models import EmployeeMaster
 from app.modules.employee_portal.employee_master import authenticated_department_code
 from app.core.departments import department_for_pm_role
 from app.core.management_access import SOFTWARE_TEAM_ACCOUNTS
-from .models import Grant, Project, Contribution, Assignment, DailyUpdate, Effort, Audit
+from .models import Grant, Project, Contribution, Assignment, DailyUpdate, Effort, Audit, InternalTask
 
-TABLES = [x.__table__ for x in (Grant, Project, Contribution, Assignment, DailyUpdate, Effort, Audit)]
+TABLES = [x.__table__ for x in (Grant, Project, Contribution, Assignment, DailyUpdate, Effort, Audit, InternalTask)]
 
 def main():
     parser=argparse.ArgumentParser()

@@ -104,3 +104,21 @@ class Audit(Base):
     action: Mapped[str] = mapped_column(String(50))
     details: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class InternalTask(Base):
+    """Equal-weight internal work tasks; no changes to employee or ERP work tables."""
+    __tablename__ = 'team_internal_tasks'
+    __table_args__ = (CheckConstraint("status IN ('pending','in_progress','completed','cancelled')"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    contribution_id: Mapped[int] = mapped_column(ForeignKey('team_project_departments.id', ondelete='RESTRICT'), index=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employee_master.id', ondelete='RESTRICT'), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    due_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default='pending')
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    updated_by: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='RESTRICT'))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
