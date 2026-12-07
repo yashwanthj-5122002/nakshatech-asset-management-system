@@ -673,6 +673,27 @@ def me(auth: CurrentAuth = Depends(get_current_auth), db: Session = Depends(get_
     return _user_response(auth, db)
 
 
+
+@router.get("/account/work-summary")
+def account_work_summary(
+    auth: CurrentAuth = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import JSONResponse
+    from app.modules.account_work_summary import build_work_summary
+
+    result = build_work_summary(
+        db,
+        actor=auth.user,
+        role=auth.effective_role,
+    )
+
+    return JSONResponse(
+        content=result,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("/auth/profile", response_model=UserResponse)
 def get_profile(auth: CurrentAuth = Depends(get_current_auth), db: Session = Depends(get_db)) -> UserResponse:
     return _user_response(auth, db)

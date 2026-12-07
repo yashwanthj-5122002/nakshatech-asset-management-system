@@ -1,0 +1,169 @@
+.profile-work-overview {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.profile-work-overview .pwo-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.profile-work-overview .pwo-card {
+  display: grid;
+  gap: 9px;
+  padding: 18px;
+  border-top: 3px solid var(--pwo-color);
+  min-width: 0;
+}
+
+.profile-work-overview .pwo-blue {
+  --pwo-color: #2563eb;
+}
+
+.profile-work-overview .pwo-green {
+  --pwo-color: #16835d;
+}
+
+.profile-work-overview .pwo-amber {
+  --pwo-color: #c58b24;
+}
+
+.profile-work-overview .pwo-red {
+  --pwo-color: #c55454;
+}
+
+.profile-work-overview .pwo-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--pwo-color);
+}
+
+.profile-work-overview .pwo-card > span {
+  font-size: 13px;
+  color: var(--text-secondary, #60758c);
+  font-weight: 600;
+}
+
+.profile-work-overview .pwo-card > strong {
+  color: var(--pwo-color);
+  font-size: 30px;
+  line-height: 1.2;
+}
+
+.profile-work-overview h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+
+.profile-work-overview .pwo-task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.profile-work-overview .pwo-task-link:hover {
+  background: rgba(37, 99, 235, 0.06);
+  border-color: #93b6eb;
+}
+
+.profile-work-overview .pwo-task-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+.profile-work-overview .pwo-task-copy span,
+.profile-work-overview .pwo-note {
+  color: var(--text-secondary, #60758c);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.profile-work-overview .pwo-task-status {
+  font-size: 12px;
+  text-transform: capitalize;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.profile-work-overview .pwo-progress-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.profile-work-overview .pwo-progress-track {
+  height: 12px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.profile-work-overview .pwo-segment,
+.profile-work-overview .pwo-dot {
+  background: var(--pwo-color);
+}
+
+.profile-work-overview .pwo-progress-legend {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 14px;
+  gap: 10px;
+}
+
+.profile-work-overview .pwo-progress-legend > div {
+  display: grid;
+  gap: 7px;
+}
+
+.profile-work-overview .pwo-progress-legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.profile-work-overview .pwo-progress-legend strong {
+  font-size: 23px;
+}
+
+.profile-work-overview .pwo-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+@media (max-width: 1100px) {
+  .profile-work-overview .pwo-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .profile-work-overview .pwo-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-work-overview .pwo-task {
+    flex-wrap: wrap;
+  }
+}

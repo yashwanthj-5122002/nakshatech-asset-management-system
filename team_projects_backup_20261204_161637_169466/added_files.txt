@@ -1,0 +1,10 @@
+backend\app\modules\team_projects\analytics.py
+backend\app\modules\team_projects\migrate.py
+backend\app\modules\team_projects\models.py
+backend\app\modules\team_projects\permissions.py
+backend\app\modules\team_projects\router.py
+backend\app\modules\team_projects\schemas.py
+backend\app\modules\team_projects\__init__.py
+backend\scripts\verify_team_projects_isolated.py
+frontend\src\features\team_projects\teamProjects.css
+frontend\src\features\team_projects\TeamProjectsPage.tsx

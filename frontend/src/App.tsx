@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { PayablesListPage, PayableNewPage, PayableDetailPage } from './features/payables/PayablesPage' // NAKSHA_PAYABLES_IMPORT
 import { Layout } from './components/Layout'
+import { TeamProjectsPage } from './features/team_projects/TeamProjectsPage' // NAKSHA_TEAM_PROJECTS
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { StrictProtectedRoute } from './components/StrictProtectedRoute'
 import { useAuth } from './context/AuthContext'
@@ -135,6 +136,7 @@ export default function App() {
   const { user, needsBranchSelection } = useAuth()
   return (
     <Routes>
+      <Route path="/team-projects" element={!user ? <Navigate to="/login" replace /> : needsBranchSelection ? <Navigate to="/select-branch" replace /> : <WithLayout><TeamProjectsPage /></WithLayout>} /> {/* NAKSHA_TEAM_PROJECTS */}
       <Route path="/" element={user ? <Navigate to={needsBranchSelection ? '/select-branch' : roleHomePath(user.role)} replace /> : <WelcomePage />} />
       <Route path="/login" element={user ? <Navigate to={needsBranchSelection ? '/select-branch' : roleHomePath(user.role)} replace /> : <LoginPage />} />
       <Route path="/bd-employee/login" element={user ? <Navigate to={needsBranchSelection ? '/select-branch' : roleHomePath(user.role)} replace /> : <BDEmployeeLoginPage />} />

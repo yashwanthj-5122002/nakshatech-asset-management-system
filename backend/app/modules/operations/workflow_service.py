@@ -58,6 +58,7 @@ from app.modules.operations.lifecycle_service import (
     close_invoice,
     enter_feedback_lifecycle,
     is_client_feedback_rework,
+    is_approved_change_request_execution,
     record_project_closed_timeline,
     rework_operation_completed,
     sync_rework_cycle_with_packages,
@@ -108,7 +109,9 @@ from app.modules.operations.production_items import (
     item_rows_for_viewer,
 )
 
-from app.modules.operations.bd_feedback_auto_files import initialize_bd_feedback_rework_files
+from app.modules.operations.bd_feedback_auto_files import (
+    initialize_bd_feedback_rework_files, initialize_approved_change_request_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1522,6 +1525,8 @@ def allocate_rework_work(
     # Any failure rolls back the new package in the calling transaction.
     if is_client_feedback_rework(cycle):
         initialize_bd_feedback_rework_files(db, actor=actor, package=package)
+    elif is_approved_change_request_execution(cycle):
+        initialize_approved_change_request_file(db, actor=actor, package=package)
     note = f"{area} Ã‚Â· {payload.quantity} {unit} Ã‚Â· Target {payload.target_date.isoformat()}"
     if source is not None:
         note += f" Ã‚Â· linked to original package {source.package_code}"
@@ -1578,12 +1583,14 @@ def _rework_context(db: Session, *, project: FinanceProject, actor: User, status
     names = {u.id: u.full_name for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
     on_team = {role: _active_member_ids(db, project_id=project.id, role=role) for role in ("production", "qc", "qa")}
     is_bd_feedback = is_client_feedback_rework(cycle)
-    source_contexts = item_dashboard_context(db, originals) if is_bd_feedback and originals else {}
+    bulk_file_allocation = is_bd_feedback or is_approved_change_request_execution(cycle)
+    source_contexts = item_dashboard_context(db, originals) if bulk_file_allocation and originals else {}
     return {
         "cycle_id": cycle.id,
         "cycle_number": cycle.cycle_number,
         "cycle_type": cycle.cycle_type,
         "client_feedback_rework": is_client_feedback_rework(cycle),
+        "bulk_file_allocation": bulk_file_allocation,
         "cycle_label": _rework_cycle_label(cycle.cycle_type),
         "status": cycle.status,
         "team_mode": _rework_team_mode(db, cycle),
@@ -1606,7 +1613,7 @@ def _rework_context(db: Session, *, project: FinanceProject, actor: User, status
                 "quantity": float(pkg.area) if pkg.area is not None else None,
                 "quantity_unit": pkg.area_unit,
                 "current_stage": pkg.current_stage,
-                **({"bd_bulk_ineligible_reason": bd_bulk_source_ineligible_reason(pkg, source_contexts.get(pkg.id))} if is_bd_feedback else {}),
+                **({"bd_bulk_ineligible_reason": bd_bulk_source_ineligible_reason(pkg, source_contexts.get(pkg.id))} if bulk_file_allocation else {}),
                 "team_leader_user_id": pkg.team_leader_user_id,
                 "team_leader_name": names.get(pkg.team_leader_user_id),
                 "production_user_id": pkg.production_user_id,
@@ -1645,6 +1652,7 @@ def _annotate_rework_packages(db: Session, project_id: int, payloads: list[dict]
             and cycle.source_feedback_response_id is not None
             and cycle.source_change_request_id is None
         )
+        payload["approved_change_request_execution"] = is_approved_change_request_execution(cycle)
 
 
 def email_team_assignments(db: Session, *, project_id: int, roles_by_user: dict[int, list[str]]) -> None:
@@ -1819,20 +1827,17 @@ def package_by_id(db: Session, work_package_id: int) -> OrthoWorkPackage:
     return package
 
 
-def _guard_legacy_bd_feedback_rework(db: Session, package: OrthoWorkPackage) -> None:
+def _guard_legacy_bd_feedback_rework(db: Session, package: OrthoWorkPackage, *, include_change_requests: bool = True) -> None:
     """Preserve older *started* records, but forbid old endpoints for new BD feedback work.
 
-    Never change ordinary Production, internal QC/QA rework, or change requests.
-    New client-feedback rework must use the existing per-file tracking endpoints.
+    Ordinary Production and internal QC/QA rework are unchanged. Additional-scope
+    PE/QC/QA uses file tracking too; its delivery endpoint retains its existing gate.
     """
     if package.rework_cycle_id is None:
         return
     cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
-    if not (
-        cycle and cycle.cycle_type == "CORRECTION_REWORK"
-        and cycle.source_feedback_response_id is not None
-        and cycle.source_change_request_id is None
-    ):
+    additional = include_change_requests and is_approved_change_request_execution(cycle)
+    if not (is_client_feedback_rework(cycle) or additional):
         return
     has_items = db.scalar(select(WorkPackageItem.id).where(
         WorkPackageItem.work_package_id == package.id,
@@ -1840,6 +1845,11 @@ def _guard_legacy_bd_feedback_rework(db: Session, package: OrthoWorkPackage) -> 
     ).limit(1)) is not None
     legacy_started = bool(package.daily_updates or package.reviews or package.current_stage != "not_started")
     if has_items or not legacy_started:
+        if additional:
+            raise ValueError(
+                "Approved additional scope uses file-level Production/QC/QA. "
+                "Use Start Work / Complete File and file QC/QA review, not legacy package actions."
+            )
         raise ValueError(
             "Client-feedback rework uses file-level Production/QC/QA. "
             "The Team Lead must set up only the rejected files in Production Tracking; "
@@ -2115,7 +2125,7 @@ def review_work(db: Session, *, actor: User, work_package_id: int, kind: str, pa
 
 def mark_delivered(db: Session, *, actor: User, work_package_id: int, payload: WorkflowDeliveryRequest) -> OrthoWorkPackage:
     package = package_by_id(db, work_package_id)
-    _guard_legacy_bd_feedback_rework(db, package)
+    _guard_legacy_bd_feedback_rework(db, package, include_change_requests=False)
     project = _project(db, package.project_id)
     if not (_is_pm(project, actor.id) or package.team_leader_user_id == actor.id):
         raise PermissionError("Only the Team Lead or Project Manager can record Delivery")
@@ -2573,12 +2583,12 @@ def _user_min(user: User | None) -> dict | None:
 
 def _bd_feedback_review_cycle_id(cycle: ProjectReworkCycle | None, package_payloads: list[dict], viewer_id: int) -> int | None:
     """Expose only a cycle ID to assigned reviewers, not the PM/TL rework context."""
-    if cycle is None or not is_client_feedback_rework(cycle):
+    if cycle is None or not (is_client_feedback_rework(cycle) or is_approved_change_request_execution(cycle)):
         return None
     if cycle.status not in {"REWORK_PRODUCTION", "REWORK_QC", "REWORK_QA"} or cycle.closed_at is not None:
         return None
     for package in package_payloads:
-        if package.get("client_feedback_rework") is not True or package.get("rework_cycle_id") != cycle.id:
+        if not (package.get("client_feedback_rework") is True or package.get("approved_change_request_execution") is True) or package.get("rework_cycle_id") != cycle.id:
             continue
         if any(
             item.get("is_active", True) is not False
@@ -2720,7 +2730,7 @@ def ortho_dashboard(db: Session, *, actor: User, role: str) -> dict:
         # Provide just the current BD cycle ID when the viewer owns a review item.
         # Keep the normal project payload and PM/TL context unchanged.
         if status_key in {"rework_production", "rework_qc", "rework_qa"} and any(
-            p.get("client_feedback_rework") is True for p in package_payloads
+            p.get("client_feedback_rework") is True or p.get("approved_change_request_execution") is True for p in package_payloads
         ):
             review_cycle_id = _bd_feedback_review_cycle_id(
                 _active_rework_cycle(db, project.id), package_payloads, actor.id

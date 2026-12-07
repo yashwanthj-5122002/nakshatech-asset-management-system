@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.entities import User
 from app.modules.operations import production_items
 from app.modules.operations.lifecycle_models import ProjectReworkCycle
-from app.modules.operations.lifecycle_service import is_client_feedback_rework
+from app.modules.operations.lifecycle_service import is_client_feedback_rework, is_approved_change_request_execution
 from app.modules.operations.models import OrthoWorkPackage, WorkPackageItem
 
 
@@ -110,4 +110,55 @@ def initialize_bd_feedback_rework_files(
     # statuses are the SAME implementation as for fresh-project items.
     return production_items.add_items(
         db, actor=actor, role="employee", work_package_id=package.id, entries=entries
+    )
+
+
+
+def initialize_approved_change_request_file(
+    db: Session, *, actor: User, package: OrthoWorkPackage
+) -> list[WorkPackageItem]:
+    """Initialize one new file-tracked work unit from the existing TL allocation.
+
+    Additional scope can be new work with no original source package. Use only
+    its explicit allocated Code, Area, quantity, unit and role assignments.
+    Do not copy historical correction files or manufacture extra file counts.
+    Existing items (including inactive ones) and started legacy work stay intact.
+    The caller owns the transaction; allocation and initialization are atomic.
+    """
+    cycle = db.get(ProjectReworkCycle, package.rework_cycle_id) if package.rework_cycle_id else None
+    if not is_approved_change_request_execution(cycle) or cycle.project_id != package.project_id:
+        raise ValueError("Not an approved additional-scope work package")
+    if actor.id != cycle.team_leader_user_id or actor.id != package.team_leader_user_id:
+        raise PermissionError("Only the confirmed Team Lead may initialize additional-scope files")
+
+    existing = db.scalar(select(WorkPackageItem.id).where(
+        WorkPackageItem.work_package_id == package.id
+    ).limit(1))
+    if existing is not None:
+        return []
+    if cycle.status != "REWORK_PRODUCTION" or cycle.closed_at is not None:
+        raise ValueError("Cannot initialize additional-scope files outside active Rework Production")
+    if (package.current_stage or "not_started") != "not_started" or package.daily_updates or package.reviews:
+        raise ValueError("Existing legacy additional-scope activity must not be converted or reset")
+
+    try:
+        quantity = Decimal(str(package.area))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError("Additional-scope package has no valid planned quantity") from exc
+    unit = (package.area_unit or "").strip()
+    if not quantity.is_finite() or quantity <= 0 or not unit:
+        raise ValueError("Additional-scope allocation requires a positive quantity and unit")
+    if not all((package.production_user_id, package.qc_user_id, package.qa_user_id)):
+        raise ValueError("Additional-scope allocation requires Production, QC and QA assignees")
+    return production_items.add_items(
+        db, actor=actor, role="employee", work_package_id=package.id, entries=[{
+            "item_number": package.package_code,
+            "item_name": package.package_name,
+            "sequence_no": 1,
+            "planned_quantity": quantity,
+            "planned_unit": unit,
+            "production_user_id": package.production_user_id,
+            "qc_user_id": package.qc_user_id,
+            "qa_user_id": package.qa_user_id,
+        }]
     )

@@ -1,5 +1,5 @@
 import { CheckCircle2, ClipboardList, Eye, EyeOff, RefreshCcw, Send, ShieldCheck, Truck, UserRoundCog, Users, Workflow } from 'lucide-react'
-import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { StatCard } from '../../../components/StatCard'
@@ -20,7 +20,7 @@ type DailyUpdate = {id:number;update_date:string;work_type?:string|null;quantity
 type AssigneeLite = {id:number;full_name?:string|null}
 type Package = {
   id:number; package_code:string; area_name:string; quantity?:number|null; quantity_unit:string; target_date?:string|null; instructions?:string|null; lot_batch?:string|null;
-  current_stage:string; production_state:string; qc_state:string; qa_state:string; rework_source?:string|null; rework_cycle_id?:number|null; rework_cycle_number?:number|null; rework_of_package_code?:string|null; rework_of_package_id?:number|null; client_feedback_rework?:boolean;
+  current_stage:string; production_state:string; qc_state:string; qa_state:string; rework_source?:string|null; rework_cycle_id?:number|null; rework_cycle_number?:number|null; rework_of_package_code?:string|null; rework_of_package_id?:number|null; client_feedback_rework?:boolean; approved_change_request_execution?:boolean;
   cumulative_completed:number; remaining_quantity:number; progress_percent:number; files_completed:number; my_roles:string[];
   can_daily_activity:boolean; can_complete_production:boolean; can_qc:boolean; can_qa:boolean; can_deliver:boolean;
   daily_updates:DailyUpdate[]; review_history:{review_type:string;attempt_no:number;decision:string;comments?:string|null;created_at:string}[];
@@ -32,7 +32,7 @@ type Package = {
   item_assignees?:{production?:AssigneeLite[];qc?:AssigneeLite[];qa?:AssigneeLite[];team_leader?:AssigneeLite[]}
 }
 type ReworkSource = {id:number;bd_bulk_ineligible_reason?:string|null;package_code:string;area_name:string;quantity?:number|null;quantity_unit?:string|null;current_stage:string;team_leader_name?:string|null;production_user_id?:number|null;production_name?:string|null;qc_user_id?:number|null;qc_name?:string|null;qa_user_id?:number|null;qa_name?:string|null;carry_forward:{production:boolean;qc:boolean;qa:boolean}}
-type Rework = {client_feedback_rework?:boolean;operation_completed?:boolean;can_complete_operation?:boolean;cycle_id:number;cycle_number:number;cycle_type:string;cycle_label:string;status:string;team_mode?:string|null;reason:string;client_feedback?:string|null;change_request_code?:string|null;project_manager_name?:string|null;team_leader_id?:number|null;team_leader_name?:string|null;can_confirm_team:boolean;can_allocate:boolean;original_packages:ReworkSource[]}
+type Rework = {bulk_file_allocation?:boolean;client_feedback_rework?:boolean;operation_completed?:boolean;can_complete_operation?:boolean;cycle_id:number;cycle_number:number;cycle_type:string;cycle_label:string;status:string;team_mode?:string|null;reason:string;client_feedback?:string|null;change_request_code?:string|null;project_manager_name?:string|null;team_leader_id?:number|null;team_leader_name?:string|null;can_confirm_team:boolean;can_allocate:boolean;original_packages:ReworkSource[]}
 type Project = {
   project_id:number; project_code:string; client_code?:string|null; start_date?:string|null; end_date?:string|null; workflow_status:string;
   my_roles:string[]; summary:{packages:number;production:number;qc:number;qa:number;delivery_ready:number;delivered:number;production_progress_percent?:number;workflow_progress_percent?:number}; packages:Package[];
@@ -59,13 +59,31 @@ function bdFeedbackReviewItems(project:Project|null, viewerId:number|undefined):
   if(cycleId==null||viewerId==null)return []
   const items=new Map<number,ActivityItem>()
   for(const pkg of project?.packages??[]){
-    if(pkg.client_feedback_rework!==true||pkg.rework_cycle_id!==cycleId)continue
+    if((pkg.client_feedback_rework!==true&&pkg.approved_change_request_execution!==true)||pkg.rework_cycle_id!==cycleId)continue
     for(const item of pkg.items??[]){
       if(item.is_active===false||(item.qc_user_id!==viewerId&&item.qa_user_id!==viewerId))continue
       items.set(item.work_package_item_id,item)
     }
   }
   return [...items.values()]
+}
+
+// Approved additional scope only: reuse the existing two-step cycle delivery controls.
+function approvedChangeDeliveryGroup(project:Project|null, viewerId:number|undefined){
+  const rw=project?.rework
+  if(!project||!rw||viewerId==null||rw.cycle_type!=='APPROVED_CHANGE_REQUEST'||
+    !['REWORK_PRODUCTION','REWORK_QC','REWORK_QA'].includes(rw.status))return null
+  const isPM=project.my_roles.includes('project_manager')
+  const isTL=project.my_roles.includes('team_leader')&&rw.team_leader_id===viewerId
+  if(!isPM&&!isTL)return null
+  const packages=project.packages.filter(p=>p.approved_change_request_execution===true&&p.rework_cycle_id===rw.cycle_id&&p.has_items)
+  const activeItems=packages.flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
+  if(!activeItems.length)return null
+  // Readiness is package-wide. Do not submit one QA-passed file from an
+  // otherwise incomplete package; the existing server endpoint checks all files.
+  const items=packages.filter(p=>p.ready_eligible===true&&!p.delivered&&p.current_stage!=='delivered'&&
+    (!p.ready_for_delivery||p.can_deliver)).flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
+  return {cycleId:rw.cycle_id,cycleNumber:rw.cycle_number,total:activeItems.length,items}
 }
 
 export function OrthoDashboardPage(){
@@ -85,11 +103,11 @@ export function OrthoDashboardPage(){
       let v=initial
       let initialized=false
       let initializationError=''
-      // Only BD client-negative-feedback packages. Never touches fresh projects
-      // or internal QC/QA rework, and never runs for a non-Team-Lead viewer.
+      // Client correction and approved additional scope only, with no legacy
+      // activity conversion. Never runs for a non-Team-Lead viewer.
       const pending=initial.projects.flatMap(project=>
         project.rework?.status==='REWORK_PRODUCTION' && project.rework.team_leader_id===user?.id
-          ? project.packages.filter(pkg=>pkg.client_feedback_rework===true && !pkg.has_items && pkg.current_stage==='not_started').map(pkg=>pkg.id)
+          ? project.packages.filter(pkg=>!pkg.has_items && pkg.current_stage==='not_started' && (pkg.client_feedback_rework===true || (pkg.approved_change_request_execution===true && !pkg.daily_updates.length && !pkg.review_history.length))).map(pkg=>pkg.id)
           : []
       )
       for(const packageId of pending){
@@ -110,8 +128,10 @@ export function OrthoDashboardPage(){
   const selected=useMemo(()=>data?.projects.find(p=>p.project_id===selectedId)??null,[data,selectedId])
   // BD feedback group is independent of the PM/TL-only rework context.
   const bdReviewItems=useMemo(()=>bdFeedbackReviewItems(selected,user?.id),[selected,user?.id])
+  const approvedChangeDelivery=useMemo(()=>approvedChangeDeliveryGroup(selected,user?.id),[selected,user?.id])
   const bdReviewCycleId=selected?.bd_review_cycle_id
-  const bdReviewCycleNumber=selected?.packages.find(p=>p.client_feedback_rework===true&&p.rework_cycle_id===bdReviewCycleId)?.rework_cycle_number
+  const bdReviewCycleNumber=selected?.packages.find(p=>(p.client_feedback_rework===true||p.approved_change_request_execution===true)&&p.rework_cycle_id===bdReviewCycleId)?.rework_cycle_number
+  const additionalReviewBlock=selected?.packages.some(p=>p.approved_change_request_execution===true&&p.rework_cycle_id===bdReviewCycleId)===true
   // One CLD master workbook imports MARCENA rows as SEPARATE work packages.
   // Group by authoritative import_source (not package ID), so 32 file rows
   // receive ONE block toolbar. Other area/package workflows remain unchanged.
@@ -209,9 +229,15 @@ export function OrthoDashboardPage(){
     catch(err){setError(err instanceof Error?err.message:'Unable to allocate rework work')}finally{setBusy(false)}
   }
 
-  function reworkAllocationPanel(project:Project){
+  function reworkAllocationPanel(project:Project, legacyOnly=false):ReactNode{
     const rw=project.rework;if(!rw)return null
-    if(rw.client_feedback_rework===true)return <BDFeedbackBulkAllocation key={rw.cycle_id} project={project} rw={rw} busy={busy} setBusy={setBusy} onAllocated={count=>{load();setNotice(`${count} rework package${count===1?'':'s'} allocated. Assigned employees notified.`)}} onError={message=>{setError(message);setNotice('')}}/>
+    if(!legacyOnly&&(rw.client_feedback_rework===true||rw.bulk_file_allocation===true)){
+      const bulk=<BDFeedbackBulkAllocation key={rw.cycle_id} project={project} rw={rw} busy={busy} setBusy={setBusy} onAllocated={count=>{load();setNotice(`${count} rework package${count===1?'':'s'} allocated. Assigned employees notified.`)}} onError={message=>{setError(message);setNotice('')}}/>
+      if(rw.client_feedback_rework===true)return bulk
+      // Additional scope can also describe a new area without a linked original.
+      // Keep the existing single-allocation capability, but use the shared bulk UI by default.
+      return <>{bulk}<details className="operations-legacy" style={{marginTop:12}}><summary>New area / single-package allocation (optional)</summary>{reworkAllocationPanel(project,true)}</details></>
+    }
     const f=reworkForm(rw);const draft=reworkAllocation
     const lockedStyle=f.locked?{background:'#f1f5f9'}:undefined
     const gone=f.source?(['production','qc','qa'] as const).filter(r=>f.reuse&&f.source&&!f.source.carry_forward[r]&&f.source[({production:'production_user_id',qc:'qc_user_id',qa:'qa_user_id'} as const)[r]]):[]
@@ -362,8 +388,9 @@ export function OrthoDashboardPage(){
 
       {selected&&<section className="operations-panel"><header><div><span className="operations-kicker">ASSIGNMENT TRACKER</span><h2>{selected.can_manage_team||selected.can_allocate_work?'Project Work Packages':'My Exact Assigned Work'}</h2><p>Daily progress is calculated from activity entries. Cumulative quantity and progress percentage cannot be manually overwritten.</p></div>{selected.can_complete_project&&<button className="operations-button success" disabled={busy} onClick={()=>completeProject(selected)}><CheckCircle2 size={15}/> Complete Project</button>}</header>
         {cldDeliveryGroups.map(group => <CLDGroupDeliveryControls key={`delivery-${group.source}`} projectId={selected.project_id} sourceName={group.source} items={group.items} onChanged={load} />)}
+        {approvedChangeDelivery&&<CLDGroupDeliveryControls key={`approved-delivery-${selected.project_id}-${approvedChangeDelivery.cycleId}`} projectId={selected.project_id} sourceName={null} title={`Approved Change Request Cycle #${approvedChangeDelivery.cycleNumber} — ${approvedChangeDelivery.total} file(s)`} reworkCycleId={approvedChangeDelivery.cycleId} items={approvedChangeDelivery.items} onChanged={load} />}
         {cldGroups.map(group => <CLDGroupReviewControls key={group.source} projectId={selected.project_id} sourceName={group.source || null} items={group.items} myUserId={user?.id??0} onChanged={load} />)}
-        {bdReviewCycleId!=null&&bdReviewItems.length>0&&<CLDGroupReviewControls key={`bd-review-${selected.project_id}-${bdReviewCycleId}-${user?.id}`} projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${bdReviewCycleNumber??bdReviewCycleId} — ${bdReviewItems.length} assigned file(s)`} reworkCycleId={bdReviewCycleId} items={bdReviewItems} myUserId={user?.id??0} onChanged={load} />}
+        {bdReviewCycleId!=null&&bdReviewItems.length>0&&<CLDGroupReviewControls key={`bd-review-${selected.project_id}-${bdReviewCycleId}-${user?.id}`} projectId={selected.project_id} sourceName={null} title={`${additionalReviewBlock?'Approved Change Request':'Client Rework'} Cycle #${bdReviewCycleNumber??bdReviewCycleId} — ${bdReviewItems.length} assigned file(s)`} reworkCycleId={bdReviewCycleId} items={bdReviewItems} myUserId={user?.id??0} onChanged={load} />}
         {!selected.packages.length?<div className="nk-empty"><span className="nk-empty-icon"><ClipboardList size={22}/></span><h3>No work packages allocated yet</h3><p>This project has no assigned work packages yet — the Team Lead's Area / Code / Quantity allocations appear here.</p><div className="nk-empty-action"><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></div></div>:(()=>{const renderPkg=(pkg:Package)=>{
           const d=daily[pkg.id]??emptyDaily
           const completedPackage = isEmployeeTracking &&
@@ -372,20 +399,21 @@ export function OrthoDashboardPage(){
               it.production_status === 'completed' && it.qc_status === 'passed' && it.qa_status === 'passed' &&
               !it.production_rework_pending
             )))
-          // Client negative-feedback rework only. Other Production and QC/QA paths are unchanged.
-          const isFeedbackRework = pkg.client_feedback_rework === true
+          // Share only the execution UI; correction-specific team/allocation/delivery groups stay separate.
+          const legacyHistoryStarted = !!pkg.daily_updates.length || !!pkg.review_history.length || pkg.current_stage !== 'not_started'
+          const isAdditionalScope = pkg.approved_change_request_execution === true && (pkg.has_items || !legacyHistoryStarted)
+          const isFeedbackRework = pkg.client_feedback_rework === true || isAdditionalScope
           // Client-feedback rework cards behave exactly like fresh project cards: always expanded.
           const showPackageDetails = isFeedbackRework ? true : (!completedPackage || !!expandedDeliveredPackages[pkg.id])
           // The cycle-level "Entire Block" QC/QA bar replaces the per-card bulk bar (same as fresh CLD blocks).
-          const cycleBlockShown = isFeedbackRework && (bdReviewCycleId!=null && pkg.rework_cycle_id===bdReviewCycleId && bdReviewItems.length>0 || !!selected.rework)
-          const legacyHistoryStarted = !!pkg.daily_updates.length || !!pkg.review_history.length || pkg.current_stage !== 'not_started'
+          const cycleBlockShown = isAdditionalScope || (isFeedbackRework && (bdReviewCycleId!=null && pkg.rework_cycle_id===bdReviewCycleId && bdReviewItems.length>0 || (pkg.client_feedback_rework===true && !!selected.rework)))
           const requireFileTracking = isFeedbackRework && (pkg.has_items || !legacyHistoryStarted)
           return <article className="operations-daily-card" key={pkg.id}>
           <div className="operations-daily-heading"><div><span className="operations-kicker">{pkg.package_code}</span><h3>{pkg.area_name}</h3><div className="operations-project-meta"><span>Project: {selected.project_code}</span><span>Client ID: {selected.client_code||'—'}</span><span>My Role: {pkg.my_roles.map(label).join(', ')||'Monitoring'}</span><span>Completed: {pkg.cumulative_completed} {pkg.quantity_unit}</span><span>Time Taken: {(() => { const seconds = (pkg.items ?? []).reduce((sum, it) => sum + (pkg.my_roles.includes('production') ? (it.production_duration_seconds ?? 0) : pkg.my_roles.includes('qc') ? (it.qc_duration_seconds ?? 0) : pkg.my_roles.includes('qa') ? (it.qa_duration_seconds ?? 0) : 0), 0); return seconds > 0 ? `${String(Math.floor(seconds / 3600)).padStart(2, '0')}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m ${String(Math.floor(seconds % 60)).padStart(2, '0')}s` : '—'; })()}</span></div></div><div><span className="operations-status">{label(pkg.display_stage ?? pkg.current_stage)}</span>{!isFeedbackRework&&completedPackage&&<button type="button" className="operations-button secondary" style={{marginLeft:8,padding:'6px 10px'}} aria-label={`${showPackageDetails?'Hide':'Show'} completed work for ${pkg.area_name}`} aria-expanded={showPackageDetails} onClick={()=>setExpandedDeliveredPackages(prev=>({...prev,[pkg.id]:!prev[pkg.id]}))}>{showPackageDetails?<><EyeOff size={16}/> Hide</>:<><Eye size={16}/> View</>}</button>}</div></div>
           {showPackageDetails&&<>
           {pkg.has_items && !!pkg.items?.length && !(pkg.lot_batch === 'CLD_IMPORT' && pkg.package_code.startsWith('CENTRELINE_M_') && !pkg.rework_cycle_id) && !cycleBlockShown && <AssignmentReviewControls packageId={pkg.id} items={pkg.items} myUserId={user?.id??0} onChanged={load} />}
           {pkg.instructions&&<div className="operations-instructions"><strong>Instructions:</strong> {pkg.instructions}</div>}
-          {isFeedbackRework&&!pkg.has_items&&!legacyHistoryStarted&&<div className="operations-note" role="status">Preparing this rework package's existing original files automatically. If file initialization fails, the error appears above; no files are invented.</div>}
+          {isFeedbackRework&&!pkg.has_items&&!legacyHistoryStarted&&<div className="operations-note" role="status">{isAdditionalScope?'Preparing file tracking from the approved allocation. The assigned Team Lead must open this project for older unstarted packages.':"Preparing this rework package's existing original files automatically. If file initialization fails, the error appears above; no files are invented."}</div>}
           {isFeedbackRework&&!pkg.has_items&&legacyHistoryStarted&&<div className="operations-instructions" role="status"><strong>Existing rework history preserved.</strong> This package has already started on the older workflow; it will not be converted automatically.</div>}
           <div className="operations-progress"><span style={{width:`${Math.min(100,pkg.progress_percent)}%`}}/></div><div className="operations-project-meta"><span>Assigned: {pkg.quantity??'—'} {pkg.quantity_unit}</span><span>Completed: {pkg.cumulative_completed} {pkg.quantity_unit}</span><span>Remaining: {pkg.remaining_quantity} {pkg.quantity_unit}</span><span>Progress: {pkg.progress_percent}%</span><span>Files: {pkg.has_items?(pkg.files_expected??0):pkg.files_completed}</span>{pkg.has_items&&<span>Completed Files: {pkg.files_production_done??0} of {pkg.files_expected??0}</span>}</div>
           {pkg.has_items
@@ -416,7 +444,7 @@ export function OrthoDashboardPage(){
             </div>)}
             <div className="operations-actions"><Link className="operations-button secondary" to={`/production-tracking?project=${selected.project_id}`}>Open Production Tracking</Link></div>
           </div>}
-          {pkg.has_items&&(selected.can_allocate_work||selected.can_manage_team)&&<div className="operations-readiness">
+          {pkg.has_items&&(selected.can_allocate_work||selected.can_manage_team||(isAdditionalScope&&!!selected.rework&&selected.rework.cycle_id===pkg.rework_cycle_id&&(selected.my_roles.includes('project_manager')||selected.my_roles.includes('team_leader'))))&&<div className="operations-readiness">
             <strong>Delivery readiness: </strong>
             {(() => {
               const total=pkg.files_expected??0
@@ -437,7 +465,7 @@ export function OrthoDashboardPage(){
             })()}
           </div>}
           {pkg.can_daily_activity&&!requireFileTracking&&<div className="operations-daily-form"><label className="operations-field"><span>Work Type / Task</span><input value={d.work_type} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,work_type:e.target.value}}))} placeholder="Production"/></label><label className="operations-field"><span>Today's Quantity *</span><input type="number" min="0" step="0.001" value={d.quantity_completed} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,quantity_completed:e.target.value}}))}/></label><label className="operations-field"><span>Files Completed</span><input type="number" min="0" value={d.files_completed} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,files_completed:e.target.value}}))}/></label><label className="operations-field"><span>Hours</span><input type="number" min="0" step="0.25" value={d.hours_spent} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,hours_spent:e.target.value}}))}/></label><label className="operations-field"><span>Status</span><select value={d.status} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,status:e.target.value}}))}><option value="on_track">On Track</option><option value="at_risk">At Risk</option><option value="blocked">Blocked</option><option value="completed">Completed</option></select></label><label className="operations-field"><span>Issue / Blocker</span><input value={d.blockers} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,blockers:e.target.value}}))}/></label><label className="operations-field"><span>Remarks</span><input value={d.remarks} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,remarks:e.target.value}}))}/></label><div className="operations-actions"><button type="button" className="operations-button" disabled={busy} onClick={()=>submitDaily(pkg)}>Update Daily Activity</button>{pkg.can_complete_production&&<button type="button" className="operations-button success" disabled={busy} onClick={()=>productionComplete(pkg)}>Complete Production</button>}</div></div>}
-          <div className="operations-actions">{!pkg.has_items&&!requireFileTracking&&pkg.can_qc&&<><button className="operations-button success" disabled={busy} onClick={()=>review(pkg,'qc','approve')}>QC Approve → QA</button><button className="operations-button danger" disabled={busy} onClick={()=>review(pkg,'qc','reject')}>QC Reject → Rework</button></>}{!pkg.has_items&&!requireFileTracking&&pkg.can_qa&&<><button className="operations-button success" disabled={busy} onClick={()=>review(pkg,'qa','approve')}>QA Approve → Delivery</button><button className="operations-button danger" disabled={busy} onClick={()=>review(pkg,'qa','reject')}>QA Reject → Rework</button></>}{pkg.can_deliver&&!requireFileTracking&&<button className="operations-button success" disabled={busy} onClick={()=>deliver(pkg)}><Truck size={15}/> Mark Delivered</button>}</div>
+          <div className="operations-actions">{!pkg.has_items&&!requireFileTracking&&pkg.can_qc&&<><button className="operations-button success" disabled={busy} onClick={()=>review(pkg,'qc','approve')}>QC Approve → QA</button><button className="operations-button danger" disabled={busy} onClick={()=>review(pkg,'qc','reject')}>QC Reject → Rework</button></>}{!pkg.has_items&&!requireFileTracking&&pkg.can_qa&&<><button className="operations-button success" disabled={busy} onClick={()=>review(pkg,'qa','approve')}>QA Approve → Delivery</button><button className="operations-button danger" disabled={busy} onClick={()=>review(pkg,'qa','reject')}>QA Reject → Rework</button></>}{pkg.can_deliver&&(!requireFileTracking||isAdditionalScope)&&<button className="operations-button success" disabled={busy} onClick={()=>deliver(pkg)}><Truck size={15}/> Mark Delivered</button>}</div>
           {!!pkg.daily_updates.length&&<div className="operations-daily-history"><strong>Daily Activity</strong>{pkg.daily_updates.slice().reverse().map(row=><div key={row.id}><span>{row.update_date} · {row.work_type||'Production'} · {row.quantity_completed} {pkg.quantity_unit} · {row.files_completed} files · {row.hours_spent??0} h · {label(row.status)}</span><small>{row.blockers?`Blocker: ${row.blockers} · `:''}{row.remarks||''}</small></div>)}</div>}
           {!!pkg.review_history.length&&<div className="operations-review-history"><strong>QC / QA History:</strong> {pkg.review_history.map((r,i)=><span key={`${r.review_type}-${r.attempt_no}-${i}`}> {r.review_type.toUpperCase()} #{r.attempt_no} {label(r.decision)}{r.comments?` — ${r.comments}`:''};</span>)}</div>}
           </>}
@@ -454,7 +482,7 @@ export function OrthoDashboardPage(){
           <div className="operations-instructions"><strong>Client Rework{rw?` · Cycle #${rw.cycle_number}`:''}</strong> · Project {selected.project_code} · Client ID {selected.client_code||'—'}{(rw?.client_feedback||rw?.reason)?<> · Reason: {rw?.client_feedback||rw?.reason}</>:null}
             <div className="operations-project-meta"><span>Team Lead: {rw?.team_leader_name||'—'}</span><span>Allocated packages: {fbPkgs.length}</span><span>Files awaiting Production: {awaiting.prod}</span><span>QC: {awaiting.qc}</span><span>QA: {awaiting.qa}</span><span>Delivery: {awaiting.del} pkg</span>{rw&&<span>Status: {label(rw.status)}</span>}</div>
             <small>Production at 100% does not mean the rework cycle is complete — QC, QA and Delivery are still required.</small></div>
-          {rw&&(selected.my_roles.includes('team_leader')||selected.my_roles.includes('project_manager'))&&<CLDGroupDeliveryControls projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${rw.cycle_number} — ${live.length} file(s)`} reworkCycleId={rw.cycle_id} items={live} onChanged={load} />}
+          {rw&&rw.cycle_type!=='APPROVED_CHANGE_REQUEST'&&(selected.my_roles.includes('team_leader')||selected.my_roles.includes('project_manager'))&&<CLDGroupDeliveryControls projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${rw.cycle_number} — ${live.length} file(s)`} reworkCycleId={rw.cycle_id} items={live} onChanged={load} />}
           <div className="operations-daily-list">{active.map(renderPkg)}</div>
           {!!originals.length&&<details className="operations-legacy" style={{marginTop:12}}><summary><strong>Original Delivered Work ({originals.length}) — read-only history</strong></summary><div className="operations-daily-list">{originals.map(renderPkg)}</div></details>}
         </>

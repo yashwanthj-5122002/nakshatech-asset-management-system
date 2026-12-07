@@ -286,7 +286,15 @@ def _cld_source_items(
     # client-supplied package/source name to authorize other people's work.
     # Optional add-only scope for ONE BD client-feedback rework cycle: only that
     # cycle's packages are eligible (never original CLD files). Default unchanged.
+    additional = False
     if rework_cycle_id is not None:
+        from app.modules.operations.lifecycle_models import ProjectReworkCycle
+        from app.modules.operations.lifecycle_service import is_approved_change_request_execution
+        cycle = db.get(ProjectReworkCycle, rework_cycle_id)
+        additional = is_approved_change_request_execution(cycle)
+        if additional and (cycle.project_id != project_id or cycle.closed_at is not None
+                           or cycle.status not in {"REWORK_PRODUCTION", "REWORK_QC", "REWORK_QA"}):
+            raise ValueError("Approved additional-scope review cycle is not active for this project")
         package_filters = [OrthoWorkPackage.rework_cycle_id == rework_cycle_id]
     else:
         package_filters = [
@@ -310,9 +318,9 @@ def _cld_source_items(
         raise PermissionError("One or more files are not in your active CLD review assignment")
     selected = [indexed[item_id] for item_id in item_ids]
     source = selected[0].import_source
-    if any(item.import_source != source for item in selected):
+    if not additional and any(item.import_source != source for item in selected):
         raise ValueError("Files from different CLD source imports cannot be combined")
-    in_block = [item for item in rows if item.import_source == source]
+    in_block = rows if additional else [item for item in rows if item.import_source == source]
     if require_entire_source and {item.id for item in in_block} != set(item_ids):
         raise ValueError("The CLD assignment has changed. Refresh before running Start All or Complete All")
     return selected
