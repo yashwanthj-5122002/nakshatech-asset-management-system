@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Original delivery still displays complete",
+    "expected": 100,
+    "actual": 100.0,
+    "status": "PASS"
+  },
+  {
+    "name": "BD correction creates actual rework cycle",
+    "expected": "REWORK_OPEN",
+    "actual": "REWORK_OPEN",
+    "status": "PASS"
+  },
+  {
+    "name": "Open unresolved correction prevents false 100%",
+    "expected": null,
+    "actual": null,
+    "status": "PASS"
+  },
+  {
+    "name": "Allocate requested correction package",
+    "expected": 201,
+    "actual": 201,
+    "status": "PASS"
+  },
+  {
+    "name": "Correction scope contains only the requested file",
+    "expected": [
+      "F3"
+    ],
+    "actual": [
+      "F1",
+      "F2",
+      "F3"
+    ],
+    "status": "FAIL"
+  },
+  {
+    "name": "20 km correction removes only affected credit",
+    "expected": 80,
+    "actual": null,
+    "status": "FAIL"
+  },
+  {
+    "name": "Correction keeps original 100 km denominator",
+    "expected": 100000,
+    "actual": 100000.0,
+    "status": "PASS"
+  },
+  {
+    "name": "Completed correction restores 100%",
+    "expected": 100,
+    "actual": null,
+    "status": "FAIL"
+  }
+]
