@@ -11,6 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 with tempfile.TemporaryDirectory(prefix='team-projects-test-') as tmp:
     os.environ['DATABASE_URL']='sqlite+pysqlite:///'+str(Path(tmp)/'test.sqlite3')
     os.environ['TEAM_PROJECTS_ENABLED']='true'
+    os.environ['TEAM_PROJECTS_AUTO_PROGRESS']='false'
     os.environ['ENVIRONMENT']='development'
     os.environ['APP_ENV']='development'
     from fastapi import FastAPI, Depends, Header
@@ -66,6 +67,7 @@ with tempfile.TemporaryDirectory(prefix='team-projects-test-') as tmp:
     a=req('GET','/access','other').json()
     assert {d['code'] for d in a['department_catalog']}=={'civil'}
     os.environ['TEAM_PROJECTS_ENABLED']='false';req('GET','/access',status=404);os.environ['TEAM_PROJECTS_ENABLED']='true'
+    os.environ['TEAM_PROJECTS_AUTO_PROGRESS']='false'
     c=req('POST','/internal','leader',{**common,'name':'Internal test'}).json();cid=c['id'];pid=c['project_id']
     for user in ('software','hr','management'):
         req('POST','/internal',user,{**common,'name':'Forbidden oversight creation'},403)

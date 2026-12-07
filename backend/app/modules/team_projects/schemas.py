@@ -68,3 +68,18 @@ class Hours(Input):
 class Release(Input):
     end_date: date
     reason: str = Field(min_length=1, max_length=4000)
+
+class TaskCreate(Input):
+    title: str = Field(min_length=1, max_length=255)
+    employee_id: int = Field(gt=0)
+    due_date: date
+
+class TaskEdit(TaskCreate):
+    status: Literal['pending','in_progress','completed','cancelled']
+    version: int = Field(gt=0)
+    reason: str = Field(default='', max_length=4000)
+
+class OwnTaskStatus(Input):
+    status: Literal['pending','in_progress','completed']
+    version: int = Field(gt=0)
+    reason: str = Field(default='', max_length=4000)

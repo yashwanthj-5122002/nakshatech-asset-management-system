@@ -1,0 +1,5 @@
+services:
+  backend:
+    environment:
+      TEAM_PROJECTS_ENABLED: "true"
+      TEAM_PROJECTS_AUTO_PROGRESS: "true"
