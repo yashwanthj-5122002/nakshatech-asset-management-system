@@ -1,0 +1,3497 @@
+{
+  "counts": {
+    "PASS": 451,
+    "FAIL": 9,
+    "NOT TESTED": 13
+  },
+  "executed": 460,
+  "tests": [
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as ordinary (script line 58)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as software2 (script line 58)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as manager (script line 59)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as leader (script line 59)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as other (script line 59)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as management (script line 59)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as hr (script line 59)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as software (script line 59)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as management (script line 62)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as hr (script line 62)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as software (script line 62)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as manager (script line 65)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as other (script line 67)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/access as manager (script line 69)",
+      "expected": "HTTP 404",
+      "actual": "HTTP 404",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/internal as leader (script line 71)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/internal as software (script line 73)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/internal as hr (script line 73)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/internal as management (script line 73)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/internal as manager (script line 74)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/1/join as other (script line 75)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/1/join as other (script line 75)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/contributions/1 as other (script line 76)",
+      "expected": "HTTP 404",
+      "actual": "HTTP 404",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "PATCH /team-projects/contributions/1/progress as leader (script line 76)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "PATCH /team-projects/contributions/1/progress as management (script line 77)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "PATCH /team-projects/contributions/1/progress as manager (script line 78)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "PATCH /team-projects/contributions/1/progress as manager (script line 78)",
+      "expected": "HTTP 422",
+      "actual": "HTTP 422",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/transition as manager (script line 79)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/members as leader (script line 81)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/members as leader (script line 81)",
+      "expected": "HTTP 422",
+      "actual": "HTTP 422",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/link-client as manager (script line 82)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/link-client as other (script line 82)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/link-client as manager (script line 82)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/3/members as manager (script line 83)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/3/members as manager (script line 83)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/daily as leader (script line 85)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/daily as leader (script line 85)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/daily as leader (script line 85)",
+      "expected": "HTTP 422",
+      "actual": "HTTP 422",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/daily as leader (script line 85)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/effort as leader (script line 86)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/contributions/3 as manager (script line 95)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/3/effort as manager (script line 96)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/?start=2026-12-02&end=2026-12-22 as management (script line 97)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/?start=2026-12-02&end=2026-12-22 as leader (script line 98)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/members/1/release as leader (script line 99)",
+      "expected": "HTTP 422",
+      "actual": "HTTP 422",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/members/1/release as leader (script line 99)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "PATCH /team-projects/contributions/1/progress as manager (script line 99)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/transition as manager (script line 99)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/daily as leader (script line 99)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/contributions/1/report/xlsx as software (script line 100)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/contributions/1/report/pdf as management (script line 100)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "GET /team-projects/contributions/1/report/pdf as other (script line 101)",
+      "expected": "HTTP 404",
+      "actual": "HTTP 404",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/transition as leader (script line 102)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_isolated",
+      "name": "POST /team-projects/contributions/1/transition as manager (script line 102)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/access as emp (script line 54)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/access as badsoftware (script line 54)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/access as software (script line 55)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/sync as management (script line 56)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/sync as lidar (script line 57)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/sync as hr (script line 58)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/ as software (script line 59)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/ as lidar (script line 61)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as civil (script line 62)",
+      "expected": "HTTP 404",
+      "actual": "HTTP 404",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/contributions/2/progress as lidar (script line 63)",
+      "expected": "HTTP 409",
+      "actual": "HTTP 409",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2/report/xlsx as hr (script line 76)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2/report/pdf as management (script line 77)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/contributions/2 as software (script line 83)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/contributions/2 as lidar (script line 84)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/internal as software (script line 87)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/3 as hr (script line 89)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/contributions/3/tasks as software (script line 91)",
+      "expected": "HTTP 422",
+      "actual": "HTTP 422",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/contributions/3/tasks as hr (script line 92)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/contributions/3/tasks as software (script line 93)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/contributions/3/tasks as software (script line 93)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/3 as hr (script line 89)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/my-tasks as swemp (script line 94)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/my-tasks as emp (script line 95)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/my-tasks/1 as emp (script line 96)",
+      "expected": "HTTP 404",
+      "actual": "HTTP 404",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/my-tasks as hr (script line 97)",
+      "expected": "HTTP 403",
+      "actual": "HTTP 403",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/my-tasks/1 as swemp (script line 98)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/3 as hr (script line 89)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/contributions/3/tasks/1 as software (script line 99)",
+      "expected": "HTTP 422",
+      "actual": "HTTP 422",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/contributions/3/tasks/1 as software (script line 100)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/3 as hr (script line 89)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/3 as software (script line 101)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/contributions/3/tasks/1 as software (script line 102)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "PATCH /team-projects/contributions/3/tasks/2 as software (script line 102)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/3 as hr (script line 89)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "POST /team-projects/contributions/3/tasks as software (script line 104)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/3 as hr (script line 89)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "verify_team_projects_automatic",
+      "name": "GET /team-projects/contributions/2 as management (script line 70)",
+      "expected": "HTTP 200",
+      "actual": "HTTP 200",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "First discovery",
+      "expected": 1,
+      "actual": 1,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Repeated discovery",
+      "expected": 0,
+      "actual": 0,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Single client contribution",
+      "expected": 1,
+      "actual": 1,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "pm API access",
+      "expected": [
+        "lidar",
+        "manager",
+        false
+      ],
+      "actual": [
+        "lidar",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "pm Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "pm create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "tl API access",
+      "expected": [
+        "lidar",
+        "leader",
+        false
+      ],
+      "actual": [
+        "lidar",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "tl Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "tl create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "software API access",
+      "expected": [
+        "software_team",
+        "manager",
+        true
+      ],
+      "actual": [
+        "software_team",
+        "manager",
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "software cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "software Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "software create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "hr API access",
+      "expected": [
+        null,
+        null,
+        true
+      ],
+      "actual": [
+        null,
+        null,
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "hr cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "hr Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "hr create control",
+      "expected": false,
+      "actual": false,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "vinod API access",
+      "expected": [
+        null,
+        null,
+        true
+      ],
+      "actual": [
+        null,
+        null,
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "vinod cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "vinod Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "vinod create control",
+      "expected": false,
+      "actual": false,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "chethan API access",
+      "expected": [
+        null,
+        null,
+        true
+      ],
+      "actual": [
+        null,
+        null,
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "chethan cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "chethan Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "chethan create control",
+      "expected": false,
+      "actual": false,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_manager API access",
+      "expected": [
+        "civil",
+        "manager",
+        false
+      ],
+      "actual": [
+        "civil",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_leader API access",
+      "expected": [
+        "civil",
+        "leader",
+        false
+      ],
+      "actual": [
+        "civil",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "civil_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_manager API access",
+      "expected": [
+        "ortho",
+        "manager",
+        false
+      ],
+      "actual": [
+        "ortho",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_leader API access",
+      "expected": [
+        "ortho",
+        "leader",
+        false
+      ],
+      "actual": [
+        "ortho",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ortho_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_manager API access",
+      "expected": [
+        "mobile_mapping",
+        "manager",
+        false
+      ],
+      "actual": [
+        "mobile_mapping",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_leader API access",
+      "expected": [
+        "mobile_mapping",
+        "leader",
+        false
+      ],
+      "actual": [
+        "mobile_mapping",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "mobile_mapping_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_manager API access",
+      "expected": [
+        "laser_scanning",
+        "manager",
+        false
+      ],
+      "actual": [
+        "laser_scanning",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_leader API access",
+      "expected": [
+        "laser_scanning",
+        "leader",
+        false
+      ],
+      "actual": [
+        "laser_scanning",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "laser_scanning_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_manager API access",
+      "expected": [
+        "bd",
+        "manager",
+        false
+      ],
+      "actual": [
+        "bd",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_leader API access",
+      "expected": [
+        "bd",
+        "leader",
+        false
+      ],
+      "actual": [
+        "bd",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Access drone_manager",
+      "expected": "scenario completes",
+      "actual": "Error: drone_manager GET /team-projects/access HTTP 403 expected 200 {\"detail\":\"Team Projects access not granted\"}",
+      "status": "FAIL"
+    },
+    {
+      "suite": "results",
+      "name": "Access drone_leader",
+      "expected": "scenario completes",
+      "actual": "Error: drone_leader GET /team-projects/access HTTP 403 expected 200 {\"detail\":\"Team Projects access not granted\"}",
+      "status": "FAIL"
+    },
+    {
+      "suite": "results",
+      "name": "Production/QC/QA 0/0/0",
+      "expected": 0,
+      "actual": 0,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Normalized planned metres",
+      "expected": 100000,
+      "actual": 100000,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Mapped stage assignees",
+      "expected": 3,
+      "actual": 3,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Client project tile",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Zero-hour dashboard charts and rings",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Client stage breakdown visible",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Production/QC/QA 50/0/0",
+      "expected": 35,
+      "actual": 35,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Dashboard observes API progress on poll",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Open details observe API progress on poll",
+      "expected": true,
+      "actual": false,
+      "status": "FAIL"
+    },
+    {
+      "suite": "results",
+      "name": "Manual detail refresh shows 35%",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Production/QC/QA 100/0/0",
+      "expected": 70,
+      "actual": 70,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Production/QC/QA 100/50/0",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "QC rejection of 20 km removes only its credit",
+      "expected": 72,
+      "actual": 72,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Production/QC/QA 100/100/0",
+      "expected": 90,
+      "actual": 90,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Production/QC/QA 100/100/50",
+      "expected": 95,
+      "actual": 95,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "QA rejection of 20 km removes only its credit",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Production/QC/QA 100/100/100",
+      "expected": 100,
+      "actual": 100,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "ERP timed effort rolls up from actual sessions",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Client resource allocation counts ERP assignees",
+      "expected": 3,
+      "actual": 3,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Client ERP assignments populate person-days chart",
+      "expected": true,
+      "actual": false,
+      "status": "FAIL"
+    },
+    {
+      "suite": "results",
+      "name": "Status pie changes to completed",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Department ring reaches 100%",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Rework keeps planned metres",
+      "expected": 100000,
+      "actual": 100000,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "100 percent contribution status",
+      "expected": "completed",
+      "actual": "completed",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Software UI creates project",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Empty project uses unavailable ring",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "No internal tasks",
+      "expected": null,
+      "actual": null,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "0 of 5 internal tasks",
+      "expected": 0,
+      "actual": 0,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Employee task sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Employee UI sees only assigned task rows",
+      "expected": 2,
+      "actual": 2,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "1 of 5 internal tasks",
+      "expected": 20,
+      "actual": 20,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Employee cannot update another assignee task",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "2 of 5 internal tasks",
+      "expected": 40,
+      "actual": 40,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "3 of 5 internal tasks",
+      "expected": 60,
+      "actual": 60,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "4 of 5 internal tasks",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "5 of 5 internal tasks",
+      "expected": 100,
+      "actual": 100,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Reopen and reassign task",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Reassignment destination",
+      "expected": 4,
+      "actual": 4,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Task deadline extension",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Cancelled task excluded",
+      "expected": 100,
+      "actual": 100,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Add task to completed scope",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "Software UI saves project deadline",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "hr dashboard auto-refreshes deadline",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "vinod dashboard auto-refreshes deadline",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "chethan dashboard auto-refreshes deadline",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "hr deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "software deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "vinod deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "chethan deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "suite": "results",
+      "name": "bd internal project creation",
+      "expected": 200,
+      "actual": 200,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Missing quantity withholds progress",
+      "expected": null,
+      "actual": null,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Exact decimal input in base metres",
+      "expected": 100125.0,
+      "actual": 100125.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Valid unassigned planned scope remains in denominator",
+      "expected": 100125.0,
+      "actual": 100125.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Unassigned scope not attributed to employees",
+      "expected": [
+        80000.0,
+        80000.0,
+        80000.0
+      ],
+      "actual": [
+        80000.0,
+        80000.0,
+        80000.0
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Second departmental workstream discovered",
+      "expected": 1,
+      "actual": 1,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Workstream keeps single master project",
+      "expected": 1,
+      "actual": 1,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "No false secondary progress",
+      "expected": null,
+      "actual": null,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Regular employee API denied module access",
+      "expected": {
+        "detail": "Team Projects access not granted"
+      },
+      "actual": {
+        "detail": "Team Projects access not granted"
+      },
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Overdue project flagged",
+      "expected": [
+        true,
+        "active"
+      ],
+      "actual": [
+        true,
+        "active"
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "On-hold overdue project flagged",
+      "expected": [
+        true,
+        "on_hold"
+      ],
+      "actual": [
+        true,
+        "on_hold"
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "Deadline extension clears overdue for oversight",
+      "expected": [
+        false,
+        "2026-12-14"
+      ],
+      "actual": [
+        false,
+        "2026-12-14"
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "BD assigned task starts at 0%",
+      "expected": 0,
+      "actual": 0.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "extended-results",
+      "name": "BD assignee completion rises to 100%",
+      "expected": [
+        100,
+        "completed",
+        false
+      ],
+      "actual": [
+        100.0,
+        "completed",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-mixed",
+      "name": "Original delivery still displays complete",
+      "expected": 100,
+      "actual": 100.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-mixed",
+      "name": "BD correction creates actual rework cycle",
+      "expected": "REWORK_OPEN",
+      "actual": "REWORK_OPEN",
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-mixed",
+      "name": "Open unresolved correction prevents false 100%",
+      "expected": null,
+      "actual": null,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-mixed",
+      "name": "Allocate requested correction package",
+      "expected": 201,
+      "actual": "tl /operations/workflow/ortho/rework-cycles/1/work-packages expected HTTP 201: 422 {\"detail\":\"Cannot distribute rework quantity across original files with mixed/unknown units\"}",
+      "status": "FAIL"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "Original delivery still displays complete",
+      "expected": 100,
+      "actual": 100.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "BD correction creates actual rework cycle",
+      "expected": "REWORK_OPEN",
+      "actual": "REWORK_OPEN",
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "Open unresolved correction prevents false 100%",
+      "expected": null,
+      "actual": null,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "Allocate requested correction package",
+      "expected": 201,
+      "actual": 201,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "Correction scope contains only the requested file",
+      "expected": [
+        "F3"
+      ],
+      "actual": [
+        "F1",
+        "F2",
+        "F3"
+      ],
+      "status": "FAIL"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "20 km correction removes only affected credit",
+      "expected": 80,
+      "actual": null,
+      "status": "FAIL"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "Correction keeps original 100 km denominator",
+      "expected": 100000,
+      "actual": 100000.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-same",
+      "name": "Completed correction restores 100%",
+      "expected": 100,
+      "actual": null,
+      "status": "FAIL"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "Original delivery still displays complete",
+      "expected": 100,
+      "actual": 100.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "BD correction creates actual rework cycle",
+      "expected": "REWORK_OPEN",
+      "actual": "REWORK_OPEN",
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "Open unresolved correction prevents false 100%",
+      "expected": null,
+      "actual": null,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "Allocate requested correction package",
+      "expected": 201,
+      "actual": 201,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "Correction scope contains only the requested file",
+      "expected": [
+        "F3"
+      ],
+      "actual": [
+        "F3"
+      ],
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "20 km correction removes only affected credit",
+      "expected": 80,
+      "actual": 80.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "Correction keeps original 100 km denominator",
+      "expected": 100000,
+      "actual": 100000.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "client-correction-split",
+      "name": "Completed correction restores 100%",
+      "expected": 100,
+      "actual": 100.0,
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_management_authentication::test_pending_authenticator_setup_retry_keeps_same_qr_secret",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_management_authentication::test_finance_expired_mfa_setup_can_resume_and_complete_secure_activation",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_management_authentication::test_privileged_authentication_admin_correction_and_management_ticket_oversight",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_hrms_web_attendance::test_attendance_and_leave_and_hr_permissions",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_hrms_web_attendance::test_hr_only_notifications_employee_history_and_email_leave_policy",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_travel_km_workflow::test_haversine_is_deterministic_and_non_negative",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_travel_km_workflow::test_employee_admin_hr_finance_travel_km_lifecycle_isolated",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_payables_workflow::test_duplicate_vendor_bill_returns_conflict_instead_of_server_error",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_payables_workflow::test_payables_requires_both_approvals_and_reconciles_partial_payment",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_client_project_crm_v6_1::test_v6_1_excel_import_manual_codes_and_exports_are_deterministic",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_client_project_crm_v6_1::test_v6_1_bundled_client_codes_workbook_is_parseable_and_keeps_official_ids",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_bd_manual_feedback_action_center::test_manual_positive_feedback_reaches_ready_for_billing",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_bd_manual_feedback_action_center::test_manual_negative_feedback_reuses_classification_and_rework",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_bd_manual_feedback_action_center::test_manual_feedback_requires_bd_owner_and_feedback_stage",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_bd_manual_feedback_action_center::test_manual_feedback_allowed_after_request_sent_and_does_not_close_request",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_current_period_register_and_summary_cover_the_full_lifecycle",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_partial_payments_only_count_receipts_against_open_partial_invoices",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_summary_reconciles_with_register_rows",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_historical_period_marks_unavailable_balances_and_keeps_dated_totals",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_period_boundaries_are_inclusive",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_project_detail_exposes_every_financial_section",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_dashboard_http_contract_and_cache_headers",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_access_endpoint_and_management_identity_restriction",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_date_validation_and_missing_project_detail",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_project_detail_endpoint_matches_service_detail",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_excel_export_contains_register_rows_and_is_formula_safe",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_pdf_export_returns_a_valid_pdf",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_project_tracking_sales_workflow::test_export_rejects_unsupported_format",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_a_total_files_generates_exact_physical_pool",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_b_reimport_is_idempotent",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_c_increase_adds_only_missing_files",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_d_reduction_never_deletes_history",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_e_exclusive_allocation_blocks_second_employee",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_f_direct_duplicate_allocation_rejected",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_g_concurrent_duplicate_assignment_only_one_wins",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_h_employee_sees_only_own_files",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_i_start_records_server_attempt_and_blocks_duplicate",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_j_complete_records_duration_and_counts_one_file",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_k_cross_midnight_duration_is_positive",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_l_qc_ready_per_file_before_siblings_complete",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_m_n_o_p_s_t_qc_reject_rework_preserves_history_and_one_file",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_q_r_qa_pass_and_reject",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_u_ready_blocked_until_all_qa_pass",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_w_x_delivery_requires_qa_pass_then_is_explicit",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_y_z_pm_completion_requires_delivery_and_finance_stays_open",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_aa_daily_activity_is_file_based_with_attempts",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_ab_employee_productivity_counts_distinct_files",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_ac_report_no_of_files_matches_physical_count",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_ad_ortho_tracking_workbook_agree",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_ae_af_unassigned_and_management_rejected",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_physical_file_workflow_v8_4::test_ag_legacy_multi_session_activity_remains_readable",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_finance_client_management_v5::test_manual_client_and_project_ids_are_normalized_and_preserved",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_finance_client_management_v5::test_duplicate_manual_ids_are_rejected_case_insensitively",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_module_route_contracts::test_every_effective_http_route_has_a_unique_method_and_path",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_module_route_contracts::test_all_bearer_protected_operations_reject_missing_and_invalid_tokens",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "targeted-regression",
+      "name": "tests.test_module_route_contracts::test_openapi_can_describe_every_registered_http_operation",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_due_notification_created_for_finance",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_overdue_notification_created_with_days_overdue",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_partial_advance_pending_notification",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_duplicate_refresh_is_idempotent_same_day",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_high_value_notification_goes_to_management_only",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_role_filtering_bd_pm_and_production",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_evaluate_alerts_rules_are_pure_and_status_aware",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_advance_payment_notifications_phase4::test_refresh_notifications_api_enforces_permissions",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_agent_monitor_excel_export::test_fetch_all_agents_walks_every_page_and_deduplicates",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_agent_monitor_excel_export::test_workbook_contains_cpu_asset_tag_and_all_agent_rows",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_options_expose_only_pm_selected_active_members_per_role",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_forged_assignment_to_non_project_member_is_rejected",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_wrong_role_member_is_rejected_for_production",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_inactive_member_is_rejected_for_new_assignment",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_assigned_file_is_unavailable_to_a_second_employee",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_unstarted_file_can_be_explicitly_reassigned",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_started_file_cannot_be_reassigned_even_explicitly",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_area_files_expose_owner_target_and_readonly_remarks",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_allocation_member_validation_v8_4::test_historical_assignment_stays_readable_after_member_removed",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_inventory_lifecycle_integrity::test_authoritative_device_and_lifecycle_counts_reconcile",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_inventory_lifecycle_integrity::test_dashboard_distribution_and_drilldown_use_the_same_classification",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_inventory_lifecycle_integrity::test_periodic_report_monthly_totals_match_authoritative_inventory",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_inventory_lifecycle_integrity::test_distributions_do_not_drop_unknown_devices_or_legacy_statuses",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-assets.xlsx?month=not-a-month]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-assets.xlsx?month=2026-13]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-summary.xlsx?month=not-a-month]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-summary.xlsx?month=2026-13]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/complete-monthly.xlsx?month=not-a-month]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/complete-monthly.xlsx?month=2026-13]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/complete-yearly.xlsx?year=2026&period=quarterly]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_one_approval_only_has_no_financial_effect",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_both_approvals_apply_the_write_off_exactly_once",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_repeated_approval_click_is_idempotent",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_either_approver_rejection_keeps_the_balance_collectible",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_rejection_requires_a_reason",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_payment_during_approval_blocks_final_approval_without_negative_outstanding",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_only_the_two_authorized_management_identities_can_decide",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_dual_approval_v8_5::test_rejected_proposal_can_be_reproposed_as_a_fresh_cycle",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_is_separate_from_payment_and_revenue_and_removes_collectible_outstanding",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_requires_overdue_invoice_and_management_decision",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_positive_feedback_waits_for_bd_confirmation_before_finance_billing_handoff",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_invoice_detail_status_follows_the_overdue_rule_not_the_stored_status",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_partial_payment_invoice_is_overdue_and_still_accepts_payments",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_duplicate_bad_debt_proposal_is_blocked_until_management_decides",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_partial_bad_debt_write_off_never_exceeds_the_collectible_balance",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_approved_partial_bad_debt_keeps_collectible_payment_and_recovery_separate",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_recovery_books_real_cash_partial_then_full_and_preserves_history",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_endpoints_are_denied_to_operational_roles_and_cross_roles",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_endpoints_happy_path_for_finance_and_management",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_batch3_complete::test_batch3_spare_first_and_procurement_lifecycle",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_batch4_complete::test_batch4_final_purchase_only_management_authority",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_batch4_custody_endpoint_boundary::test_live_custody_rejects_non_laptop_desktop_asset",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_batch4_custody_endpoint_boundary::test_live_custody_rejects_mismatched_device_category",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_batch4_management_decision_response::test_management_purchase_approval_returns_json_safe_history_payload",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_employee_feedback_access::test_employee_can_only_access_own_visible_bd_project",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_employee_feedback_access::test_employee_cannot_bypass_source_boundary_as_original_workflow_owner",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_employee_feedback_access::test_existing_bd_manager_and_admin_permissions_remain_unchanged",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_finance_pm_notifications_v7_0_14::test_finance_cannot_assign_or_change_project_manager_but_bd_can",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_finance_pm_notifications_v7_0_14::test_all_active_finance_users_receive_bd_dashboard_notification",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_finance_pm_notifications_v7_0_14::test_project_completion_notification_targets_finance_only",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_project_creation_informs_active_manager_once",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_manager_milestones_are_correct_and_deduped[project_delivered-None-/bd/feedback?project=24]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_manager_milestones_are_correct_and_deduped[client_feedback_updated-73-/bd/feedback?project=24]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_manager_milestones_are_correct_and_deduped[project_closed-None-/bd/projects?project=24]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_unrelated_or_management_projects_never_notify_bd_manager[kwargs0]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_unrelated_or_management_projects_never_notify_bd_manager[kwargs1]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_unrelated_or_management_projects_never_notify_bd_manager[kwargs2]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_handoff_notifies_only_explicit_manager",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_milestone_hook_preserves_employee_and_adds_manager",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_manager_employee_project_notifications::test_notification_errors_do_not_cancel_project_savepoint",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_manager_login_v7_0_7::test_v707_creates_only_manager_manager_employee_test_logins",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_manager_login_v7_0_7::test_v707_test_logins_are_idempotent",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_manager_login_v7_0_7::test_v707_operations_test_seed_is_rejected_in_production",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_ortho_activation_requires_finance_project_manager_assignment",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_bd_handoff_links_only_existing_finance_project_master",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_project_manager_operates_production_qc_qa_rework_and_delivery_for_assigned_employees",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_assigned_employees_update_only_their_responsibility_and_pm_can_override_all",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_ortho_dashboard_scopes_pm_participant_and_management_views",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_pm_can_assign_existing_employee_by_typed_email_and_assignment_email_contains_project_context",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_team_leader_daily_update_is_append_only_history_and_pm_can_also_update",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_final_delivery_blocked_until_every_package_is_qa_approved",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_finance_project_master_remains_authoritative_for_project_manager",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_corporate_summary_aggregates_bd_and_ortho_without_mutating_finance",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_v710_fresh_finance_pm_can_discover_assignment_before_ortho_activation",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_v713_project_team_setup_saves_four_roles_and_fills_only_unassigned_package_owners",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_bd_ortho_v7::test_v713_project_team_reassignment_does_not_overwrite_explicit_package_assignment",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[employee-False-403]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[it-False-403]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[hr-False-403]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[ortho-False-403]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[ortho-True-200]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[finance-False-200]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[management-False-200]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[admin-False-200]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[software_team-False-200]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[bd-False-200]",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_api_phase2::test_advance_summary_and_pipeline_use_isolated_inr_totals",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_api_phase2::test_partial_and_multiple_advance_transactions_create_derived_history",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_api_phase2::test_followup_creation_uses_separate_client_advance_table",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_api_phase2::test_status_priority_is_fully_derived",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_api_phase2::test_advance_api_permissions_and_pm_redaction",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_accepts_advance_request_fields",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_no_advance_state_is_clean",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_rejects_unsupported_advance_type",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_rejects_percent_above_100",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_rejects_final_date_before_expected_date",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_requires_percent_or_amount_when_yes",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_requires_payment_type_when_yes",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_schema_legacy_payload_without_advance_stays_null",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_create_project_persists_advance_request_on_revision1",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_create_project_persists_no_advance_state",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_fixed_advance_amount_without_percent_persists",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_upsert_update_path_persists_advance_fields_and_repopulates",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_estimate_payload_returns_advance_fields_for_repopulation",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_submit_to_finance_preserves_advance_fields_and_does_not_block",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_finance_approval_locks_baseline_and_keeps_advance_terms",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_create_estimate_revision_persists_advance_fields",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_advance_summary_reflects_saved_request_with_project_value_unchanged",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_advance_request_does_not_change_tax_or_workflow_value",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_request_form::test_advance_status_date_boundaries_are_deterministic",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_schema_phase1::test_client_advance_tables_are_registered_with_phase1_columns",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_schema_phase1::test_commercial_revision_compatibility_is_additive_and_idempotent",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_settlement_phase5::test_full_money_workflow_advance_to_invoice_to_revenue",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_settlement_phase5::test_multiple_advance_receipts_apply_exactly_once",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_settlement_phase5::test_operational_completion_stays_separate_from_financial_completion",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_advance_settlement_phase5::test_apply_advance_guards_and_role_permissions",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_project_master_v6::test_v6_client_project_master_assignment_and_employee_safe_visibility",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_client_project_master_v6::test_v6_project_status_and_assignment_update_are_soft_and_auditable_friendly",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "partial-full-regression",
+      "name": "tests.test_commercial_cost_layer_v8_1::test_finance_project_approval_freezes_baseline_and_later_revision_updates_summary",
+      "expected": "Repository assertions for the named ERP behavior pass",
+      "actual": "All repository assertions passed",
+      "status": "PASS"
+    },
+    {
+      "suite": "build",
+      "name": "npm run build",
+      "expected": "TypeScript and Vite complete successfully",
+      "actual": "Exit 0; 2,266 modules; Vite large-chunk advisory",
+      "status": "PASS"
+    },
+    {
+      "suite": "existing Playwright",
+      "name": "Production through QC, QA and delivery",
+      "expected": "Delivered file and production quantity 3",
+      "actual": "Delivered; quantity 3",
+      "status": "PASS"
+    },
+    {
+      "suite": "existing Playwright",
+      "name": "Production through QC, QA and delivery after QC rejection",
+      "expected": "Rework then delivery without double-counting",
+      "actual": "Delivered; quantity stayed 3",
+      "status": "PASS"
+    },
+    {
+      "suite": "existing Playwright",
+      "name": "Missing source plan corrected before allocation",
+      "expected": "Draft plan can be edited and warning clears",
+      "actual": "1,250 m saved; warning cleared",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3100",
+      "name": "Frontend and backend health",
+      "expected": "Frontend root HTTP 200, API health HTTP 200 JSON",
+      "actual": "HTTP 200 and HTTP 200 JSON",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3100",
+      "name": "Anonymous Team Projects access",
+      "expected": "HTTP 401",
+      "actual": "HTTP 401",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3100",
+      "name": "Team Projects and Automatic Progress flags",
+      "expected": "Both true",
+      "actual": "Both true",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3100",
+      "name": "Team Projects and source ORM column compatibility",
+      "expected": "All inspected ORM columns present",
+      "actual": "No columns missing across 16 inspected tables",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3100",
+      "name": "Effective configured permissions",
+      "expected": "Software write plus oversight; configured managers own department; HR and both management accounts oversight",
+      "actual": "Exactly those effective scopes through read-only access resolver",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3100",
+      "name": "Authenticated application listing logic in read-only transaction",
+      "expected": "Existing dashboard rows can be serialized and calculated",
+      "actual": "4 contributions; 0 with numeric progress",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3200",
+      "name": "Frontend and backend health",
+      "expected": "Frontend root HTTP 200, API health HTTP 200 JSON",
+      "actual": "HTTP 200 and HTTP 200 JSON",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3200",
+      "name": "Anonymous Team Projects access",
+      "expected": "HTTP 401",
+      "actual": "HTTP 401",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3200",
+      "name": "Team Projects and Automatic Progress flags",
+      "expected": "Both true",
+      "actual": "Both true",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3200",
+      "name": "Team Projects and source ORM column compatibility",
+      "expected": "All inspected ORM columns present",
+      "actual": "No columns missing across 16 inspected tables",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3200",
+      "name": "Effective configured permissions",
+      "expected": "Software write plus oversight; configured managers own department; HR and both management accounts oversight",
+      "actual": "Exactly those effective scopes through read-only access resolver",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3200",
+      "name": "Authenticated application listing logic in read-only transaction",
+      "expected": "Existing dashboard rows can be serialized and calculated",
+      "actual": "16 contributions; 10 with numeric progress",
+      "status": "PASS"
+    },
+    {
+      "suite": "live topology",
+      "name": "Deployment database isolation",
+      "expected": "Separate PostgreSQL instances and volumes",
+      "actual": "Separate Compose networks, containers and named volumes",
+      "status": "PASS"
+    },
+    {
+      "suite": "live 3100",
+      "name": "Pilot registry read",
+      "expected": "Pilot registry table available",
+      "actual": "ops_pilot_projects absent",
+      "status": "FAIL"
+    },
+    {
+      "suite": "live 3200",
+      "name": "Pilot registry read",
+      "expected": "Registry read succeeds",
+      "actual": "Read 3 pilots",
+      "status": "PASS"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Live authenticated browser workflow on port 3100",
+      "expected": "Sidebar, progress, dashboard and charts render for real authorized sessions",
+      "actual": "Only read-only resolver/listing and HTTP smoke run; browser dashboard invokes write-capable sync",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Live authenticated browser workflow on port 3200",
+      "expected": "Sidebar, progress, dashboard and charts render for real authorized sessions",
+      "actual": "Only read-only resolver/listing and HTTP smoke run; browser dashboard invokes write-capable sync",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Real credential sign-in for every named deployment user",
+      "expected": "Live credentials and session gates succeed",
+      "actual": "Role tests used isolated signed fixture sessions; separate existing authentication assertions passed",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Effective active Team Lead deployment rights",
+      "expected": "Configured Team Lead grants resolve on both ports",
+      "actual": "No active leader grants present; isolated technical Team Lead fixtures did pass",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Authenticated live Drone Team Projects UI",
+      "expected": "Authorized Drone accounts see and manage their department",
+      "actual": "No active Drone grant in either deployment; isolated native Drone role denied",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Independent numeric stage progress for a secondary department",
+      "expected": "Two departments with work report distinct numeric stage progress",
+      "actual": "Secondary contribution discovered and returns unavailable; current projection has no secondary file mapping",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Equivalent five-task workflows for all other non-production departments",
+      "expected": "Each authorized department completes all Software-equivalent task cases",
+      "actual": "BD exercised 0/1 tasks and deadline lifecycle; remaining department sequences unexecuted",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Portal-based client correction link",
+      "expected": "External client can submit a correction via secure feedback link",
+      "actual": "Actual offline BD correction recording/classification exercised; external client link unexecuted",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Concurrent discovery race on isolated PostgreSQL",
+      "expected": "Simultaneous sync does not create duplicates",
+      "actual": "Sequential deduplication executed in SQLite; live PostgreSQL read-only",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Automatic refresh inside employee task list while open",
+      "expected": "Another user reassignment appears without manual refresh",
+      "actual": "Employee task status updated via own UI; cross-user employee-list polling unexecuted",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Production multi-project person-days behavior",
+      "expected": "Distribution aggregates correct allocations across projects",
+      "actual": "Single ERP allocation case failed at 0 person-days; aggregate cases unexecuted",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Pilot create, deliver, feedback and conversion",
+      "expected": "Authorized pilot lifecycle completes",
+      "actual": "Only live registry read/schema tested; no authorized isolated pilot lifecycle run",
+      "status": "NOT TESTED"
+    },
+    {
+      "suite": "coverage gap",
+      "name": "Entire backend pytest suite",
+      "expected": "Every repository test completes",
+      "actual": "Broad run stopped after 135 passes; remaining repository tests outside the scoped verification were not run",
+      "status": "NOT TESTED"
+    }
+  ]
+}

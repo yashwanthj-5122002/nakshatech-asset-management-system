@@ -1,0 +1,1893 @@
+Executed 460 | PASS 451 | FAIL 9 | NOT TESTED 13
+
+001  PASS  [verify_team_projects_isolated]  GET /team-projects/access as ordinary (script line 58)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+002  PASS  [verify_team_projects_isolated]  GET /team-projects/access as software2 (script line 58)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+003  PASS  [verify_team_projects_isolated]  GET /team-projects/access as manager (script line 59)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+004  PASS  [verify_team_projects_isolated]  GET /team-projects/access as leader (script line 59)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+005  PASS  [verify_team_projects_isolated]  GET /team-projects/access as other (script line 59)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+006  PASS  [verify_team_projects_isolated]  GET /team-projects/access as management (script line 59)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+007  PASS  [verify_team_projects_isolated]  GET /team-projects/access as hr (script line 59)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+008  PASS  [verify_team_projects_isolated]  GET /team-projects/access as software (script line 59)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+009  PASS  [verify_team_projects_isolated]  GET /team-projects/access as management (script line 62)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+010  PASS  [verify_team_projects_isolated]  GET /team-projects/access as hr (script line 62)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+011  PASS  [verify_team_projects_isolated]  GET /team-projects/access as software (script line 62)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+012  PASS  [verify_team_projects_isolated]  GET /team-projects/access as manager (script line 65)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+013  PASS  [verify_team_projects_isolated]  GET /team-projects/access as other (script line 67)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+014  PASS  [verify_team_projects_isolated]  GET /team-projects/access as manager (script line 69)
+     Expected  HTTP 404
+     Actual    HTTP 404
+
+015  PASS  [verify_team_projects_isolated]  POST /team-projects/internal as leader (script line 71)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+016  PASS  [verify_team_projects_isolated]  POST /team-projects/internal as software (script line 73)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+017  PASS  [verify_team_projects_isolated]  POST /team-projects/internal as hr (script line 73)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+018  PASS  [verify_team_projects_isolated]  POST /team-projects/internal as management (script line 73)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+019  PASS  [verify_team_projects_isolated]  POST /team-projects/internal as manager (script line 74)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+020  PASS  [verify_team_projects_isolated]  POST /team-projects/1/join as other (script line 75)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+021  PASS  [verify_team_projects_isolated]  POST /team-projects/1/join as other (script line 75)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+022  PASS  [verify_team_projects_isolated]  GET /team-projects/contributions/1 as other (script line 76)
+     Expected  HTTP 404
+     Actual    HTTP 404
+
+023  PASS  [verify_team_projects_isolated]  PATCH /team-projects/contributions/1/progress as leader (script line 76)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+024  PASS  [verify_team_projects_isolated]  PATCH /team-projects/contributions/1/progress as management (script line 77)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+025  PASS  [verify_team_projects_isolated]  PATCH /team-projects/contributions/1/progress as manager (script line 78)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+026  PASS  [verify_team_projects_isolated]  PATCH /team-projects/contributions/1/progress as manager (script line 78)
+     Expected  HTTP 422
+     Actual    HTTP 422
+
+027  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/transition as manager (script line 79)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+028  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/members as leader (script line 81)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+029  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/members as leader (script line 81)
+     Expected  HTTP 422
+     Actual    HTTP 422
+
+030  PASS  [verify_team_projects_isolated]  POST /team-projects/link-client as manager (script line 82)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+031  PASS  [verify_team_projects_isolated]  POST /team-projects/link-client as other (script line 82)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+032  PASS  [verify_team_projects_isolated]  POST /team-projects/link-client as manager (script line 82)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+033  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/3/members as manager (script line 83)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+034  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/3/members as manager (script line 83)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+035  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/daily as leader (script line 85)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+036  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/daily as leader (script line 85)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+037  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/daily as leader (script line 85)
+     Expected  HTTP 422
+     Actual    HTTP 422
+
+038  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/daily as leader (script line 85)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+039  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/effort as leader (script line 86)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+040  PASS  [verify_team_projects_isolated]  GET /team-projects/contributions/3 as manager (script line 95)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+041  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/3/effort as manager (script line 96)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+042  PASS  [verify_team_projects_isolated]  GET /team-projects/?start=2026-12-02&end=2026-12-22 as management (script line 97)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+043  PASS  [verify_team_projects_isolated]  GET /team-projects/?start=2026-12-02&end=2026-12-22 as leader (script line 98)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+044  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/members/1/release as leader (script line 99)
+     Expected  HTTP 422
+     Actual    HTTP 422
+
+045  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/members/1/release as leader (script line 99)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+046  PASS  [verify_team_projects_isolated]  PATCH /team-projects/contributions/1/progress as manager (script line 99)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+047  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/transition as manager (script line 99)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+048  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/daily as leader (script line 99)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+049  PASS  [verify_team_projects_isolated]  GET /team-projects/contributions/1/report/xlsx as software (script line 100)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+050  PASS  [verify_team_projects_isolated]  GET /team-projects/contributions/1/report/pdf as management (script line 100)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+051  PASS  [verify_team_projects_isolated]  GET /team-projects/contributions/1/report/pdf as other (script line 101)
+     Expected  HTTP 404
+     Actual    HTTP 404
+
+052  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/transition as leader (script line 102)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+053  PASS  [verify_team_projects_isolated]  POST /team-projects/contributions/1/transition as manager (script line 102)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+054  PASS  [verify_team_projects_automatic]  GET /team-projects/access as emp (script line 54)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+055  PASS  [verify_team_projects_automatic]  GET /team-projects/access as badsoftware (script line 54)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+056  PASS  [verify_team_projects_automatic]  GET /team-projects/access as software (script line 55)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+057  PASS  [verify_team_projects_automatic]  POST /team-projects/sync as management (script line 56)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+058  PASS  [verify_team_projects_automatic]  POST /team-projects/sync as lidar (script line 57)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+059  PASS  [verify_team_projects_automatic]  POST /team-projects/sync as hr (script line 58)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+060  PASS  [verify_team_projects_automatic]  GET /team-projects/ as software (script line 59)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+061  PASS  [verify_team_projects_automatic]  GET /team-projects/ as lidar (script line 61)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+062  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as civil (script line 62)
+     Expected  HTTP 404
+     Actual    HTTP 404
+
+063  PASS  [verify_team_projects_automatic]  PATCH /team-projects/contributions/2/progress as lidar (script line 63)
+     Expected  HTTP 409
+     Actual    HTTP 409
+
+064  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+065  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+066  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+067  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+068  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+069  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+070  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2/report/xlsx as hr (script line 76)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+071  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2/report/pdf as management (script line 77)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+072  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+073  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+074  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+075  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+076  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+077  PASS  [verify_team_projects_automatic]  PATCH /team-projects/contributions/2 as software (script line 83)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+078  PASS  [verify_team_projects_automatic]  PATCH /team-projects/contributions/2 as lidar (script line 84)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+079  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+080  PASS  [verify_team_projects_automatic]  POST /team-projects/internal as software (script line 87)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+081  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/3 as hr (script line 89)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+082  PASS  [verify_team_projects_automatic]  POST /team-projects/contributions/3/tasks as software (script line 91)
+     Expected  HTTP 422
+     Actual    HTTP 422
+
+083  PASS  [verify_team_projects_automatic]  POST /team-projects/contributions/3/tasks as hr (script line 92)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+084  PASS  [verify_team_projects_automatic]  POST /team-projects/contributions/3/tasks as software (script line 93)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+085  PASS  [verify_team_projects_automatic]  POST /team-projects/contributions/3/tasks as software (script line 93)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+086  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/3 as hr (script line 89)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+087  PASS  [verify_team_projects_automatic]  GET /team-projects/my-tasks as swemp (script line 94)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+088  PASS  [verify_team_projects_automatic]  GET /team-projects/my-tasks as emp (script line 95)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+089  PASS  [verify_team_projects_automatic]  PATCH /team-projects/my-tasks/1 as emp (script line 96)
+     Expected  HTTP 404
+     Actual    HTTP 404
+
+090  PASS  [verify_team_projects_automatic]  GET /team-projects/my-tasks as hr (script line 97)
+     Expected  HTTP 403
+     Actual    HTTP 403
+
+091  PASS  [verify_team_projects_automatic]  PATCH /team-projects/my-tasks/1 as swemp (script line 98)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+092  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/3 as hr (script line 89)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+093  PASS  [verify_team_projects_automatic]  PATCH /team-projects/contributions/3/tasks/1 as software (script line 99)
+     Expected  HTTP 422
+     Actual    HTTP 422
+
+094  PASS  [verify_team_projects_automatic]  PATCH /team-projects/contributions/3/tasks/1 as software (script line 100)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+095  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/3 as hr (script line 89)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+096  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/3 as software (script line 101)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+097  PASS  [verify_team_projects_automatic]  PATCH /team-projects/contributions/3/tasks/1 as software (script line 102)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+098  PASS  [verify_team_projects_automatic]  PATCH /team-projects/contributions/3/tasks/2 as software (script line 102)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+099  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/3 as hr (script line 89)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+100  PASS  [verify_team_projects_automatic]  POST /team-projects/contributions/3/tasks as software (script line 104)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+101  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/3 as hr (script line 89)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+102  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+103  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+104  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+105  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+106  PASS  [verify_team_projects_automatic]  GET /team-projects/contributions/2 as management (script line 70)
+     Expected  HTTP 200
+     Actual    HTTP 200
+
+107  PASS  [results]  First discovery
+     Expected  1
+     Actual    1
+
+108  PASS  [results]  Repeated discovery
+     Expected  0
+     Actual    0
+
+109  PASS  [results]  Single client contribution
+     Expected  1
+     Actual    1
+
+110  PASS  [results]  pm API access
+     Expected  ['lidar', 'manager', False]
+     Actual    ['lidar', 'manager', False]
+
+111  PASS  [results]  pm Team Projects sidebar
+     Expected  True
+     Actual    True
+
+112  PASS  [results]  pm create control
+     Expected  True
+     Actual    True
+
+113  PASS  [results]  tl API access
+     Expected  ['lidar', 'leader', False]
+     Actual    ['lidar', 'leader', False]
+
+114  PASS  [results]  tl Team Projects sidebar
+     Expected  True
+     Actual    True
+
+115  PASS  [results]  tl create control
+     Expected  True
+     Actual    True
+
+116  PASS  [results]  software API access
+     Expected  ['software_team', 'manager', True]
+     Actual    ['software_team', 'manager', True]
+
+117  PASS  [results]  software cross-department API edit
+     Expected  403
+     Actual    403
+
+118  PASS  [results]  software Team Projects sidebar
+     Expected  True
+     Actual    True
+
+119  PASS  [results]  software create control
+     Expected  True
+     Actual    True
+
+120  PASS  [results]  hr API access
+     Expected  [None, None, True]
+     Actual    [None, None, True]
+
+121  PASS  [results]  hr cross-department API edit
+     Expected  403
+     Actual    403
+
+122  PASS  [results]  hr Team Projects sidebar
+     Expected  True
+     Actual    True
+
+123  PASS  [results]  hr create control
+     Expected  False
+     Actual    False
+
+124  PASS  [results]  vinod API access
+     Expected  [None, None, True]
+     Actual    [None, None, True]
+
+125  PASS  [results]  vinod cross-department API edit
+     Expected  403
+     Actual    403
+
+126  PASS  [results]  vinod Team Projects sidebar
+     Expected  True
+     Actual    True
+
+127  PASS  [results]  vinod create control
+     Expected  False
+     Actual    False
+
+128  PASS  [results]  chethan API access
+     Expected  [None, None, True]
+     Actual    [None, None, True]
+
+129  PASS  [results]  chethan cross-department API edit
+     Expected  403
+     Actual    403
+
+130  PASS  [results]  chethan Team Projects sidebar
+     Expected  True
+     Actual    True
+
+131  PASS  [results]  chethan create control
+     Expected  False
+     Actual    False
+
+132  PASS  [results]  civil_manager API access
+     Expected  ['civil', 'manager', False]
+     Actual    ['civil', 'manager', False]
+
+133  PASS  [results]  civil_manager cross-department API edit
+     Expected  404
+     Actual    404
+
+134  PASS  [results]  civil_manager Team Projects sidebar
+     Expected  True
+     Actual    True
+
+135  PASS  [results]  civil_manager create control
+     Expected  True
+     Actual    True
+
+136  PASS  [results]  civil_leader API access
+     Expected  ['civil', 'leader', False]
+     Actual    ['civil', 'leader', False]
+
+137  PASS  [results]  civil_leader cross-department API edit
+     Expected  404
+     Actual    404
+
+138  PASS  [results]  civil_leader Team Projects sidebar
+     Expected  True
+     Actual    True
+
+139  PASS  [results]  civil_leader create control
+     Expected  True
+     Actual    True
+
+140  PASS  [results]  ortho_manager API access
+     Expected  ['ortho', 'manager', False]
+     Actual    ['ortho', 'manager', False]
+
+141  PASS  [results]  ortho_manager cross-department API edit
+     Expected  404
+     Actual    404
+
+142  PASS  [results]  ortho_manager Team Projects sidebar
+     Expected  True
+     Actual    True
+
+143  PASS  [results]  ortho_manager create control
+     Expected  True
+     Actual    True
+
+144  PASS  [results]  ortho_leader API access
+     Expected  ['ortho', 'leader', False]
+     Actual    ['ortho', 'leader', False]
+
+145  PASS  [results]  ortho_leader cross-department API edit
+     Expected  404
+     Actual    404
+
+146  PASS  [results]  ortho_leader Team Projects sidebar
+     Expected  True
+     Actual    True
+
+147  PASS  [results]  ortho_leader create control
+     Expected  True
+     Actual    True
+
+148  PASS  [results]  mobile_mapping_manager API access
+     Expected  ['mobile_mapping', 'manager', False]
+     Actual    ['mobile_mapping', 'manager', False]
+
+149  PASS  [results]  mobile_mapping_manager cross-department API edit
+     Expected  404
+     Actual    404
+
+150  PASS  [results]  mobile_mapping_manager Team Projects sidebar
+     Expected  True
+     Actual    True
+
+151  PASS  [results]  mobile_mapping_manager create control
+     Expected  True
+     Actual    True
+
+152  PASS  [results]  mobile_mapping_leader API access
+     Expected  ['mobile_mapping', 'leader', False]
+     Actual    ['mobile_mapping', 'leader', False]
+
+153  PASS  [results]  mobile_mapping_leader cross-department API edit
+     Expected  404
+     Actual    404
+
+154  PASS  [results]  mobile_mapping_leader Team Projects sidebar
+     Expected  True
+     Actual    True
+
+155  PASS  [results]  mobile_mapping_leader create control
+     Expected  True
+     Actual    True
+
+156  PASS  [results]  laser_scanning_manager API access
+     Expected  ['laser_scanning', 'manager', False]
+     Actual    ['laser_scanning', 'manager', False]
+
+157  PASS  [results]  laser_scanning_manager cross-department API edit
+     Expected  404
+     Actual    404
+
+158  PASS  [results]  laser_scanning_manager Team Projects sidebar
+     Expected  True
+     Actual    True
+
+159  PASS  [results]  laser_scanning_manager create control
+     Expected  True
+     Actual    True
+
+160  PASS  [results]  laser_scanning_leader API access
+     Expected  ['laser_scanning', 'leader', False]
+     Actual    ['laser_scanning', 'leader', False]
+
+161  PASS  [results]  laser_scanning_leader cross-department API edit
+     Expected  404
+     Actual    404
+
+162  PASS  [results]  laser_scanning_leader Team Projects sidebar
+     Expected  True
+     Actual    True
+
+163  PASS  [results]  laser_scanning_leader create control
+     Expected  True
+     Actual    True
+
+164  PASS  [results]  bd_manager API access
+     Expected  ['bd', 'manager', False]
+     Actual    ['bd', 'manager', False]
+
+165  PASS  [results]  bd_manager cross-department API edit
+     Expected  404
+     Actual    404
+
+166  PASS  [results]  bd_manager Team Projects sidebar
+     Expected  True
+     Actual    True
+
+167  PASS  [results]  bd_manager create control
+     Expected  True
+     Actual    True
+
+168  PASS  [results]  bd_leader API access
+     Expected  ['bd', 'leader', False]
+     Actual    ['bd', 'leader', False]
+
+169  PASS  [results]  bd_leader cross-department API edit
+     Expected  404
+     Actual    404
+
+170  PASS  [results]  bd_leader Team Projects sidebar
+     Expected  True
+     Actual    True
+
+171  PASS  [results]  bd_leader create control
+     Expected  True
+     Actual    True
+
+172  FAIL  [results]  Access drone_manager
+     Expected  scenario completes
+     Actual    Error: drone_manager GET /team-projects/access HTTP 403 expected 200 {"detail":"Team Projects access not granted"}
+
+173  FAIL  [results]  Access drone_leader
+     Expected  scenario completes
+     Actual    Error: drone_leader GET /team-projects/access HTTP 403 expected 200 {"detail":"Team Projects access not granted"}
+
+174  PASS  [results]  Production/QC/QA 0/0/0
+     Expected  0
+     Actual    0
+
+175  PASS  [results]  Normalized planned metres
+     Expected  100000
+     Actual    100000
+
+176  PASS  [results]  Mapped stage assignees
+     Expected  3
+     Actual    3
+
+177  PASS  [results]  Client project tile
+     Expected  True
+     Actual    True
+
+178  PASS  [results]  Zero-hour dashboard charts and rings
+     Expected  True
+     Actual    True
+
+179  PASS  [results]  Client stage breakdown visible
+     Expected  True
+     Actual    True
+
+180  PASS  [results]  Production/QC/QA 50/0/0
+     Expected  35
+     Actual    35
+
+181  PASS  [results]  Dashboard observes API progress on poll
+     Expected  True
+     Actual    True
+
+182  FAIL  [results]  Open details observe API progress on poll
+     Expected  True
+     Actual    False
+
+183  PASS  [results]  Manual detail refresh shows 35%
+     Expected  True
+     Actual    True
+
+184  PASS  [results]  Production/QC/QA 100/0/0
+     Expected  70
+     Actual    70
+
+185  PASS  [results]  Production/QC/QA 100/50/0
+     Expected  80
+     Actual    80
+
+186  PASS  [results]  QC rejection of 20 km removes only its credit
+     Expected  72
+     Actual    72
+
+187  PASS  [results]  Production/QC/QA 100/100/0
+     Expected  90
+     Actual    90
+
+188  PASS  [results]  Production/QC/QA 100/100/50
+     Expected  95
+     Actual    95
+
+189  PASS  [results]  QA rejection of 20 km removes only its credit
+     Expected  80
+     Actual    80
+
+190  PASS  [results]  Production/QC/QA 100/100/100
+     Expected  100
+     Actual    100
+
+191  PASS  [results]  ERP timed effort rolls up from actual sessions
+     Expected  True
+     Actual    True
+
+192  PASS  [results]  Client resource allocation counts ERP assignees
+     Expected  3
+     Actual    3
+
+193  FAIL  [results]  Client ERP assignments populate person-days chart
+     Expected  True
+     Actual    False
+
+194  PASS  [results]  Status pie changes to completed
+     Expected  True
+     Actual    True
+
+195  PASS  [results]  Department ring reaches 100%
+     Expected  True
+     Actual    True
+
+196  PASS  [results]  Rework keeps planned metres
+     Expected  100000
+     Actual    100000
+
+197  PASS  [results]  100 percent contribution status
+     Expected  completed
+     Actual    completed
+
+198  PASS  [results]  Software UI creates project
+     Expected  True
+     Actual    True
+
+199  PASS  [results]  Empty project uses unavailable ring
+     Expected  True
+     Actual    True
+
+200  PASS  [results]  No internal tasks
+     Expected  None
+     Actual    None
+
+201  PASS  [results]  0 of 5 internal tasks
+     Expected  0
+     Actual    0
+
+202  PASS  [results]  Employee task sidebar
+     Expected  True
+     Actual    True
+
+203  PASS  [results]  Employee UI sees only assigned task rows
+     Expected  2
+     Actual    2
+
+204  PASS  [results]  1 of 5 internal tasks
+     Expected  20
+     Actual    20
+
+205  PASS  [results]  Employee cannot update another assignee task
+     Expected  404
+     Actual    404
+
+206  PASS  [results]  2 of 5 internal tasks
+     Expected  40
+     Actual    40
+
+207  PASS  [results]  3 of 5 internal tasks
+     Expected  60
+     Actual    60
+
+208  PASS  [results]  4 of 5 internal tasks
+     Expected  80
+     Actual    80
+
+209  PASS  [results]  5 of 5 internal tasks
+     Expected  100
+     Actual    100
+
+210  PASS  [results]  Reopen and reassign task
+     Expected  80
+     Actual    80
+
+211  PASS  [results]  Reassignment destination
+     Expected  4
+     Actual    4
+
+212  PASS  [results]  Task deadline extension
+     Expected  2026-12-13
+     Actual    2026-12-13
+
+213  PASS  [results]  Cancelled task excluded
+     Expected  100
+     Actual    100
+
+214  PASS  [results]  Add task to completed scope
+     Expected  80
+     Actual    80
+
+215  PASS  [results]  Software UI saves project deadline
+     Expected  2026-12-13
+     Actual    2026-12-13
+
+216  PASS  [results]  hr dashboard auto-refreshes deadline
+     Expected  True
+     Actual    True
+
+217  PASS  [results]  vinod dashboard auto-refreshes deadline
+     Expected  True
+     Actual    True
+
+218  PASS  [results]  chethan dashboard auto-refreshes deadline
+     Expected  True
+     Actual    True
+
+219  PASS  [results]  hr deadline readback
+     Expected  2026-12-13
+     Actual    2026-12-13
+
+220  PASS  [results]  software deadline readback
+     Expected  2026-12-13
+     Actual    2026-12-13
+
+221  PASS  [results]  vinod deadline readback
+     Expected  2026-12-13
+     Actual    2026-12-13
+
+222  PASS  [results]  chethan deadline readback
+     Expected  2026-12-13
+     Actual    2026-12-13
+
+223  PASS  [results]  bd internal project creation
+     Expected  200
+     Actual    200
+
+224  PASS  [extended-results]  Missing quantity withholds progress
+     Expected  None
+     Actual    None
+
+225  PASS  [extended-results]  Exact decimal input in base metres
+     Expected  100125.0
+     Actual    100125.0
+
+226  PASS  [extended-results]  Valid unassigned planned scope remains in denominator
+     Expected  100125.0
+     Actual    100125.0
+
+227  PASS  [extended-results]  Unassigned scope not attributed to employees
+     Expected  [80000.0, 80000.0, 80000.0]
+     Actual    [80000.0, 80000.0, 80000.0]
+
+228  PASS  [extended-results]  Second departmental workstream discovered
+     Expected  1
+     Actual    1
+
+229  PASS  [extended-results]  Workstream keeps single master project
+     Expected  1
+     Actual    1
+
+230  PASS  [extended-results]  No false secondary progress
+     Expected  None
+     Actual    None
+
+231  PASS  [extended-results]  Regular employee API denied module access
+     Expected  {'detail': 'Team Projects access not granted'}
+     Actual    {'detail': 'Team Projects access not granted'}
+
+232  PASS  [extended-results]  Overdue project flagged
+     Expected  [True, 'active']
+     Actual    [True, 'active']
+
+233  PASS  [extended-results]  On-hold overdue project flagged
+     Expected  [True, 'on_hold']
+     Actual    [True, 'on_hold']
+
+234  PASS  [extended-results]  Deadline extension clears overdue for oversight
+     Expected  [False, '2026-12-14']
+     Actual    [False, '2026-12-14']
+
+235  PASS  [extended-results]  BD assigned task starts at 0%
+     Expected  0
+     Actual    0.0
+
+236  PASS  [extended-results]  BD assignee completion rises to 100%
+     Expected  [100, 'completed', False]
+     Actual    [100.0, 'completed', False]
+
+237  PASS  [client-correction-mixed]  Original delivery still displays complete
+     Expected  100
+     Actual    100.0
+
+238  PASS  [client-correction-mixed]  BD correction creates actual rework cycle
+     Expected  REWORK_OPEN
+     Actual    REWORK_OPEN
+
+239  PASS  [client-correction-mixed]  Open unresolved correction prevents false 100%
+     Expected  None
+     Actual    None
+
+240  FAIL  [client-correction-mixed]  Allocate requested correction package
+     Expected  201
+     Actual    tl /operations/workflow/ortho/rework-cycles/1/work-packages expected HTTP 201: 422 {"detail":"Cannot distribute rework quantity across original files with mixed/unknown units"}
+
+241  PASS  [client-correction-same]  Original delivery still displays complete
+     Expected  100
+     Actual    100.0
+
+242  PASS  [client-correction-same]  BD correction creates actual rework cycle
+     Expected  REWORK_OPEN
+     Actual    REWORK_OPEN
+
+243  PASS  [client-correction-same]  Open unresolved correction prevents false 100%
+     Expected  None
+     Actual    None
+
+244  PASS  [client-correction-same]  Allocate requested correction package
+     Expected  201
+     Actual    201
+
+245  FAIL  [client-correction-same]  Correction scope contains only the requested file
+     Expected  ['F3']
+     Actual    ['F1', 'F2', 'F3']
+
+246  FAIL  [client-correction-same]  20 km correction removes only affected credit
+     Expected  80
+     Actual    None
+
+247  PASS  [client-correction-same]  Correction keeps original 100 km denominator
+     Expected  100000
+     Actual    100000.0
+
+248  FAIL  [client-correction-same]  Completed correction restores 100%
+     Expected  100
+     Actual    None
+
+249  PASS  [client-correction-split]  Original delivery still displays complete
+     Expected  100
+     Actual    100.0
+
+250  PASS  [client-correction-split]  BD correction creates actual rework cycle
+     Expected  REWORK_OPEN
+     Actual    REWORK_OPEN
+
+251  PASS  [client-correction-split]  Open unresolved correction prevents false 100%
+     Expected  None
+     Actual    None
+
+252  PASS  [client-correction-split]  Allocate requested correction package
+     Expected  201
+     Actual    201
+
+253  PASS  [client-correction-split]  Correction scope contains only the requested file
+     Expected  ['F3']
+     Actual    ['F3']
+
+254  PASS  [client-correction-split]  20 km correction removes only affected credit
+     Expected  80
+     Actual    80.0
+
+255  PASS  [client-correction-split]  Correction keeps original 100 km denominator
+     Expected  100000
+     Actual    100000.0
+
+256  PASS  [client-correction-split]  Completed correction restores 100%
+     Expected  100
+     Actual    100.0
+
+257  PASS  [targeted-regression]  tests.test_management_authentication::test_pending_authenticator_setup_retry_keeps_same_qr_secret
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+258  PASS  [targeted-regression]  tests.test_management_authentication::test_finance_expired_mfa_setup_can_resume_and_complete_secure_activation
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+259  PASS  [targeted-regression]  tests.test_management_authentication::test_privileged_authentication_admin_correction_and_management_ticket_oversight
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+260  PASS  [targeted-regression]  tests.test_hrms_web_attendance::test_attendance_and_leave_and_hr_permissions
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+261  PASS  [targeted-regression]  tests.test_hrms_web_attendance::test_hr_only_notifications_employee_history_and_email_leave_policy
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+262  PASS  [targeted-regression]  tests.test_travel_km_workflow::test_haversine_is_deterministic_and_non_negative
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+263  PASS  [targeted-regression]  tests.test_travel_km_workflow::test_employee_admin_hr_finance_travel_km_lifecycle_isolated
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+264  PASS  [targeted-regression]  tests.test_payables_workflow::test_duplicate_vendor_bill_returns_conflict_instead_of_server_error
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+265  PASS  [targeted-regression]  tests.test_payables_workflow::test_payables_requires_both_approvals_and_reconciles_partial_payment
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+266  PASS  [targeted-regression]  tests.test_client_project_crm_v6_1::test_v6_1_excel_import_manual_codes_and_exports_are_deterministic
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+267  PASS  [targeted-regression]  tests.test_client_project_crm_v6_1::test_v6_1_bundled_client_codes_workbook_is_parseable_and_keeps_official_ids
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+268  PASS  [targeted-regression]  tests.test_bd_manual_feedback_action_center::test_manual_positive_feedback_reaches_ready_for_billing
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+269  PASS  [targeted-regression]  tests.test_bd_manual_feedback_action_center::test_manual_negative_feedback_reuses_classification_and_rework
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+270  PASS  [targeted-regression]  tests.test_bd_manual_feedback_action_center::test_manual_feedback_requires_bd_owner_and_feedback_stage
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+271  PASS  [targeted-regression]  tests.test_bd_manual_feedback_action_center::test_manual_feedback_allowed_after_request_sent_and_does_not_close_request
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+272  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_current_period_register_and_summary_cover_the_full_lifecycle
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+273  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_partial_payments_only_count_receipts_against_open_partial_invoices
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+274  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_summary_reconciles_with_register_rows
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+275  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_historical_period_marks_unavailable_balances_and_keeps_dated_totals
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+276  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_period_boundaries_are_inclusive
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+277  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_project_detail_exposes_every_financial_section
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+278  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_dashboard_http_contract_and_cache_headers
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+279  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_access_endpoint_and_management_identity_restriction
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+280  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_date_validation_and_missing_project_detail
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+281  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_project_detail_endpoint_matches_service_detail
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+282  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_excel_export_contains_register_rows_and_is_formula_safe
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+283  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_pdf_export_returns_a_valid_pdf
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+284  PASS  [targeted-regression]  tests.test_project_tracking_sales_workflow::test_export_rejects_unsupported_format
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+285  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_a_total_files_generates_exact_physical_pool
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+286  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_b_reimport_is_idempotent
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+287  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_c_increase_adds_only_missing_files
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+288  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_d_reduction_never_deletes_history
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+289  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_e_exclusive_allocation_blocks_second_employee
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+290  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_f_direct_duplicate_allocation_rejected
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+291  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_g_concurrent_duplicate_assignment_only_one_wins
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+292  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_h_employee_sees_only_own_files
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+293  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_i_start_records_server_attempt_and_blocks_duplicate
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+294  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_j_complete_records_duration_and_counts_one_file
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+295  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_k_cross_midnight_duration_is_positive
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+296  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_l_qc_ready_per_file_before_siblings_complete
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+297  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_m_n_o_p_s_t_qc_reject_rework_preserves_history_and_one_file
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+298  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_q_r_qa_pass_and_reject
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+299  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_u_ready_blocked_until_all_qa_pass
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+300  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_w_x_delivery_requires_qa_pass_then_is_explicit
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+301  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_y_z_pm_completion_requires_delivery_and_finance_stays_open
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+302  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_aa_daily_activity_is_file_based_with_attempts
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+303  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_ab_employee_productivity_counts_distinct_files
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+304  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_ac_report_no_of_files_matches_physical_count
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+305  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_ad_ortho_tracking_workbook_agree
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+306  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_ae_af_unassigned_and_management_rejected
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+307  PASS  [targeted-regression]  tests.test_physical_file_workflow_v8_4::test_ag_legacy_multi_session_activity_remains_readable
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+308  PASS  [targeted-regression]  tests.test_finance_client_management_v5::test_manual_client_and_project_ids_are_normalized_and_preserved
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+309  PASS  [targeted-regression]  tests.test_finance_client_management_v5::test_duplicate_manual_ids_are_rejected_case_insensitively
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+310  PASS  [targeted-regression]  tests.test_module_route_contracts::test_every_effective_http_route_has_a_unique_method_and_path
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+311  PASS  [targeted-regression]  tests.test_module_route_contracts::test_all_bearer_protected_operations_reject_missing_and_invalid_tokens
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+312  PASS  [targeted-regression]  tests.test_module_route_contracts::test_openapi_can_describe_every_registered_http_operation
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+313  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_due_notification_created_for_finance
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+314  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_overdue_notification_created_with_days_overdue
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+315  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_partial_advance_pending_notification
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+316  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_duplicate_refresh_is_idempotent_same_day
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+317  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_high_value_notification_goes_to_management_only
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+318  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_role_filtering_bd_pm_and_production
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+319  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_evaluate_alerts_rules_are_pure_and_status_aware
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+320  PASS  [partial-full-regression]  tests.test_advance_payment_notifications_phase4::test_refresh_notifications_api_enforces_permissions
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+321  PASS  [partial-full-regression]  tests.test_agent_monitor_excel_export::test_fetch_all_agents_walks_every_page_and_deduplicates
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+322  PASS  [partial-full-regression]  tests.test_agent_monitor_excel_export::test_workbook_contains_cpu_asset_tag_and_all_agent_rows
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+323  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_options_expose_only_pm_selected_active_members_per_role
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+324  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_forged_assignment_to_non_project_member_is_rejected
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+325  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_wrong_role_member_is_rejected_for_production
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+326  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_inactive_member_is_rejected_for_new_assignment
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+327  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_assigned_file_is_unavailable_to_a_second_employee
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+328  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_unstarted_file_can_be_explicitly_reassigned
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+329  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_started_file_cannot_be_reassigned_even_explicitly
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+330  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_area_files_expose_owner_target_and_readonly_remarks
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+331  PASS  [partial-full-regression]  tests.test_allocation_member_validation_v8_4::test_historical_assignment_stays_readable_after_member_removed
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+332  PASS  [partial-full-regression]  tests.test_asset_inventory_lifecycle_integrity::test_authoritative_device_and_lifecycle_counts_reconcile
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+333  PASS  [partial-full-regression]  tests.test_asset_inventory_lifecycle_integrity::test_dashboard_distribution_and_drilldown_use_the_same_classification
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+334  PASS  [partial-full-regression]  tests.test_asset_inventory_lifecycle_integrity::test_periodic_report_monthly_totals_match_authoritative_inventory
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+335  PASS  [partial-full-regression]  tests.test_asset_inventory_lifecycle_integrity::test_distributions_do_not_drop_unknown_devices_or_legacy_statuses
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+336  PASS  [partial-full-regression]  tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-assets.xlsx?month=not-a-month]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+337  PASS  [partial-full-regression]  tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-assets.xlsx?month=2026-13]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+338  PASS  [partial-full-regression]  tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-summary.xlsx?month=not-a-month]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+339  PASS  [partial-full-regression]  tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/monthly-summary.xlsx?month=2026-13]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+340  PASS  [partial-full-regression]  tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/complete-monthly.xlsx?month=not-a-month]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+341  PASS  [partial-full-regression]  tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/complete-monthly.xlsx?month=2026-13]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+342  PASS  [partial-full-regression]  tests.test_asset_report_validation::test_report_period_errors_are_client_errors_instead_of_server_errors[/api/reports/complete-yearly.xlsx?year=2026&period=quarterly]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+343  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_one_approval_only_has_no_financial_effect
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+344  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_both_approvals_apply_the_write_off_exactly_once
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+345  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_repeated_approval_click_is_idempotent
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+346  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_either_approver_rejection_keeps_the_balance_collectible
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+347  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_rejection_requires_a_reason
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+348  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_payment_during_approval_blocks_final_approval_without_negative_outstanding
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+349  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_only_the_two_authorized_management_identities_can_decide
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+350  PASS  [partial-full-regression]  tests.test_bad_debt_dual_approval_v8_5::test_rejected_proposal_can_be_reproposed_as_a_fresh_cycle
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+351  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_is_separate_from_payment_and_revenue_and_removes_collectible_outstanding
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+352  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_requires_overdue_invoice_and_management_decision
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+353  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_positive_feedback_waits_for_bd_confirmation_before_finance_billing_handoff
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+354  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_invoice_detail_status_follows_the_overdue_rule_not_the_stored_status
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+355  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_partial_payment_invoice_is_overdue_and_still_accepts_payments
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+356  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_duplicate_bad_debt_proposal_is_blocked_until_management_decides
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+357  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_partial_bad_debt_write_off_never_exceeds_the_collectible_balance
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+358  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_approved_partial_bad_debt_keeps_collectible_payment_and_recovery_separate
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+359  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_recovery_books_real_cash_partial_then_full_and_preserves_history
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+360  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_endpoints_are_denied_to_operational_roles_and_cross_roles
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+361  PASS  [partial-full-regression]  tests.test_bad_debt_lifecycle_v8_1::test_bad_debt_endpoints_happy_path_for_finance_and_management
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+362  PASS  [partial-full-regression]  tests.test_batch3_complete::test_batch3_spare_first_and_procurement_lifecycle
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+363  PASS  [partial-full-regression]  tests.test_batch4_complete::test_batch4_final_purchase_only_management_authority
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+364  PASS  [partial-full-regression]  tests.test_batch4_custody_endpoint_boundary::test_live_custody_rejects_non_laptop_desktop_asset
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+365  PASS  [partial-full-regression]  tests.test_batch4_custody_endpoint_boundary::test_live_custody_rejects_mismatched_device_category
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+366  PASS  [partial-full-regression]  tests.test_batch4_management_decision_response::test_management_purchase_approval_returns_json_safe_history_payload
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+367  PASS  [partial-full-regression]  tests.test_bd_employee_feedback_access::test_employee_can_only_access_own_visible_bd_project
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+368  PASS  [partial-full-regression]  tests.test_bd_employee_feedback_access::test_employee_cannot_bypass_source_boundary_as_original_workflow_owner
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+369  PASS  [partial-full-regression]  tests.test_bd_employee_feedback_access::test_existing_bd_manager_and_admin_permissions_remain_unchanged
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+370  PASS  [partial-full-regression]  tests.test_bd_finance_pm_notifications_v7_0_14::test_finance_cannot_assign_or_change_project_manager_but_bd_can
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+371  PASS  [partial-full-regression]  tests.test_bd_finance_pm_notifications_v7_0_14::test_all_active_finance_users_receive_bd_dashboard_notification
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+372  PASS  [partial-full-regression]  tests.test_bd_finance_pm_notifications_v7_0_14::test_project_completion_notification_targets_finance_only
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+373  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_project_creation_informs_active_manager_once
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+374  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_manager_milestones_are_correct_and_deduped[project_delivered-None-/bd/feedback?project=24]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+375  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_manager_milestones_are_correct_and_deduped[client_feedback_updated-73-/bd/feedback?project=24]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+376  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_manager_milestones_are_correct_and_deduped[project_closed-None-/bd/projects?project=24]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+377  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_unrelated_or_management_projects_never_notify_bd_manager[kwargs0]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+378  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_unrelated_or_management_projects_never_notify_bd_manager[kwargs1]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+379  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_unrelated_or_management_projects_never_notify_bd_manager[kwargs2]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+380  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_handoff_notifies_only_explicit_manager
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+381  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_milestone_hook_preserves_employee_and_adds_manager
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+382  PASS  [partial-full-regression]  tests.test_bd_manager_employee_project_notifications::test_notification_errors_do_not_cancel_project_savepoint
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+383  PASS  [partial-full-regression]  tests.test_bd_ortho_manager_login_v7_0_7::test_v707_creates_only_manager_manager_employee_test_logins
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+384  PASS  [partial-full-regression]  tests.test_bd_ortho_manager_login_v7_0_7::test_v707_test_logins_are_idempotent
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+385  PASS  [partial-full-regression]  tests.test_bd_ortho_manager_login_v7_0_7::test_v707_operations_test_seed_is_rejected_in_production
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+386  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_ortho_activation_requires_finance_project_manager_assignment
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+387  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_bd_handoff_links_only_existing_finance_project_master
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+388  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_project_manager_operates_production_qc_qa_rework_and_delivery_for_assigned_employees
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+389  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_assigned_employees_update_only_their_responsibility_and_pm_can_override_all
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+390  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_ortho_dashboard_scopes_pm_participant_and_management_views
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+391  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_pm_can_assign_existing_employee_by_typed_email_and_assignment_email_contains_project_context
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+392  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_team_leader_daily_update_is_append_only_history_and_pm_can_also_update
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+393  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_final_delivery_blocked_until_every_package_is_qa_approved
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+394  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_finance_project_master_remains_authoritative_for_project_manager
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+395  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_corporate_summary_aggregates_bd_and_ortho_without_mutating_finance
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+396  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_v710_fresh_finance_pm_can_discover_assignment_before_ortho_activation
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+397  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_v713_project_team_setup_saves_four_roles_and_fills_only_unassigned_package_owners
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+398  PASS  [partial-full-regression]  tests.test_bd_ortho_v7::test_v713_project_team_reassignment_does_not_overwrite_explicit_package_assignment
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+399  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[employee-False-403]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+400  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[it-False-403]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+401  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[hr-False-403]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+402  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[ortho-False-403]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+403  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[ortho-True-200]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+404  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[finance-False-200]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+405  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[management-False-200]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+406  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[admin-False-200]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+407  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[software_team-False-200]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+408  PASS  [partial-full-regression]  tests.test_business_history_permissions::test_business_history_is_scoped_to_authorized_roles_or_assigned_pm[bd-False-200]
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+409  PASS  [partial-full-regression]  tests.test_client_advance_api_phase2::test_advance_summary_and_pipeline_use_isolated_inr_totals
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+410  PASS  [partial-full-regression]  tests.test_client_advance_api_phase2::test_partial_and_multiple_advance_transactions_create_derived_history
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+411  PASS  [partial-full-regression]  tests.test_client_advance_api_phase2::test_followup_creation_uses_separate_client_advance_table
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+412  PASS  [partial-full-regression]  tests.test_client_advance_api_phase2::test_status_priority_is_fully_derived
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+413  PASS  [partial-full-regression]  tests.test_client_advance_api_phase2::test_advance_api_permissions_and_pm_redaction
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+414  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_accepts_advance_request_fields
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+415  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_no_advance_state_is_clean
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+416  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_rejects_unsupported_advance_type
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+417  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_rejects_percent_above_100
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+418  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_rejects_final_date_before_expected_date
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+419  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_requires_percent_or_amount_when_yes
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+420  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_requires_payment_type_when_yes
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+421  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_schema_legacy_payload_without_advance_stays_null
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+422  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_create_project_persists_advance_request_on_revision1
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+423  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_create_project_persists_no_advance_state
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+424  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_fixed_advance_amount_without_percent_persists
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+425  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_upsert_update_path_persists_advance_fields_and_repopulates
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+426  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_estimate_payload_returns_advance_fields_for_repopulation
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+427  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_submit_to_finance_preserves_advance_fields_and_does_not_block
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+428  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_finance_approval_locks_baseline_and_keeps_advance_terms
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+429  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_create_estimate_revision_persists_advance_fields
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+430  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_advance_summary_reflects_saved_request_with_project_value_unchanged
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+431  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_advance_request_does_not_change_tax_or_workflow_value
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+432  PASS  [partial-full-regression]  tests.test_client_advance_request_form::test_advance_status_date_boundaries_are_deterministic
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+433  PASS  [partial-full-regression]  tests.test_client_advance_schema_phase1::test_client_advance_tables_are_registered_with_phase1_columns
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+434  PASS  [partial-full-regression]  tests.test_client_advance_schema_phase1::test_commercial_revision_compatibility_is_additive_and_idempotent
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+435  PASS  [partial-full-regression]  tests.test_client_advance_settlement_phase5::test_full_money_workflow_advance_to_invoice_to_revenue
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+436  PASS  [partial-full-regression]  tests.test_client_advance_settlement_phase5::test_multiple_advance_receipts_apply_exactly_once
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+437  PASS  [partial-full-regression]  tests.test_client_advance_settlement_phase5::test_operational_completion_stays_separate_from_financial_completion
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+438  PASS  [partial-full-regression]  tests.test_client_advance_settlement_phase5::test_apply_advance_guards_and_role_permissions
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+439  PASS  [partial-full-regression]  tests.test_client_project_master_v6::test_v6_client_project_master_assignment_and_employee_safe_visibility
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+440  PASS  [partial-full-regression]  tests.test_client_project_master_v6::test_v6_project_status_and_assignment_update_are_soft_and_auditable_friendly
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+441  PASS  [partial-full-regression]  tests.test_commercial_cost_layer_v8_1::test_finance_project_approval_freezes_baseline_and_later_revision_updates_summary
+     Expected  Repository assertions for the named ERP behavior pass
+     Actual    All repository assertions passed
+
+442  PASS  [build]  npm run build
+     Expected  TypeScript and Vite complete successfully
+     Actual    Exit 0; 2,266 modules; Vite large-chunk advisory
+
+443  PASS  [existing Playwright]  Production through QC, QA and delivery
+     Expected  Delivered file and production quantity 3
+     Actual    Delivered; quantity 3
+
+444  PASS  [existing Playwright]  Production through QC, QA and delivery after QC rejection
+     Expected  Rework then delivery without double-counting
+     Actual    Delivered; quantity stayed 3
+
+445  PASS  [existing Playwright]  Missing source plan corrected before allocation
+     Expected  Draft plan can be edited and warning clears
+     Actual    1,250 m saved; warning cleared
+
+446  PASS  [live 3100]  Frontend and backend health
+     Expected  Frontend root HTTP 200, API health HTTP 200 JSON
+     Actual    HTTP 200 and HTTP 200 JSON
+
+447  PASS  [live 3100]  Anonymous Team Projects access
+     Expected  HTTP 401
+     Actual    HTTP 401
+
+448  PASS  [live 3100]  Team Projects and Automatic Progress flags
+     Expected  Both true
+     Actual    Both true
+
+449  PASS  [live 3100]  Team Projects and source ORM column compatibility
+     Expected  All inspected ORM columns present
+     Actual    No columns missing across 16 inspected tables
+
+450  PASS  [live 3100]  Effective configured permissions
+     Expected  Software write plus oversight; configured managers own department; HR and both management accounts oversight
+     Actual    Exactly those effective scopes through read-only access resolver
+
+451  PASS  [live 3100]  Authenticated application listing logic in read-only transaction
+     Expected  Existing dashboard rows can be serialized and calculated
+     Actual    4 contributions; 0 with numeric progress
+
+452  PASS  [live 3200]  Frontend and backend health
+     Expected  Frontend root HTTP 200, API health HTTP 200 JSON
+     Actual    HTTP 200 and HTTP 200 JSON
+
+453  PASS  [live 3200]  Anonymous Team Projects access
+     Expected  HTTP 401
+     Actual    HTTP 401
+
+454  PASS  [live 3200]  Team Projects and Automatic Progress flags
+     Expected  Both true
+     Actual    Both true
+
+455  PASS  [live 3200]  Team Projects and source ORM column compatibility
+     Expected  All inspected ORM columns present
+     Actual    No columns missing across 16 inspected tables
+
+456  PASS  [live 3200]  Effective configured permissions
+     Expected  Software write plus oversight; configured managers own department; HR and both management accounts oversight
+     Actual    Exactly those effective scopes through read-only access resolver
+
+457  PASS  [live 3200]  Authenticated application listing logic in read-only transaction
+     Expected  Existing dashboard rows can be serialized and calculated
+     Actual    16 contributions; 10 with numeric progress
+
+458  PASS  [live topology]  Deployment database isolation
+     Expected  Separate PostgreSQL instances and volumes
+     Actual    Separate Compose networks, containers and named volumes
+
+459  FAIL  [live 3100]  Pilot registry read
+     Expected  Pilot registry table available
+     Actual    ops_pilot_projects absent
+
+460  PASS  [live 3200]  Pilot registry read
+     Expected  Registry read succeeds
+     Actual    Read 3 pilots
+
+461  NOT TESTED  [coverage gap]  Live authenticated browser workflow on port 3100
+     Expected  Sidebar, progress, dashboard and charts render for real authorized sessions
+     Actual    Only read-only resolver/listing and HTTP smoke run; browser dashboard invokes write-capable sync
+
+462  NOT TESTED  [coverage gap]  Live authenticated browser workflow on port 3200
+     Expected  Sidebar, progress, dashboard and charts render for real authorized sessions
+     Actual    Only read-only resolver/listing and HTTP smoke run; browser dashboard invokes write-capable sync
+
+463  NOT TESTED  [coverage gap]  Real credential sign-in for every named deployment user
+     Expected  Live credentials and session gates succeed
+     Actual    Role tests used isolated signed fixture sessions; separate existing authentication assertions passed
+
+464  NOT TESTED  [coverage gap]  Effective active Team Lead deployment rights
+     Expected  Configured Team Lead grants resolve on both ports
+     Actual    No active leader grants present; isolated technical Team Lead fixtures did pass
+
+465  NOT TESTED  [coverage gap]  Authenticated live Drone Team Projects UI
+     Expected  Authorized Drone accounts see and manage their department
+     Actual    No active Drone grant in either deployment; isolated native Drone role denied
+
+466  NOT TESTED  [coverage gap]  Independent numeric stage progress for a secondary department
+     Expected  Two departments with work report distinct numeric stage progress
+     Actual    Secondary contribution discovered and returns unavailable; current projection has no secondary file mapping
+
+467  NOT TESTED  [coverage gap]  Equivalent five-task workflows for all other non-production departments
+     Expected  Each authorized department completes all Software-equivalent task cases
+     Actual    BD exercised 0/1 tasks and deadline lifecycle; remaining department sequences unexecuted
+
+468  NOT TESTED  [coverage gap]  Portal-based client correction link
+     Expected  External client can submit a correction via secure feedback link
+     Actual    Actual offline BD correction recording/classification exercised; external client link unexecuted
+
+469  NOT TESTED  [coverage gap]  Concurrent discovery race on isolated PostgreSQL
+     Expected  Simultaneous sync does not create duplicates
+     Actual    Sequential deduplication executed in SQLite; live PostgreSQL read-only
+
+470  NOT TESTED  [coverage gap]  Automatic refresh inside employee task list while open
+     Expected  Another user reassignment appears without manual refresh
+     Actual    Employee task status updated via own UI; cross-user employee-list polling unexecuted
+
+471  NOT TESTED  [coverage gap]  Production multi-project person-days behavior
+     Expected  Distribution aggregates correct allocations across projects
+     Actual    Single ERP allocation case failed at 0 person-days; aggregate cases unexecuted
+
+472  NOT TESTED  [coverage gap]  Pilot create, deliver, feedback and conversion
+     Expected  Authorized pilot lifecycle completes
+     Actual    Only live registry read/schema tested; no authorized isolated pilot lifecycle run
+
+473  NOT TESTED  [coverage gap]  Entire backend pytest suite
+     Expected  Every repository test completes
+     Actual    Broad run stopped after 135 passes; remaining repository tests outside the scoped verification were not run

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Original delivery still displays complete",
+    "expected": 100,
+    "actual": 100.0,
+    "status": "PASS"
+  },
+  {
+    "name": "BD correction creates actual rework cycle",
+    "expected": "REWORK_OPEN",
+    "actual": "REWORK_OPEN",
+    "status": "PASS"
+  },
+  {
+    "name": "Open unresolved correction prevents false 100%",
+    "expected": null,
+    "actual": null,
+    "status": "PASS"
+  },
+  {
+    "name": "Allocate requested correction package",
+    "expected": 201,
+    "actual": "tl /operations/workflow/ortho/rework-cycles/1/work-packages expected HTTP 201: 422 {\"detail\":\"Cannot distribute rework quantity across original files with mixed/unknown units\"}",
+    "status": "FAIL"
+  }
+]
