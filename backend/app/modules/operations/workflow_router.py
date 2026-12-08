@@ -1732,7 +1732,7 @@ def workflow_cld_source_review(
     return result
 
 
-# Add-only TL / PM CLD-import group readiness operation. The existing per-file
+# Team Lead-only CLD-import group readiness operation. The existing per-file
 # and per-package Ready for Delivery endpoints above are unchanged.
 class CLDGroupDeliveryRequest(BaseModel):
     item_ids: list[int] = Field(min_length=1, max_length=512)
@@ -1747,7 +1747,7 @@ def workflow_cld_ready_for_delivery(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
+    _roles(auth, EMPLOYEE_ROLE)
     _ensure_project_department(db, auth, project_id)
     try:
         result = cld_bulk_delivery.mark_cld_group_ready(
@@ -1763,7 +1763,7 @@ def workflow_cld_ready_for_delivery(
     return result
 
 
-# Add-only final delivery action beside the existing TL/PM CLD group readiness
+# Final delivery action beside the existing Team Lead CLD group readiness
 # action. Original per-package and per-file delivery routes are unchanged.
 class CLDGroupFinalDeliveryRequest(BaseModel):
     item_ids: list[int] = Field(min_length=1, max_length=512)
@@ -1779,7 +1779,7 @@ def workflow_cld_group_deliver(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
+    _roles(auth, EMPLOYEE_ROLE)
     _ensure_project_department(db, auth, project_id)
     try:
         result = cld_bulk_delivery.mark_cld_group_delivered(

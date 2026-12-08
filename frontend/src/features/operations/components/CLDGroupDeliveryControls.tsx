@@ -8,13 +8,14 @@ type Props = {
   sourceName: string | null
   items: ActivityItem[]
   onChanged: () => void
+  finalDeliveryItemIds: ReadonlySet<number>
   reworkCycleId?: number // BD client-feedback rework block only; omitted for fresh CLD imports
   title?: string
 }
 
-// Dedicated TL / PM toolbar. Existing per-file Mark Ready for Delivery actions,
+// Dedicated Team Lead toolbar. Existing per-file Mark Ready for Delivery actions,
 // QC/QA review controls, and actual delivery actions are NOT modified.
-export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChanged, reworkCycleId, title }: Props) {
+export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChanged, reworkCycleId, title, finalDeliveryItemIds }: Props) {
   const cycle = reworkCycleId ? { rework_cycle_id: reworkCycleId } : {}
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -27,6 +28,7 @@ export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChang
   // Final delivery is separate from readiness; count only files with QA passed,
   // explicit readiness confirmed, and no prior delivery.
   const deliverable = items.filter(item => item.is_active !== false &&
+    finalDeliveryItemIds.has(item.work_package_item_id) &&
     item.production_status === 'completed' && item.qc_status === 'passed' &&
     item.qa_status === 'passed' && item.ready_for_delivery === true &&
     item.delivery_status !== 'delivered')
@@ -70,7 +72,7 @@ export function CLDGroupDeliveryControls({ projectId, sourceName, items, onChang
 
   return <section className="cld-block-review" aria-label="Team Lead CLD bulk Ready for Delivery">
     <div className="cld-block-heading">
-      <span className="operations-kicker">{reworkCycleId ? 'TEAM LEAD / PM · CLIENT REWORK' : 'TEAM LEAD / PM · CLD IMPORT'}</span>
+      <span className="operations-kicker">{reworkCycleId ? 'TEAM LEAD · CLIENT REWORK' : 'TEAM LEAD · CLD IMPORT'}</span>
       <h3>{title ?? `CENTRELINE_M — ${items.length} MARCENA files`}</h3>
       <small>{sourceName ? `Source: ${sourceName} · ` : ''}{count} QA-passed file(s) waiting for confirmation</small>
     </div>

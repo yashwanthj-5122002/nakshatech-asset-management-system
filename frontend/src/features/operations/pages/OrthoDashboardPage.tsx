@@ -73,9 +73,8 @@ function approvedChangeDeliveryGroup(project:Project|null, viewerId:number|undef
   const rw=project?.rework
   if(!project||!rw||viewerId==null||rw.cycle_type!=='APPROVED_CHANGE_REQUEST'||
     !['REWORK_PRODUCTION','REWORK_QC','REWORK_QA'].includes(rw.status))return null
-  const isPM=project.my_roles.includes('project_manager')
-  const isTL=project.my_roles.includes('team_leader')&&rw.team_leader_id===viewerId
-  if(!isPM&&!isTL)return null
+  const isTL=project.my_roles.includes('team_leader')&&!project.my_roles.includes('project_manager')&&rw.team_leader_id===viewerId
+  if(!isTL)return null
   const packages=project.packages.filter(p=>p.approved_change_request_execution===true&&p.rework_cycle_id===rw.cycle_id&&p.has_items)
   const activeItems=packages.flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
   if(!activeItems.length)return null
@@ -128,7 +127,12 @@ export function OrthoDashboardPage(){
   const selected=useMemo(()=>data?.projects.find(p=>p.project_id===selectedId)??null,[data,selectedId])
   // BD feedback group is independent of the PM/TL-only rework context.
   const bdReviewItems=useMemo(()=>bdFeedbackReviewItems(selected,user?.id),[selected,user?.id])
-  const approvedChangeDelivery=useMemo(()=>approvedChangeDeliveryGroup(selected,user?.id),[selected,user?.id])
+  const canBulkDeliver = user?.role==='employee' && selected?.my_roles.includes('team_leader') === true && !selected.my_roles.includes('project_manager')
+  const approvedChangeDelivery=useMemo(()=>canBulkDeliver?approvedChangeDeliveryGroup(selected,user?.id):null,[selected,user?.id,canBulkDeliver])
+  // Final delivery retains its existing per-package Team Lead ownership check.
+  const bulkFinalItemIds=useMemo(()=>new Set((selected?.packages??[])
+    .filter(p=>p.my_roles.includes('team_leader'))
+    .flatMap(p=>(p.items??[]).map(i=>i.work_package_item_id))),[selected])
   const bdReviewCycleId=selected?.bd_review_cycle_id
   const bdReviewCycleNumber=selected?.packages.find(p=>(p.client_feedback_rework===true||p.approved_change_request_execution===true)&&p.rework_cycle_id===bdReviewCycleId)?.rework_cycle_number
   const additionalReviewBlock=selected?.packages.some(p=>p.approved_change_request_execution===true&&p.rework_cycle_id===bdReviewCycleId)===true
@@ -151,12 +155,12 @@ export function OrthoDashboardPage(){
   }, [selected, user?.id])
 
 
-  // TL / PM only: source-grouped Ready for Delivery actions. Unlike the
+  // Assigned Team Lead only: source-grouped Ready for Delivery actions. Unlike the
   // reviewer toolbar above, this includes all QA-passed CLD packages in the
   // imported source. The existing per-file readiness buttons remain below.
   const cldDeliveryGroups = useMemo(() => {
     const grouped = new Map<string, ActivityItem[]>()
-    if (!selected || !(selected.my_roles.includes('team_leader') || selected.my_roles.includes('project_manager'))) return []
+    if (!selected || !canBulkDeliver) return []
     for (const pkg of selected.packages) {
       if (pkg.lot_batch !== 'CLD_IMPORT' || !pkg.package_code.startsWith('CENTRELINE_M_') || pkg.rework_cycle_id) continue
       for (const item of pkg.items ?? []) {
@@ -169,7 +173,7 @@ export function OrthoDashboardPage(){
       }
     }
     return [...grouped.entries()].map(([source, items]) => ({ source, items }))
-  }, [selected])
+  }, [selected, canBulkDeliver])
 
   function currentTeam(project:Project):TeamDraft{return {
     team_leader_user_id:String(project.members?.find(m=>m.member_role==='team_leader')?.user_id??''),
@@ -387,8 +391,8 @@ export function OrthoDashboardPage(){
       </section>}
 
       {selected&&<section className="operations-panel"><header><div><span className="operations-kicker">ASSIGNMENT TRACKER</span><h2>{selected.can_manage_team||selected.can_allocate_work?'Project Work Packages':'My Exact Assigned Work'}</h2><p>Daily progress is calculated from activity entries. Cumulative quantity and progress percentage cannot be manually overwritten.</p></div>{selected.can_complete_project&&<button className="operations-button success" disabled={busy} onClick={()=>completeProject(selected)}><CheckCircle2 size={15}/> Complete Project</button>}</header>
-        {cldDeliveryGroups.map(group => <CLDGroupDeliveryControls key={`delivery-${group.source}`} projectId={selected.project_id} sourceName={group.source} items={group.items} onChanged={load} />)}
-        {approvedChangeDelivery&&<CLDGroupDeliveryControls key={`approved-delivery-${selected.project_id}-${approvedChangeDelivery.cycleId}`} projectId={selected.project_id} sourceName={null} title={`Approved Change Request Cycle #${approvedChangeDelivery.cycleNumber} — ${approvedChangeDelivery.total} file(s)`} reworkCycleId={approvedChangeDelivery.cycleId} items={approvedChangeDelivery.items} onChanged={load} />}
+        {cldDeliveryGroups.map(group => <CLDGroupDeliveryControls key={`delivery-${group.source}`} projectId={selected.project_id} sourceName={group.source} items={group.items} finalDeliveryItemIds={bulkFinalItemIds} onChanged={load} />)}
+        {approvedChangeDelivery&&<CLDGroupDeliveryControls key={`approved-delivery-${selected.project_id}-${approvedChangeDelivery.cycleId}`} projectId={selected.project_id} sourceName={null} title={`Approved Change Request Cycle #${approvedChangeDelivery.cycleNumber} — ${approvedChangeDelivery.total} file(s)`} reworkCycleId={approvedChangeDelivery.cycleId} items={approvedChangeDelivery.items} finalDeliveryItemIds={bulkFinalItemIds} onChanged={load} />}
         {cldGroups.map(group => <CLDGroupReviewControls key={group.source} projectId={selected.project_id} sourceName={group.source || null} items={group.items} myUserId={user?.id??0} onChanged={load} />)}
         {bdReviewCycleId!=null&&bdReviewItems.length>0&&<CLDGroupReviewControls key={`bd-review-${selected.project_id}-${bdReviewCycleId}-${user?.id}`} projectId={selected.project_id} sourceName={null} title={`${additionalReviewBlock?'Approved Change Request':'Client Rework'} Cycle #${bdReviewCycleNumber??bdReviewCycleId} — ${bdReviewItems.length} assigned file(s)`} reworkCycleId={bdReviewCycleId} items={bdReviewItems} myUserId={user?.id??0} onChanged={load} />}
         {!selected.packages.length?<div className="nk-empty"><span className="nk-empty-icon"><ClipboardList size={22}/></span><h3>No work packages allocated yet</h3><p>This project has no assigned work packages yet — the Team Lead's Area / Code / Quantity allocations appear here.</p><div className="nk-empty-action"><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></div></div>:(()=>{const renderPkg=(pkg:Package)=>{
@@ -478,11 +482,12 @@ export function OrthoDashboardPage(){
         const live=fbPkgs.flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
         const awaiting={prod:live.filter(i=>i.production_status!=='completed').length,qc:live.filter(i=>i.production_status==='completed'&&i.qc_status!=='passed').length,qa:live.filter(i=>i.qc_status==='passed'&&i.qa_status!=='passed').length,del:fbPkgs.filter(p=>!(p.delivered||p.current_stage==='delivered')).length}
         const rw=selected.rework
+        const cycleDeliveryItems=fbPkgs.filter(p=>p.rework_cycle_id===rw?.cycle_id).flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
         return <>
           <div className="operations-instructions"><strong>Client Rework{rw?` · Cycle #${rw.cycle_number}`:''}</strong> · Project {selected.project_code} · Client ID {selected.client_code||'—'}{(rw?.client_feedback||rw?.reason)?<> · Reason: {rw?.client_feedback||rw?.reason}</>:null}
             <div className="operations-project-meta"><span>Team Lead: {rw?.team_leader_name||'—'}</span><span>Allocated packages: {fbPkgs.length}</span><span>Files awaiting Production: {awaiting.prod}</span><span>QC: {awaiting.qc}</span><span>QA: {awaiting.qa}</span><span>Delivery: {awaiting.del} pkg</span>{rw&&<span>Status: {label(rw.status)}</span>}</div>
             <small>Production at 100% does not mean the rework cycle is complete — QC, QA and Delivery are still required.</small></div>
-          {rw&&rw.cycle_type!=='APPROVED_CHANGE_REQUEST'&&(selected.my_roles.includes('team_leader')||selected.my_roles.includes('project_manager'))&&<CLDGroupDeliveryControls projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${rw.cycle_number} — ${live.length} file(s)`} reworkCycleId={rw.cycle_id} items={live} onChanged={load} />}
+          {rw&&rw.cycle_type!=='APPROVED_CHANGE_REQUEST'&&canBulkDeliver&&rw.team_leader_id===user?.id&&<CLDGroupDeliveryControls projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${rw.cycle_number} — ${cycleDeliveryItems.length} file(s)`} reworkCycleId={rw.cycle_id} items={cycleDeliveryItems} finalDeliveryItemIds={bulkFinalItemIds} onChanged={load} />}
           <div className="operations-daily-list">{active.map(renderPkg)}</div>
           {!!originals.length&&<details className="operations-legacy" style={{marginTop:12}}><summary><strong>Original Delivered Work ({originals.length}) — read-only history</strong></summary><div className="operations-daily-list">{originals.map(renderPkg)}</div></details>}
         </>
