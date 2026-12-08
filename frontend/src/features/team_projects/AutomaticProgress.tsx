@@ -26,5 +26,44 @@ export function InternalTasks({c,tasks,employees,writable,busy,submit,save}:{c:C
 
 export type OwnTask = {id:number;title:string;project_name:string;project_code:string;due_date:string;status:string;version:number}
 export function MyInternalTasks({tasks,busy,submit,refresh,save}:{tasks:OwnTask[];busy:boolean;submit:Submit;refresh:()=>void;save:(id:number,payload:unknown)=>Promise<unknown>}) {
-  return <section className="tp-panel"><div className="tp-heading"><div><h2>My assigned internal tasks</h2><p>Only your own tasks are shown. Updating a task automatically updates department project progress.</p></div><button onClick={refresh} disabled={busy}>Refresh tasks</button></div>{!tasks.length&&<p>No internal tasks assigned.</p>}{tasks.map(t=><details key={`${t.id}-${t.version}`} open><summary>{t.project_name} · {t.title} · Due {t.due_date}</summary><form onSubmit={e=>submit(e,f=>save(t.id,{status:val(f,'status'),version:t.version,reason:val(f,'reason')}),'Task status updated')}><label>Status<select name="status" defaultValue={t.status}><option value="pending">Pending</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select></label><label>Reason (required when reopening a completed task)<input name="reason"/></label><button disabled={busy}>Update task status</button></form></details>)}</section>
+  const activeTasks = tasks.filter(task => task.status !== 'completed')
+  const completedTasks = tasks.filter(task => task.status === 'completed')
+
+  function renderTask(task: OwnTask) {
+    const completed = task.status === 'completed'
+    return (
+      <details key={`${task.id}-${task.version}`} open={!completed}>
+        <summary>{task.project_name} · {task.title} · Due {task.due_date}</summary>
+        <form onSubmit={event => submit(event, form => save(task.id, {
+          status: val(form, 'status'),
+          version: task.version,
+          reason: val(form, 'reason'),
+        }), 'Task status updated')}>
+          <label>Status
+            <select name="status" defaultValue={task.status}>
+              <option value="pending">Pending</option>
+              <option value="in_progress">In progress</option>
+              <option value="completed">Completed</option>
+            </select>
+          </label>
+          <label>Reason (required when reopening a completed task)<input name="reason"/></label>
+          <button disabled={busy}>Update task status</button>
+        </form>
+      </details>
+    )
+  }
+
+  return (
+    <section className="tp-panel">
+      <div className="tp-heading">
+        <div><h2>My assigned internal tasks</h2><p>Updating a task automatically updates department project progress.</p></div>
+        <button onClick={refresh} disabled={busy}>Refresh tasks</button>
+      </div>
+      {activeTasks.length ? activeTasks.map(renderTask) : <p>No active internal tasks.</p>}
+      <details>
+        <summary>Completed task history ({completedTasks.length})</summary>
+        {completedTasks.length ? completedTasks.map(renderTask) : <p>No completed tasks.</p>}
+      </details>
+    </section>
+  )
 }

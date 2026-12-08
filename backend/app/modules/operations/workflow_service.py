@@ -1255,6 +1255,22 @@ def configure_team(db: Session, *, actor: User, project_id: int, payload: Workfl
             category="system",
             target_url=f"/ortho?project={project.id}",
             recipient_user_ids=[user_id],
+            # Repeated Save & Notify Team requests must not duplicate notifications.
+            dedupe_key=f"workflow.team_assignment.{project.id}.{user_id}",
+        )
+    # Optional Project Projections: persisted in the SAME transaction as the team
+    # assignment so a failed projection never leaves a half-saved team (and a
+    # repeated Save & Notify with unchanged values never duplicates a version).
+    if payload.projection is not None:
+        from app.modules.operations.projection_service import save_projection
+
+        save_projection(
+            db,
+            actor=actor,
+            project_id=project_id,
+            payload=payload.projection,
+            team_override=selected,
+            source="team_setup",
         )
     db.flush()
     return workflow, dict(roles_by_user)

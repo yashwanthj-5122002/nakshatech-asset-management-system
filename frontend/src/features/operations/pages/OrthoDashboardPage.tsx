@@ -1,3 +1,4 @@
+import { ProjectProjectionPanel } from '../components/ProjectProjectionPanel'
 import { CheckCircle2, ClipboardList, Eye, EyeOff, RefreshCcw, Send, ShieldCheck, Truck, UserRoundCog, Users, Workflow } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -40,6 +41,28 @@ type Project = {
 }
 type OrthoDashboard = {viewer_mode:'project_manager'|'participant'|'read_only';projects:Project[];employees:Employee[]}
 type TeamDraft={team_leader_user_id:string;production_user_ids:number[];qc_user_ids:number[];qa_user_ids:number[]}
+type ProjectionDraft = {
+  enabled: boolean
+  estimation_mode: 'total' | 'role_wise'
+  estimated_total_hours: string
+  production_hours: string
+  qc_hours: string
+  qa_hours: string
+  daily_working_hours: string
+  revision_reason: string
+}
+
+const emptyProjection: ProjectionDraft = {
+  enabled: false,
+  estimation_mode: 'total',
+  estimated_total_hours: '',
+  production_hours: '',
+  qc_hours: '',
+  qa_hours: '',
+  daily_working_hours: '8',
+  revision_reason: ''
+}
+
 type ReworkAllocationDraft={package_code:string;area_name:string;quantity:string;quantity_unit:string;target_date:string;instructions:string;production_user_id:string;qc_user_id:string;qa_user_id:string;rework_of_package_id:string;correct:boolean;correction_reason:string}
 type AllocationDraft={package_code:string;area_name:string;quantity:string;quantity_unit:string;target_date:string;instructions:string;production_user_id:string;qc_user_id:string;qa_user_id:string}
 type DailyDraft={work_type:string;quantity_completed:string;files_completed:string;hours_spent:string;status:string;blockers:string;remarks:string}
@@ -95,6 +118,7 @@ export function OrthoDashboardPage(){
   const [teamDrafts,setTeamDrafts]=useState<Record<number,TeamDraft>>({}); const [allocation,setAllocation]=useState<AllocationDraft>(emptyAllocation)
   const [reworkMode,setReworkMode]=useState<Record<number,'reuse'|'adjust'>>({}); const [reworkRemarks,setReworkRemarks]=useState<Record<number,string>>({}); const [reworkAllocation,setReworkAllocation]=useState<ReworkAllocationDraft>(emptyReworkAllocation)
   const [daily,setDaily]=useState<Record<number,DailyDraft>>({})
+  const [projectionDrafts,setProjectionDrafts]=useState<Record<number,ProjectionDraft>>({})
   const [expandedDeliveredPackages,setExpandedDeliveredPackages]=useState<Record<number,boolean>>({})
 
   function load(){
@@ -181,10 +205,216 @@ export function OrthoDashboardPage(){
   function patchTeam(project:Project,patch:Partial<TeamDraft>){setTeamDrafts(current=>({...current,[project.project_id]:{...draftFor(project),...patch}}))}
   function toggleTeam(project:Project,key:'production_user_ids'|'qc_user_ids'|'qa_user_ids',id:number){const d=draftFor(project);const arr=d[key];patchTeam(project,{[key]:arr.includes(id)?arr.filter(v=>v!==id):[...arr,id]} as Partial<TeamDraft>)}
 
+  function projectionFor(project:Project):ProjectionDraft {
+    return projectionDrafts[project.project_id] ?? emptyProjection
+  }
+
+  function patchProjection(project:Project, patch:Partial<ProjectionDraft>){
+    setProjectionDrafts(prev=>({
+      ...prev,
+      [project.project_id]:{
+        ...(prev[project.project_id] ?? emptyProjection),
+        ...patch
+      }
+    }))
+  }
+
+  function projectionPanel(project:Project){
+    const v=projectionFor(project)
+    const team=draftFor(project)
+
+    const uniqueEmployees=new Set([
+      ...team.production_user_ids,
+      ...team.qc_user_ids,
+      ...team.qa_user_ids
+    ])
+
+    uniqueEmployees.delete(Number(team.team_leader_user_id))
+
+    const total=v.estimation_mode==='total'
+      ? Number(v.estimated_total_hours || 0)
+      : Number(v.production_hours || 0)
+        + Number(v.qc_hours || 0)
+        + Number(v.qa_hours || 0)
+
+    const capacity=uniqueEmployees.size * Number(v.daily_working_hours || 0)
+
+    return <div style={{
+      marginTop:16,
+      marginBottom:16,
+      padding:18,
+      border:'1px solid #b6c9ef',
+      borderRadius:12,
+      background:'#f5f8ff'
+    }}>
+      <div style={{
+        display:'flex',
+        justifyContent:'space-between',
+        alignItems:'center',
+        gap:12
+      }}>
+        <div>
+          <span className="operations-kicker">
+            PROJECT ESTIMATION
+          </span>
+          <h2 style={{margin:'5px 0',color:'#123b75'}}>
+            Projections
+          </h2>
+          <p style={{fontSize:12,margin:'5px 0'}}>
+            Estimate the approximate working hours before assigning the team.
+          </p>
+        </div>
+        <span className="operations-status">Optional</span>
+      </div>
+
+      <label className="operations-check" style={{marginTop:12}}>
+        <input
+          type="checkbox"
+          checked={v.enabled}
+          onChange={e=>patchProjection(project,{enabled:e.target.checked})}
+        />
+        <span><strong>Enable Projections</strong></span>
+      </label>
+
+      {v.enabled&&<>
+        <div className="operations-form-grid" style={{marginTop:14}}>
+          <label className="operations-field">
+            <span>Estimation Method</span>
+            <select
+              value={v.estimation_mode}
+              onChange={e=>patchProjection(project,{
+                estimation_mode:e.target.value as ProjectionDraft['estimation_mode']
+              })}
+            >
+              <option value="total">Total Project Hours</option>
+              <option value="role_wise">Role-wise Hours</option>
+            </select>
+          </label>
+
+          {v.estimation_mode==='total'
+            ? <label className="operations-field">
+                <span>Estimated Total Project Hours</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={v.estimated_total_hours}
+                  onChange={e=>patchProjection(project,{
+                    estimated_total_hours:e.target.value
+                  })}
+                  placeholder="Enter estimated hours"
+                />
+              </label>
+            : <>
+                {([
+                  ['production_hours','Production Hours'],
+                  ['qc_hours','QC Hours'],
+                  ['qa_hours','QA Hours']
+                ] as const).map(([key,title])=>
+                  <label className="operations-field" key={key}>
+                    <span>{title}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={v[key]}
+                      onChange={e=>patchProjection(project,{
+                        [key]:e.target.value
+                      })}
+                      placeholder="0"
+                    />
+                  </label>
+                )}
+              </>
+          }
+
+          <label className="operations-field">
+            <span>Available Hours per Employee / Day</span>
+            <input
+              type="number"
+              min="0.01"
+              max="24"
+              step="0.25"
+              value={v.daily_working_hours}
+              onChange={e=>patchProjection(project,{
+                daily_working_hours:e.target.value
+              })}
+            />
+          </label>
+
+          <label className="operations-field">
+            <span>Revision Remarks (Optional)</span>
+            <input
+              value={v.revision_reason}
+              maxLength={1000}
+              onChange={e=>patchProjection(project,{
+                revision_reason:e.target.value
+              })}
+              placeholder="Optional remarks"
+            />
+          </label>
+        </div>
+
+        <div style={{
+          display:'grid',
+          gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',
+          gap:12,
+          marginTop:16
+        }}>
+          {[
+            ['Total Projected Hours',total.toFixed(2)+' hrs'],
+            ['Selected Working Employees',String(uniqueEmployees.size)],
+            ['Daily Team Capacity',capacity.toFixed(2)+' hrs'],
+            ['Basic Capacity Estimate',
+              capacity>0?(total/capacity).toFixed(2)+' days':'Unavailable']
+          ].map(([title,value])=>
+            <div key={title} style={{
+              background:'#ffffff',
+              border:'1px solid #d7e2f3',
+              borderRadius:8,
+              padding:12
+            }}>
+              <small style={{color:'#526987'}}>{title}</small>
+              <div style={{
+                fontSize:20,
+                fontWeight:700,
+                color:'#123b75',
+                marginTop:5
+              }}>{value}</div>
+            </div>
+          )}
+        </div>
+
+        <p style={{fontSize:12,marginTop:12,color:'#526987'}}>
+          The capacity estimate is approximate.
+          The backend calculates the expected completion date
+          using the existing HR calendar and project workflow when saved.
+        </p>
+      </>}
+    </div>
+  }
+
   async function saveTeam(project:Project){
     const d=draftFor(project);if(!d.team_leader_user_id||!d.production_user_ids.length||!d.qc_user_ids.length||!d.qa_user_ids.length){setError('Select exactly one Team Lead and at least one Production, QC and QA employee.');return}
     setBusy(true);setError('');setNotice('')
-    try{await apiFetch(`/operations/workflow/ortho/projects/${project.project_id}/team`,{method:'POST',body:JSON.stringify({...d,team_leader_user_id:Number(d.team_leader_user_id)})});setNotice('Project team saved. Every selected employee was notified by ERP notification and email.');load()}
+    try{await apiFetch(`/operations/workflow/ortho/projects/${project.project_id}/team`,{method:'POST',body:JSON.stringify({
+      ...d,
+      team_leader_user_id:Number(d.team_leader_user_id),
+      ...(projectionFor(project).enabled?{
+        projection:{
+          estimation_mode:projectionFor(project).estimation_mode,
+          daily_working_hours:Number(projectionFor(project).daily_working_hours),
+          revision_reason:projectionFor(project).revision_reason.trim()||null,
+          ...(projectionFor(project).estimation_mode==='total'?{
+            estimated_total_hours:Number(projectionFor(project).estimated_total_hours)
+          }:{
+            production_hours:Number(projectionFor(project).production_hours||0),
+            qc_hours:Number(projectionFor(project).qc_hours||0),
+            qa_hours:Number(projectionFor(project).qa_hours||0)
+          })
+        }
+      }:{})
+    })});setNotice('Project team saved. Every selected employee was notified by ERP notification and email.');load()}
     catch(e){setError(e instanceof Error?e.message:'Unable to save team')}finally{setBusy(false)}
   }
 
@@ -328,6 +558,12 @@ export function OrthoDashboardPage(){
         <StatCard icon={ClipboardList} label="Work Packages" value={selected.summary.packages}/><StatCard icon={Users} label="Production" value={selected.summary.production}/><StatCard icon={ShieldCheck} label="QC" value={selected.summary.qc} tone="purple"/><StatCard icon={CheckCircle2} label="QA" value={selected.summary.qa} tone="green"/><StatCard icon={Truck} label="Delivered" value={selected.summary.delivered} tone="green"/>
       </section>}
 
+      {selected&&<ProjectProjectionPanel
+          key={selected.project_id}
+          projectId={selected.project_id}
+          monitoring={selected.my_roles.includes('project_manager') || user?.role==='management'}
+        />}
+
       {selected?.rework&&<section className="operations-panel"><header><div><span className="operations-kicker">REWORK CYCLE #{selected.rework.cycle_number}</span><h2>Client / Change Request Rework</h2><p>{selected.rework.cycle_label} on {selected.project_code} · Client ID {selected.client_code||'—'}. This is rework on the existing project, not a new project: the Project Manager, the Project ID and all original work stay unchanged.</p></div><span className="operations-status warning">{label(selected.rework.status)}</span></header>
         <div className="operations-instructions"><strong>Reason for rework:</strong> {selected.rework.reason}{selected.rework.change_request_code&&<> · <strong>Change Request:</strong> {selected.rework.change_request_code}</>}</div>
         {selected.rework.client_feedback&&<div className="operations-instructions"><strong>Client feedback:</strong> {selected.rework.client_feedback}</div>}
@@ -357,6 +593,7 @@ export function OrthoDashboardPage(){
       {selected?.can_manage_team&&<section className="operations-panel"><header><div><span className="operations-kicker">PROJECT MANAGER · TEAM SELECTION</span><h2>Exactly One Team Lead + Multiple Production / QC / QA</h2><p>The Team Lead may also be selected in Production, QC and/or QA. Team selection does not allocate Area/Code work; the Team Lead performs that next.</p></div></header>
         <div className="operations-form-grid"><label className="operations-field"><span>Team Lead *</span><select value={draftFor(selected).team_leader_user_id} onChange={e=>patchTeam(selected,{team_leader_user_id:e.target.value})}><option value="">Select exactly one</option>{data.employees.map(emp=><option key={emp.id} value={emp.id}>{emp.employee_id?`${emp.employee_id} · `:''}{emp.full_name}</option>)}</select></label></div>
         <div className="operations-team-columns">{(['production_user_ids','qc_user_ids','qa_user_ids'] as const).map(key=><div className="operations-team-box" key={key}><strong>{key.startsWith('production')?'Production Employees':key.startsWith('qc')?'QC Employees':'QA Employees'}</strong>{data.employees.map(emp=><label className="operations-check" key={emp.id}><input type="checkbox" checked={draftFor(selected)[key].includes(emp.id)} onChange={()=>toggleTeam(selected,key,emp.id)}/><span>{emp.employee_id?`${emp.employee_id} · `:''}{emp.full_name}</span></label>)}</div>)}</div>
+        {projectionPanel(selected)}
         <div className="operations-actions"><button className="operations-button" disabled={busy} onClick={()=>saveTeam(selected)}><Send size={15}/> Save & Notify Team</button></div>
       </section>}
 

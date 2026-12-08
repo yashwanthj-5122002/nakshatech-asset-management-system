@@ -769,3 +769,9 @@ router.include_router(lifecycle_router)
 # Isolated client-data Pilot Projects; no changes to paid-project routers.
 from app.modules.operations.pilot_router import router as pilot_router
 router.include_router(pilot_router)
+
+
+# Project Projections and Productivity Reporting
+from app.modules.operations.projection_router import router as projection_router
+
+router.include_router(projection_router)

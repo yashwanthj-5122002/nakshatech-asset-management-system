@@ -1,0 +1,3026 @@
+﻿
+========== frontend/src/features/operations/pages/OrthoDashboardPage.tsx ==========
+
+import { CheckCircle2, ClipboardList, Eye, EyeOff, RefreshCcw, Send, ShieldCheck, Truck, UserRoundCog, Users, Workflow } from 'lucide-react'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { DashboardHeader } from '../../../components/DashboardHeader'
+import { StatCard } from '../../../components/StatCard'
+import { useAuth } from '../../../context/AuthContext'
+import { apiFetch } from '../../../lib/api'
+import { PMBillingBasisPanel } from '../../commercial/components/PMBillingBasisPanel'
+import { ItemStageActivityControls, type ActivityItem } from '../components/ItemStageActivityControls'
+import { AssignmentReviewControls } from '../components/AssignmentReviewControls'
+import { CLDGroupReviewControls } from '../components/CLDGroupReviewControls'
+import { CLDGroupDeliveryControls } from '../components/CLDGroupDeliveryControls'
+import { ImportedAllocationPanel, MasterImportPanel } from '../components/WorkAllocationPanel'
+import '../operations.css'
+
+type Employee = { id:number; full_name:string; email:string; employee_id?:string|null; department?:string|null; designation?:string|null }
+type Member = Employee & { user_id:number; member_role:'team_leader'|'production'|'qc'|'qa' }
+type Assignment = { id:number; full_name:string; email:string; employee_id?:string|null } | null
+type DailyUpdate = {id:number;update_date:string;work_type?:string|null;quantity_completed:number;progress_percent?:number|null;files_completed:number;hours_spent?:number|null;status:string;blockers?:string|null;remarks?:string|null;created_at:string}
+type AssigneeLite = {id:number;full_name?:string|null}
+type Package = {
+  id:number; package_code:string; area_name:string; quantity?:number|null; quantity_unit:string; target_date?:string|null; instructions?:string|null; lot_batch?:string|null;
+  current_stage:string; production_state:string; qc_state:string; qa_state:string; rework_source?:string|null; rework_cycle_id?:number|null; rework_cycle_number?:number|null; rework_of_package_code?:string|null; rework_of_package_id?:number|null; client_feedback_rework?:boolean; approved_change_request_execution?:boolean;
+  cumulative_completed:number; remaining_quantity:number; progress_percent:number; files_completed:number; my_roles:string[];
+  can_daily_activity:boolean; can_complete_production:boolean; can_qc:boolean; can_qa:boolean; can_deliver:boolean;
+  daily_updates:DailyUpdate[]; review_history:{review_type:string;attempt_no:number;decision:string;comments?:string|null;created_at:string}[];
+  assignments?:{team_leader:Assignment;production:Assignment;qc:Assignment;qa:Assignment};
+  has_items?:boolean; files_expected?:number; files_production_done?:number; files_qc_passed?:number; files_qa_passed?:number; files_delivered?:number; stage_bucket?:string|null; ready_for_delivery?:boolean;
+  display_stage?:string|null; ready_eligible?:boolean; delivered?:boolean; delivered_at?:string|null;
+  items?:ActivityItem[];
+
+  item_assignees?:{production?:AssigneeLite[];qc?:AssigneeLite[];qa?:AssigneeLite[];team_leader?:AssigneeLite[]}
+}
+type ReworkSource = {id:number;bd_bulk_ineligible_reason?:string|null;package_code:string;area_name:string;quantity?:number|null;quantity_unit?:string|null;current_stage:string;team_leader_name?:string|null;production_user_id?:number|null;production_name?:string|null;qc_user_id?:number|null;qc_name?:string|null;qa_user_id?:number|null;qa_name?:string|null;carry_forward:{production:boolean;qc:boolean;qa:boolean}}
+type Rework = {bulk_file_allocation?:boolean;client_feedback_rework?:boolean;operation_completed?:boolean;can_complete_operation?:boolean;cycle_id:number;cycle_number:number;cycle_type:string;cycle_label:string;status:string;team_mode?:string|null;reason:string;client_feedback?:string|null;change_request_code?:string|null;project_manager_name?:string|null;team_leader_id?:number|null;team_leader_name?:string|null;can_confirm_team:boolean;can_allocate:boolean;original_packages:ReworkSource[]}
+type Project = {
+  project_id:number; project_code:string; client_code?:string|null; start_date?:string|null; end_date?:string|null; workflow_status:string;
+  my_roles:string[]; summary:{packages:number;production:number;qc:number;qa:number;delivery_ready:number;delivered:number;production_progress_percent?:number;workflow_progress_percent?:number}; packages:Package[];
+  bd_review_cycle_id?:number; rework?:Rework|null; can_manage_team:boolean; can_allocate_work:boolean; can_complete_project:boolean; scope_text?:string|null;quantity?:number|null;quantity_unit?:string|null;priority?:string|null;members?:Member[]
+}
+type OrthoDashboard = {viewer_mode:'project_manager'|'participant'|'read_only';projects:Project[];employees:Employee[]}
+type TeamDraft={team_leader_user_id:string;production_user_ids:number[];qc_user_ids:number[];qa_user_ids:number[]}
+type ReworkAllocationDraft={package_code:string;area_name:string;quantity:string;quantity_unit:string;target_date:string;instructions:string;production_user_id:string;qc_user_id:string;qa_user_id:string;rework_of_package_id:string;correct:boolean;correction_reason:string}
+type AllocationDraft={package_code:string;area_name:string;quantity:string;quantity_unit:string;target_date:string;instructions:string;production_user_id:string;qc_user_id:string;qa_user_id:string}
+type DailyDraft={work_type:string;quantity_completed:string;files_completed:string;hours_spent:string;status:string;blockers:string;remarks:string}
+// One shared operational dashboard for every performing department; only the label changes per PM role.
+const DEPARTMENT_ROLE_LABELS:Record<string,string>={ortho:'Ortho',lidar:'LiDAR',survey:'Survey',mobile_mapping:'Mobile Mapping',laser_scanning:'Laser Scanning',civil:'Civil'}
+const DEPARTMENT_CODE_LABELS:Record<string,string>={ortho:'Ortho',lidar:'LiDAR',survey:'Survey',mobile_mapping:'Mobile Mapping',laser_scanning:'Laser Scanning',civil:'Civil'}
+const emptyAllocation:AllocationDraft={package_code:'',area_name:'',quantity:'',quantity_unit:'km',target_date:'',instructions:'',production_user_id:'',qc_user_id:'',qa_user_id:''}
+const emptyDaily:DailyDraft={work_type:'Production',quantity_completed:'',files_completed:'0',hours_spent:'',status:'on_track',blockers:'',remarks:''}
+const emptyReworkAllocation:ReworkAllocationDraft={...emptyAllocation,rework_of_package_id:'',correct:false,correction_reason:''}
+
+function label(value:string){return value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}
+function localDate(){return new Date().toISOString().slice(0,10)}
+function uniqMembers(rows:Member[]|undefined,role:string){const seen=new Set<number>();return (rows??[]).filter(r=>r.member_role===role&&!seen.has(r.user_id)&&seen.add(r.user_id))}
+
+function bdFeedbackReviewItems(project:Project|null, viewerId:number|undefined):ActivityItem[]{
+  const cycleId=project?.bd_review_cycle_id
+  if(cycleId==null||viewerId==null)return []
+  const items=new Map<number,ActivityItem>()
+  for(const pkg of project?.packages??[]){
+    if((pkg.client_feedback_rework!==true&&pkg.approved_change_request_execution!==true)||pkg.rework_cycle_id!==cycleId)continue
+    for(const item of pkg.items??[]){
+      if(item.is_active===false||(item.qc_user_id!==viewerId&&item.qa_user_id!==viewerId))continue
+      items.set(item.work_package_item_id,item)
+    }
+  }
+  return [...items.values()]
+}
+
+// Approved additional scope only: reuse the existing two-step cycle delivery controls.
+function approvedChangeDeliveryGroup(project:Project|null, viewerId:number|undefined){
+  const rw=project?.rework
+  if(!project||!rw||viewerId==null||rw.cycle_type!=='APPROVED_CHANGE_REQUEST'||
+    !['REWORK_PRODUCTION','REWORK_QC','REWORK_QA'].includes(rw.status))return null
+  const isPM=project.my_roles.includes('project_manager')
+  const isTL=project.my_roles.includes('team_leader')&&rw.team_leader_id===viewerId
+  if(!isPM&&!isTL)return null
+  const packages=project.packages.filter(p=>p.approved_change_request_execution===true&&p.rework_cycle_id===rw.cycle_id&&p.has_items)
+  const activeItems=packages.flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
+  if(!activeItems.length)return null
+  // Readiness is package-wide. Do not submit one QA-passed file from an
+  // otherwise incomplete package; the existing server endpoint checks all files.
+  const items=packages.filter(p=>p.ready_eligible===true&&!p.delivered&&p.current_stage!=='delivered'&&
+    (!p.ready_for_delivery||p.can_deliver)).flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
+  return {cycleId:rw.cycle_id,cycleNumber:rw.cycle_number,total:activeItems.length,items}
+}
+
+export function OrthoDashboardPage(){
+  const [searchParams] = useSearchParams()
+  const requestedProjectId = Number(searchParams.get('project') || 0) || null
+  const { user }=useAuth()
+  const [data,setData]=useState<OrthoDashboard|null>(null); const [selectedId,setSelectedId]=useState<number|null>(null)
+  const [error,setError]=useState(''); const [notice,setNotice]=useState(''); const [busy,setBusy]=useState(false)
+  const [teamDrafts,setTeamDrafts]=useState<Record<number,TeamDraft>>({}); const [allocation,setAllocation]=useState<AllocationDraft>(emptyAllocation)
+  const [reworkMode,setReworkMode]=useState<Record<number,'reuse'|'adjust'>>({}); const [reworkRemarks,setReworkRemarks]=useState<Record<number,string>>({}); const [reworkAllocation,setReworkAllocation]=useState<ReworkAllocationDraft>(emptyReworkAllocation)
+  const [daily,setDaily]=useState<Record<number,DailyDraft>>({})
+  const [expandedDeliveredPackages,setExpandedDeliveredPackages]=useState<Record<number,boolean>>({})
+
+  function load(){
+    setError('')
+    void apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard').then(async initial=>{
+      let v=initial
+      let initialized=false
+      let initializationError=''
+      // Client correction and approved additional scope only, with no legacy
+      // activity conversion. Never runs for a non-Team-Lead viewer.
+      const pending=initial.projects.flatMap(project=>
+        project.rework?.status==='REWORK_PRODUCTION' && project.rework.team_leader_id===user?.id
+          ? project.packages.filter(pkg=>!pkg.has_items && pkg.current_stage==='not_started' && (pkg.client_feedback_rework===true || (pkg.approved_change_request_execution===true && !pkg.daily_updates.length && !pkg.review_history.length))).map(pkg=>pkg.id)
+          : []
+      )
+      for(const packageId of pending){
+        try{
+          const result=await apiFetch<{created:number}>(`/operations/workflow/ortho/work-packages/${packageId}/initialize-bd-feedback-files`,{method:'POST'})
+          if(result.created>0)initialized=true
+        }catch(e){
+          if(!initializationError)initializationError=e instanceof Error?e.message:'Unable to initialize original rework files'
+        }
+      }
+      if(initialized)v=await apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard')
+      setData(v)
+      setSelectedId(current=>current&&v.projects.some(p=>p.project_id===current)?current:((requestedProjectId&&v.projects.some(p=>p.project_id===requestedProjectId)?requestedProjectId:null)??v.projects[0]?.project_id??null))
+      if(initializationError)setError(`BD rework automatic file setup: ${initializationError}`)
+    }).catch(e=>setError(e instanceof Error?e.message:'Unable to load Ortho workflow'))
+  }
+  useEffect(load,[])
+  const selected=useMemo(()=>data?.projects.find(p=>p.project_id===selectedId)??null,[data,selectedId])
+  // BD feedback group is independent of the PM/TL-only rework context.
+  const bdReviewItems=useMemo(()=>bdFeedbackReviewItems(selected,user?.id),[selected,user?.id])
+  const approvedChangeDelivery=useMemo(()=>approvedChangeDeliveryGroup(selected,user?.id),[selected,user?.id])
+  const bdReviewCycleId=selected?.bd_review_cycle_id
+  const bdReviewCycleNumber=selected?.packages.find(p=>(p.client_feedback_rework===true||p.approved_change_request_execution===true)&&p.rework_cycle_id===bdReviewCycleId)?.rework_cycle_number
+  const additionalReviewBlock=selected?.packages.some(p=>p.approved_change_request_execution===true&&p.rework_cycle_id===bdReviewCycleId)===true
+  // One CLD master workbook imports MARCENA rows as SEPARATE work packages.
+  // Group by authoritative import_source (not package ID), so 32 file rows
+  // receive ONE block toolbar. Other area/package workflows remain unchanged.
+  const cldGroups = useMemo(() => {
+    const grouped = new Map<string, ActivityItem[]>()
+    for (const pkg of selected?.packages ?? []) {
+      if (pkg.lot_batch !== 'CLD_IMPORT' || !pkg.package_code.startsWith('CENTRELINE_M_') || pkg.rework_cycle_id) continue
+      for (const item of pkg.items ?? []) {
+        if (item.is_active === false || (item.qc_user_id !== user?.id && item.qa_user_id !== user?.id)) continue
+        const source = (item as ActivityItem & { import_source?: string | null }).import_source ?? ''
+        const list = grouped.get(source) ?? []
+        list.push(item)
+        grouped.set(source, list)
+      }
+    }
+    return [...grouped.entries()].map(([source, items]) => ({ source, items }))
+  }, [selected, user?.id])
+
+
+  // TL / PM only: source-grouped Ready for Delivery actions. Unlike the
+  // reviewer toolbar above, this includes all QA-passed CLD packages in the
+  // imported source. The existing per-file readiness buttons remain below.
+  const cldDeliveryGroups = useMemo(() => {
+    const grouped = new Map<string, ActivityItem[]>()
+    if (!selected || !(selected.my_roles.includes('team_leader') || selected.my_roles.includes('project_manager'))) return []
+    for (const pkg of selected.packages) {
+      if (pkg.lot_batch !== 'CLD_IMPORT' || !pkg.package_code.startsWith('CENTRELINE_M_') || pkg.rework_cycle_id) continue
+      for (const item of pkg.items ?? []) {
+        if (item.is_active === false) continue
+        const source = (item as ActivityItem & { import_source?: string | null }).import_source
+        if (!source) continue // Avoid accidentally mixing CLD imports with unknown source.
+        const list = grouped.get(source) ?? []
+        list.push(item)
+        grouped.set(source, list)
+      }
+    }
+    return [...grouped.entries()].map(([source, items]) => ({ source, items }))
+  }, [selected])
+
+  function currentTeam(project:Project):TeamDraft{return {
+    team_leader_user_id:String(project.members?.find(m=>m.member_role==='team_leader')?.user_id??''),
+    production_user_ids:(project.members??[]).filter(m=>m.member_role==='production').map(m=>m.user_id),
+    qc_user_ids:(project.members??[]).filter(m=>m.member_role==='qc').map(m=>m.user_id),
+    qa_user_ids:(project.members??[]).filter(m=>m.member_role==='qa').map(m=>m.user_id),
+  }}
+  function draftFor(project:Project){return teamDrafts[project.project_id]??currentTeam(project)}
+  function patchTeam(project:Project,patch:Partial<TeamDraft>){setTeamDrafts(current=>({...current,[project.project_id]:{...draftFor(project),...patch}}))}
+  function toggleTeam(project:Project,key:'production_user_ids'|'qc_user_ids'|'qa_user_ids',id:number){const d=draftFor(project);const arr=d[key];patchTeam(project,{[key]:arr.includes(id)?arr.filter(v=>v!==id):[...arr,id]} as Partial<TeamDraft>)}
+
+  async function saveTeam(project:Project){
+    const d=draftFor(project);if(!d.team_leader_user_id||!d.production_user_ids.length||!d.qc_user_ids.length||!d.qa_user_ids.length){setError('Select exactly one Team Lead and at least one Production, QC and QA employee.');return}
+    setBusy(true);setError('');setNotice('')
+    try{await apiFetch(`/operations/workflow/ortho/projects/${project.project_id}/team`,{method:'POST',body:JSON.stringify({...d,team_leader_user_id:Number(d.team_leader_user_id)})});setNotice('Project team saved. Every selected employee was notified by ERP notification and email.');load()}
+    catch(e){setError(e instanceof Error?e.message:'Unable to save team')}finally{setBusy(false)}
+  }
+
+  async function confirmReworkTeam(project:Project){
+    const rw=project.rework;if(!rw)return
+    const mode=reworkMode[project.project_id]??'reuse';const d=draftFor(project)
+    if(mode==='adjust'&&(!d.team_leader_user_id||!d.production_user_ids.length||!d.qc_user_ids.length||!d.qa_user_ids.length)){setError('Select exactly one Team Lead and at least one Production, QC and QA employee.');return}
+    setBusy(true);setError('');setNotice('')
+    const remarks=reworkRemarks[project.project_id]?.trim()||null
+    try{await apiFetch(`/operations/workflow/ortho/rework-cycles/${rw.cycle_id}/team`,{method:'POST',body:JSON.stringify(mode==='reuse'?{mode,remarks}:{mode,remarks,team_leader_user_id:Number(d.team_leader_user_id),production_user_ids:d.production_user_ids,qc_user_ids:d.qc_user_ids,qa_user_ids:d.qa_user_ids})});setNotice(`Rework Cycle ${rw.cycle_number} team confirmed. The Team Lead was notified to allocate the rework Area / Code / Quantity / Target Date.`);load()}
+    catch(err){setError(err instanceof Error?err.message:'Unable to confirm the rework team')}finally{setBusy(false)}
+  }
+
+  // Derived state of the Team Lead rework form. Reuse team: the source package's Code / Area / unit / assignees are carried
+  // forward (locked unless a justified correction is requested). Adjusted team: nothing is forced, everything is manual.
+  function reworkForm(rw:Rework){
+    const reuse=rw.team_mode==='reuse';const sources=rw.original_packages
+    const alreadyAllocated=new Set((selected?.packages??[]).filter(p=>p.rework_cycle_id===rw.cycle_id&&p.rework_of_package_id!=null).map(p=>p.rework_of_package_id))
+    const available=sources.filter(p=>!alreadyAllocated.has(p.id))
+    const sourceId=reworkAllocation.rework_of_package_id
+    const source=available.find(p=>String(p.id)===sourceId)??null
+    const locked=reuse&&!!source&&!reworkAllocation.correct
+    const idKey={production:'production_user_id',qc:'qc_user_id',qa:'qa_user_id'} as const
+    const carried=(role:'production'|'qc'|'qa')=>reuse&&source&&source.carry_forward[role]?String(source[idKey[role]]??''):''
+    const sourceRequired=(rw.cycle_type==='CORRECTION_REWORK')||(reuse&&sources.length>0)
+    return {reuse,sources,available,alreadyAllocated,source,sourceId,locked,needsSource:sourceRequired&&!source,
+      code:locked?source!.package_code:reworkAllocation.package_code,
+      area:locked?source!.area_name:reworkAllocation.area_name,
+      unit:locked?(source!.quantity_unit||'unit'):reworkAllocation.quantity_unit,
+      production:reworkAllocation.production_user_id||carried('production'),
+      qc:reworkAllocation.qc_user_id||carried('qc'),
+      qa:reworkAllocation.qa_user_id||carried('qa')}
+  }
+
+  async function allocateRework(e:FormEvent){
+    e.preventDefault();const rw=selected?.rework;if(!selected||!rw)return
+    const f=reworkForm(rw)
+    if(f.needsSource){setError(f.available.length?'Select an unallocated original work package first.':'All original work packages are already allocated in this rework cycle. Continue setup in the existing rework cards.');return}
+    if(f.reuse&&reworkAllocation.correct&&!reworkAllocation.correction_reason.trim()){setError('Enter a correction reason to change the carried-forward Code / Area.');return}
+    setBusy(true);setError('');setNotice('')
+    try{await apiFetch(`/operations/workflow/ortho/rework-cycles/${rw.cycle_id}/work-packages`,{method:'POST',body:JSON.stringify({rework_of_package_id:f.sourceId?Number(f.sourceId):null,package_code:f.code||null,area_name:f.area||null,quantity:Number(reworkAllocation.quantity),quantity_unit:f.unit||null,target_date:reworkAllocation.target_date,instructions:reworkAllocation.instructions,production_user_id:f.production?Number(f.production):null,qc_user_id:f.qc?Number(f.qc):null,qa_user_id:f.qa?Number(f.qa):null,correction_reason:f.reuse&&reworkAllocation.correct?reworkAllocation.correction_reason.trim():null})});setReworkAllocation(emptyReworkAllocation);setNotice(`Rework work allocated for Cycle ${rw.cycle_number}. Production, QC and QA employees were notified.`);load()}
+    catch(err){setError(err instanceof Error?err.message:'Unable to allocate rework work')}finally{setBusy(false)}
+  }
+
+  function reworkAllocationPanel(project:Project, legacyOnly=false):ReactNode{
+    const rw=project.rework;if(!rw)return null
+    if(!legacyOnly&&(rw.client_feedback_rework===true||rw.bulk_file_allocation===true)){
+      const bulk=<BDFeedbackBulkAllocation key={rw.cycle_id} project={project} rw={rw} busy={busy} setBusy={setBusy} onAllocated={count=>{load();setNotice(`${count} rework package${count===1?'':'s'} allocated. Assigned employees notified.`)}} onError={message=>{setError(message);setNotice('')}}/>
+      if(rw.client_feedback_rework===true)return bulk
+      // Additional scope can also describe a new area without a linked original.
+      // Keep the existing single-allocation capability, but use the shared bulk UI by default.
+      return <>{bulk}<details className="operations-legacy" style={{marginTop:12}}><summary>New area / single-package allocation (optional)</summary>{reworkAllocationPanel(project,true)}</details></>
+    }
+    const f=reworkForm(rw);const draft=reworkAllocation
+    const lockedStyle=f.locked?{background:'#f1f5f9'}:undefined
+    const gone=f.source?(['production','qc','qa'] as const).filter(r=>f.reuse&&f.source&&!f.source.carry_forward[r]&&f.source[({production:'production_user_id',qc:'qc_user_id',qa:'qa_user_id'} as const)[r]]):[]
+    return <section className="operations-panel"><header><div><span className="operations-kicker">TEAM LEAD Â· REWORK ALLOCATION Â· CYCLE #{rw.cycle_number}</span><h2>Allocate Rework Area / Code / Quantity / Target Date</h2><p>{f.reuse?'Reused team: the Code, Area and assignees are carried forward automatically from the original work package. Only the new quantity, target date and instructions are entered.':'Adjusted team: enter the Code and Area for this rework; they are not forced to match the original.'} This creates a NEW rework work package linked to this rework cycle; the original delivered work package is not changed.</p></div></header>
+      <form className="operations-form-grid" onSubmit={allocateRework}>
+        <label className="operations-field operations-span-2"><span>Original work package {rw.cycle_type==='CORRECTION_REWORK'||(f.reuse&&f.sources.length)?'*':'(optional link)'}</span><select value={f.sourceId} required={rw.cycle_type==='CORRECTION_REWORK'||(f.reuse&&f.sources.length>0)} onChange={e=>{const source=f.sources.find(p=>String(p.id)===e.target.value);setReworkAllocation({...draft,rework_of_package_id:e.target.value,quantity:source?.quantity!=null?String(source.quantity):'',...(f.reuse?{production_user_id:'',qc_user_id:'',qa_user_id:'',correct:false,correction_reason:'',package_code:'',area_name:''}:{})})}}><option value="">{f.needsSource?'Select an available original work package':'Not linked to a specific package'}</option>{f.sources.map(p=><option key={p.id} value={p.id} disabled={f.alreadyAllocated.has(p.id)}>{f.alreadyAllocated.has(p.id)?'âœ“ Already Allocated Â· ':''}{p.package_code} Â· {p.area_name} ({label(p.current_stage)})</option>)}</select></label>
+        <label className="operations-field"><span>Code *{f.locked&&' (from original)'}</span><input value={f.code} readOnly={f.locked} style={lockedStyle} onChange={e=>setReworkAllocation({...draft,package_code:e.target.value})} required/></label>
+        <label className="operations-field"><span>Area *{f.locked&&' (from original)'}</span><input value={f.area} readOnly={f.locked} style={lockedStyle} onChange={e=>setReworkAllocation({...draft,area_name:e.target.value})} required/></label>
+        <label className="operations-field"><span>Quantity *</span><input type="number" step="0.001" min="0.001" value={draft.quantity} onChange={e=>setReworkAllocation({...draft,quantity:e.target.value})} required/></label>
+        <label className="operations-field"><span>Unit *</span><input value={f.unit} readOnly={f.locked} style={lockedStyle} onChange={e=>setReworkAllocation({...draft,quantity_unit:e.target.value})} required/></label>
+        <label className="operations-field"><span>Target Date *</span><input type="date" value={draft.target_date} onChange={e=>setReworkAllocation({...draft,target_date:e.target.value})} required/></label>
+        <label className="operations-field"><span>Production *</span><select value={f.production} onChange={e=>setReworkAllocation({...draft,production_user_id:e.target.value})} required><option value="">Select</option>{tlProduction.map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} Â· `:''}{m.full_name}</option>)}</select></label>
+        <label className="operations-field"><span>QC *</span><select value={f.qc} onChange={e=>setReworkAllocation({...draft,qc_user_id:e.target.value})} required><option value="">Select</option>{tlQc.map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} Â· `:''}{m.full_name}</option>)}</select></label>
+        <label className="operations-field"><span>QA *</span><select value={f.qa} onChange={e=>setReworkAllocation({...draft,qa_user_id:e.target.value})} required><option value="">Select</option>{tlQa.map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} Â· `:''}{m.full_name}</option>)}</select></label>
+        {!!gone.length&&<div className="operations-note operations-span-2">The original {gone.join(' / ').toUpperCase()} assignee is no longer on the team. Select the assignee above.</div>}
+        {f.reuse&&f.source&&<label className="operations-check operations-span-2"><input type="checkbox" checked={draft.correct} onChange={e=>setReworkAllocation(e.target.checked?{...draft,correct:true,package_code:f.source!.package_code,area_name:f.source!.area_name,quantity_unit:f.source!.quantity_unit||'unit'}:{...draft,correct:false,correction_reason:'',package_code:'',area_name:''})}/><span>Correct the carried-forward Code / Area / Unit (a written reason is required)</span></label>}
+        {f.reuse&&draft.correct&&<label className="operations-field operations-span-2"><span>Correction reason *</span><input value={draft.correction_reason} onChange={e=>setReworkAllocation({...draft,correction_reason:e.target.value})} required/></label>}
+        <label className="operations-field operations-span-2"><span>Instructions *</span><textarea value={draft.instructions} onChange={e=>setReworkAllocation({...draft,instructions:e.target.value})} required placeholder="What must be corrected / added in this rework"/></label>
+        {f.sources.length>0&&f.available.length===0&&<div className="operations-note operations-span-2" role="status">âœ“ All original work packages are already allocated in this cycle. Each rework package receives its linked files automatically. New allocation is disabled to prevent duplicate work.</div>}
+        <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy||f.needsSource||(f.sources.length>0&&f.available.length===0)}>Assign Rework Work &amp; Notify</button></div>
+      </form></section>
+  }
+
+  async function allocate(e:FormEvent){
+    e.preventDefault();if(!selected)return;setBusy(true);setError('');setNotice('')
+    try{await apiFetch(`/operations/workflow/ortho/projects/${selected.project_id}/work-packages`,{method:'POST',body:JSON.stringify({...allocation,quantity:Number(allocation.quantity),production_user_id:Number(allocation.production_user_id),qc_user_id:Number(allocation.qc_user_id),qa_user_id:Number(allocation.qa_user_id)})});setAllocation(emptyAllocation);setNotice('Area / Code / Quantity allocated. Assigned Production, QC and QA employees were notified.');load()}
+    catch(e){setError(e instanceof Error?e.message:'Unable to allocate work')}finally{setBusy(false)}
+  }
+
+  async function submitDaily(pkg:Package){
+    const d=daily[pkg.id]??emptyDaily;if(d.quantity_completed===''){setError('Enter today\'s completed quantity.');return}
+    setBusy(true);setError('');setNotice('')
+    try{await apiFetch(`/operations/workflow/ortho/work-packages/${pkg.id}/daily-activity`,{method:'POST',body:JSON.stringify({update_date:localDate(),work_type:d.work_type||'Production',quantity_completed:Number(d.quantity_completed),files_completed:Number(d.files_completed||0),hours_spent:d.hours_spent===''?null:Number(d.hours_spent),status:d.status,blockers:d.blockers||null,remarks:d.remarks||null})});setDaily(v=>({...v,[pkg.id]:emptyDaily}));setNotice(`${pkg.package_code}: daily activity updated.`);load()}
+    catch(e){setError(e instanceof Error?e.message:'Unable to update daily activity')}finally{setBusy(false)}
+  }
+
+  async function action(path:string,body:unknown,success:string){setBusy(true);setError('');setNotice('');try{await apiFetch(path,{method:'POST',body:body===undefined?undefined:JSON.stringify(body)});setNotice(success);load()}catch(e){setError(e instanceof Error?e.message:'Action failed')}finally{setBusy(false)}}
+  async function productionComplete(pkg:Package){if(window.confirm(`Mark ${pkg.package_code} Production complete and send to QC?`))await action(`/operations/workflow/ortho/work-packages/${pkg.id}/production-complete`,{},`${pkg.package_code}: Production completed; Team Lead, PM and QC notified.`)}
+  async function review(pkg:Package,kind:'qc'|'qa',decision:'approve'|'reject'){
+    const comments=decision==='reject'?window.prompt(`${kind.toUpperCase()} rejection reason / rework instructions (required):`,''):window.prompt(`${kind.toUpperCase()} comments (optional):`,'')
+    if(decision==='reject'&&!(comments??'').trim()){setError(`${kind.toUpperCase()} rejection requires comments.`);return}
+    if(comments===null&&decision==='approve')return
+    await action(`/operations/workflow/ortho/work-packages/${pkg.id}/${kind}`,{decision,comments:comments||null},`${pkg.package_code}: ${kind.toUpperCase()} ${decision==='approve'?'approved':'returned for rework'}.`)
+  }
+  async function deliver(pkg:Package){const remarks=window.prompt('Delivery remarks / reference (optional):','');if(remarks===null)return;await action(`/operations/workflow/ortho/work-packages/${pkg.id}/deliver`,{remarks:remarks||null},`${pkg.package_code}: marked Delivered.`)}
+  async function completeRework(rework:Rework){
+    const completion_date=window.prompt('Rework operational completion date (YYYY-MM-DD):',localDate());if(!completion_date)return
+    const final_delivery_reference=window.prompt('Corrected delivery reference (optional):','')??'';const remarks=window.prompt('Completion remarks (optional):','')??''
+    await action(`/operations/workflow/ortho/rework-cycles/${rework.cycle_id}/complete-operation`,{completion_date,final_delivery_reference:final_delivery_reference||null,remarks:remarks||null},`Rework Cycle #${rework.cycle_number}: Operational Completion recorded. BD can now resubmit to the client.`)
+  }
+  async function completeProject(project:Project){
+    const completion_date=window.prompt('Operational completion date (YYYY-MM-DD):',localDate());if(!completion_date)return
+    const final_delivery_reference=window.prompt('Final delivery reference (optional):','')??'';const remarks=window.prompt('Final completion remarks (optional):','')??''
+    await action(`/operations/workflow/ortho/projects/${project.project_id}/complete`,{completion_date,final_delivery_reference:final_delivery_reference||null,remarks:remarks||null},`${project.project_code}: Operational Completion recorded. BD and Finance notified for closure.`)
+  }
+
+  const departmentLabel=(user?.role&&DEPARTMENT_ROLE_LABELS[user.role])||DEPARTMENT_CODE_LABELS[user?.department_code||'']||'Ortho'
+  const title=user?.role==='employee'?'My Assigned Work':`${departmentLabel} Project Operations`
+  const tlProduction=selected?uniqMembers(selected.members,'production'):[];const tlQc=selected?uniqMembers(selected.members,'qc'):[];const tlQa=selected?uniqMembers(selected.members,'qa'):[]
+  const isEmployeeTracking=user?.role==='employee'
+
+  const portfolio=useMemo(()=>{
+    const seed={projects:0,packages:0,production:0,qc:0,qa:0,delivery_ready:0,delivered:0}
+    return (data?.projects??[]).reduce((acc,p)=>({
+      projects:acc.projects+1,
+      packages:acc.packages+(p.summary?.packages||0),
+      production:acc.production+(p.summary?.production||0),
+      qc:acc.qc+(p.summary?.qc||0),
+      qa:acc.qa+(p.summary?.qa||0),
+      delivery_ready:acc.delivery_ready+(p.summary?.delivery_ready||0),
+      delivered:acc.delivered+(p.summary?.delivered||0),
+    }),seed)
+  },[data])
+
+  return <div className="operations-page">
+    <DashboardHeader variant="ops" icon={Workflow} eyebrow={`${departmentLabel.toUpperCase()} Â· ASSIGNMENT-BASED OPERATIONS`} title={title} description="Operations users see Client ID + Project ID only. PM selects the project team; Team Lead allocates exact work; employees see only the tasks assigned to them." actions={<><Link className="operations-button secondary" to={selected?`/production-tracking?project=${selected.project_id}`:'/production-tracking'}>Production Tracking</Link><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></>} summary={<>
+      <StatCard icon={ClipboardList} label="Assigned Projects" value={portfolio.projects} note="Projects allocated to this login"/>
+      <StatCard icon={Users} label="Work Packages" value={portfolio.packages} tone="blue" note={`${portfolio.production} in production`}/>
+      <StatCard icon={ShieldCheck} label="QC / QA Queue" value={portfolio.qc+portfolio.qa} tone="purple" note={`${portfolio.qc} in QC Â· ${portfolio.qa} in QA`}/>
+      <StatCard icon={Truck} label="Delivered" value={portfolio.delivered} tone="green" note={`${portfolio.delivery_ready} ready for delivery`}/>
+    </>} meta={<><span className="nk-meta-chip"><Users size={14}/> {departmentLabel} department</span><span className="nk-meta-chip"><Workflow size={14}/> Assignment-based operations</span><span className="nk-meta-chip"><CheckCircle2 size={14}/> Production â†’ QC â†’ QA â†’ Delivery</span></>}/>
+    {notice&&<div className="operations-alert success">{notice}</div>}{error&&<div className="operations-alert error">{error}</div>}
+
+    {!data?.projects.length?<section className="operations-panel"><div className="nk-empty"><span className="nk-empty-icon"><ClipboardList size={22}/></span><h3>No work assigned yet</h3><p>Nothing has been allocated to this login yet â€” Team Lead allocations and saved project teams appear here as soon as they are made.</p><div className="nk-empty-action"><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></div></div></section>:<>
+      <section className="operations-panel operations-current-project"><div className="operations-current-project-row"><label className="operations-field"><span>Project</span><select value={selectedId??''} onChange={e=>setSelectedId(Number(e.target.value))}>{data.projects.map(p=><option key={p.project_id} value={p.project_id}>{p.project_code} Â· Client ID {p.client_code||'â€”'}</option>)}</select></label>{selected&&<div className="operations-current-project-meta"><strong>{selected.project_code}</strong><span>Client ID: {selected.client_code||'â€”'}</span><span>{selected.start_date||'â€”'} â†’ {selected.end_date||'â€”'}</span><span>My Role: {selected.my_roles.map(label).join(', ')||'Read only'}</span><span>Status: {label(selected.workflow_status)}</span>{(selected.can_manage_team||user?.role==='management'||user?.role==='admin')&&<Link className="operations-button secondary" to={`/ortho/project-360/${selected.project_id}`}>Project 360 Â· Feedback &amp; Chat</Link>}</div>}</div></section>
+
+      {selected&&<section className="stats-grid" style={{gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 175px), 1fr))"}}>
+        <StatCard icon={ClipboardList} label="Work Packages" value={selected.summary.packages}/><StatCard icon={Users} label="Production" value={selected.summary.production}/><StatCard icon={ShieldCheck} label="QC" value={selected.summary.qc} tone="purple"/><StatCard icon={CheckCircle2} label="QA" value={selected.summary.qa} tone="green"/><StatCard icon={Truck} label="Delivered" value={selected.summary.delivered} tone="green"/>
+      </section>}
+
+      {selected?.rework&&<section className="operations-panel"><header><div><span className="operations-kicker">REWORK CYCLE #{selected.rework.cycle_number}</span><h2>Client / Change Request Rework</h2><p>{selected.rework.cycle_label} on {selected.project_code} Â· Client ID {selected.client_code||'â€”'}. This is rework on the existing project, not a new project: the Project Manager, the Project ID and all original work stay unchanged.</p></div><span className="operations-status warning">{label(selected.rework.status)}</span></header>
+        <div className="operations-instructions"><strong>Reason for rework:</strong> {selected.rework.reason}{selected.rework.change_request_code&&<> Â· <strong>Change Request:</strong> {selected.rework.change_request_code}</>}</div>
+        {selected.rework.client_feedback&&<div className="operations-instructions"><strong>Client feedback:</strong> {selected.rework.client_feedback}</div>}
+        <div className="operations-project-meta"><span>Project Manager: {selected.rework.project_manager_name||'â€”'}</span><span>Team Lead: {selected.rework.team_leader_name||'â€”'}</span><span>Original work preserved: {selected.rework.original_packages.map(p=>`${p.package_code} (${label(p.current_stage)})`).join(', ')||'â€”'}</span></div>
+        {selected.rework.can_confirm_team&&<>
+          <div className="operations-team-columns"><label className="operations-check"><input type="radio" name={`rework-mode-${selected.project_id}`} checked={(reworkMode[selected.project_id]??'reuse')==='reuse'} onChange={()=>setReworkMode(v=>({...v,[selected.project_id]:'reuse'}))}/><span><strong>Reuse existing team</strong> â€” Team Lead {selected.members?.find(m=>m.member_role==='team_leader')?.full_name||'â€”'} Â· Production {tlProduction.length} Â· QC {tlQc.length} Â· QA {tlQa.length}. Code, Area and assignees are carried forward automatically to the Team Lead.</span></label>
+            <label className="operations-check"><input type="radio" name={`rework-mode-${selected.project_id}`} checked={reworkMode[selected.project_id]==='adjust'} onChange={()=>setReworkMode(v=>({...v,[selected.project_id]:'adjust'}))}/><span><strong>Adjust rework team</strong> â€” start from the current team and change members for this rework</span></label></div>
+          {reworkMode[selected.project_id]==='adjust'&&<>
+            <div className="operations-form-grid"><label className="operations-field"><span>Team Lead *</span><select value={draftFor(selected).team_leader_user_id} onChange={e=>patchTeam(selected,{team_leader_user_id:e.target.value})}><option value="">Select exactly one</option>{data?.employees.map(emp=><option key={emp.id} value={emp.id}>{emp.employee_id?`${emp.employee_id} Â· `:''}{emp.full_name}</option>)}</select></label></div>
+            <div className="operations-team-columns">{(['production_user_ids','qc_user_ids','qa_user_ids'] as const).map(key=><div className="operations-team-box" key={key}><strong>{key.startsWith('production')?'Production Employees':key.startsWith('qc')?'QC Employees':'QA Employees'}</strong>{data?.employees.map(emp=><label className="operations-check" key={emp.id}><input type="checkbox" checked={draftFor(selected)[key].includes(emp.id)} onChange={()=>toggleTeam(selected,key,emp.id)}/><span>{emp.employee_id?`${emp.employee_id} Â· `:''}{emp.full_name}</span></label>)}</div>)}</div>
+          </>}
+          <label className="operations-field"><span>Remarks (optional)</span><input value={reworkRemarks[selected.project_id]||''} onChange={e=>setReworkRemarks(v=>({...v,[selected.project_id]:e.target.value}))}/></label>
+          <div className="operations-actions"><button className="operations-button" disabled={busy} onClick={()=>confirmReworkTeam(selected)}><Send size={15}/> Confirm Rework Team &amp; Start Rework Production</button></div>
+        </>}
+        {selected.rework.status==='REWORK_OPEN'&&!selected.rework.can_confirm_team&&<div className="operations-note">Waiting for the Project Manager to confirm the rework team.</div>}
+        {selected.rework.status==='REWORK_PRODUCTION'&&!selected.rework.can_allocate&&<div className="operations-note">Rework team confirmed. The Team Lead allocates the rework Area / Code / Quantity / Target Date.</div>}
+        {(selected.rework.status==='REWORK_QC'||selected.rework.status==='REWORK_QA')&&<div className="operations-note">Rework is in {selected.rework.status==='REWORK_QC'?'QC':'QA'}. It moves forward automatically as the assigned employees complete each step; a rejection sends it back to Production.</div>}
+        {selected.rework.status==='REWORK_DELIVERED'&&selected.rework.can_complete_operation&&<>
+          <div className="operations-note">The corrected delivery is complete. Confirm Operational Completion so BD can resubmit it to the client.</div>
+          <div className="operations-actions"><button className="operations-button success" disabled={busy} onClick={()=>completeRework(selected.rework!)}><CheckCircle2 size={15}/> Complete Rework Operation</button></div>
+        </>}
+        {selected.rework.status==='REWORK_DELIVERED'&&!selected.rework.can_complete_operation&&<div className="operations-note">{selected.rework.operation_completed?'Operational completion confirmed. Waiting for BD to resubmit it to the client.':'The corrected delivery is complete. Waiting for the Project Manager to confirm Operational Completion.'}</div>}
+      </section>}
+
+      {selected?.rework?.can_allocate&&(()=>{const f=reworkForm(selected.rework!);const allDone=f.sources.length>0&&f.available.length===0;return allDone?<section className="operations-panel"><details><summary>âœ“ All {f.sources.length} original packages are allocated to this rework cycle â€” allocation form (disabled)</summary>{reworkAllocationPanel(selected)}</details></section>:reworkAllocationPanel(selected)})()}
+
+      {selected?.can_manage_team&&<section className="operations-panel"><header><div><span className="operations-kicker">PROJECT MANAGER Â· TEAM SELECTION</span><h2>Exactly One Team Lead + Multiple Production / QC / QA</h2><p>The Team Lead may also be selected in Production, QC and/or QA. Team selection does not allocate Area/Code work; the Team Lead performs that next.</p></div></header>
+        <div className="operations-form-grid"><label className="operations-field"><span>Team Lead *</span><select value={draftFor(selected).team_leader_user_id} onChange={e=>patchTeam(selected,{team_leader_user_id:e.target.value})}><option value="">Select exactly one</option>{data.employees.map(emp=><option key={emp.id} value={emp.id}>{emp.employee_id?`${emp.employee_id} Â· `:''}{emp.full_name}</option>)}</select></label></div>
+        <div className="operations-team-columns">{(['production_user_ids','qc_user_ids','qa_user_ids'] as const).map(key=><div className="operations-team-box" key={key}><strong>{key.startsWith('production')?'Production Employees':key.startsWith('qc')?'QC Employees':'QA Employees'}</strong>{data.employees.map(emp=><label className="operations-check" key={emp.id}><input type="checkbox" checked={draftFor(selected)[key].includes(emp.id)} onChange={()=>toggleTeam(selected,key,emp.id)}/><span>{emp.employee_id?`${emp.employee_id} Â· `:''}{emp.full_name}</span></label>)}</div>)}</div>
+        <div className="operations-actions"><button className="operations-button" disabled={busy} onClick={()=>saveTeam(selected)}><Send size={15}/> Save & Notify Team</button></div>
+      </section>}
+
+      {selected&&(selected.can_allocate_work||selected.can_manage_team)&&<>
+        <MasterImportPanel projectId={selected.project_id} onImported={load}/>
+        <ImportedAllocationPanel projectId={selected.project_id} onAssigned={load}/>
+      </>}
+
+      {selected?.can_allocate_work&&<section className="operations-panel operations-legacy"><details><summary>Legacy manual allocation â€” work packages without an imported file master</summary>
+      <header><div><span className="operations-kicker">TEAM LEAD Â· LEGACY WORK ALLOCATION</span><h2>Allocate Area / Code / Quantity / Target Date</h2><p>Kept for existing projects that do not use the imported work file master. Each dropdown contains only employees selected by the Project Manager for that exact role.</p></div></header><form className="operations-form-grid" onSubmit={allocate}>
+        <label className="operations-field"><span>Code *</span><input value={allocation.package_code} onChange={e=>setAllocation({...allocation,package_code:e.target.value})} required placeholder="DX20-24730"/></label>
+        <label className="operations-field"><span>Area *</span><input value={allocation.area_name} onChange={e=>setAllocation({...allocation,area_name:e.target.value})} required placeholder="Murlo"/></label>
+        <label className="operations-field"><span>Quantity *</span><input type="number" step="0.001" min="0.001" value={allocation.quantity} onChange={e=>setAllocation({...allocation,quantity:e.target.value})} required/></label>
+        <label className="operations-field"><span>Unit *</span><input value={allocation.quantity_unit} onChange={e=>setAllocation({...allocation,quantity_unit:e.target.value})} required/></label>
+        <label className="operations-field"><span>Target Date *</span><input type="date" value={allocation.target_date} onChange={e=>setAllocation({...allocation,target_date:e.target.value})} required/></label>
+        <label className="operations-field"><span>Production *</span><select value={allocation.production_user_id} onChange={e=>setAllocation({...allocation,production_user_id:e.target.value})} required><option value="">Select</option>{tlProduction.map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} Â· `:''}{m.full_name}</option>)}</select></label>
+        <label className="operations-field"><span>QC *</span><select value={allocation.qc_user_id} onChange={e=>setAllocation({...allocation,qc_user_id:e.target.value})} required><option value="">Select</option>{tlQc.map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} Â· `:''}{m.full_name}</option>)}</select></label>
+        <label className="operations-field"><span>QA *</span><select value={allocation.qa_user_id} onChange={e=>setAllocation({...allocation,qa_user_id:e.target.value})} required><option value="">Select</option>{tlQa.map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} Â· `:''}{m.full_name}</option>)}</select></label>
+        <label className="operations-field operations-span-2"><span>Instructions *</span><textarea value={allocation.instructions} onChange={e=>setAllocation({...allocation,instructions:e.target.value})} required placeholder="Work instructions for the assigned Production/QC/QA employees"/></label>
+        <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy}>Assign Work & Notify</button></div>
+      </form></details></section>}
+
+      {selected&&selected.my_roles?.includes('project_manager')&&<PMBillingBasisPanel projectId={selected.project_id} projectCode={selected.project_code}/>}
+
+      {selected&&selected.can_complete_project&&<section className="operations-panel"><header><div><span className="operations-kicker">PROJECT OPERATIONAL COMPLETION</span><h2>PM operational completion</h2><p>Technical completion only. Client feedback, invoicing, payment and Finance closure remain separate lifecycle stages and are never triggered here.</p></div></header>
+        <div className="operations-project-meta"><span>Production %: {selected.summary.production_progress_percent??0}%</span><span>Workflow %: {selected.summary.workflow_progress_percent??0}%</span><span>Packages: {selected.summary.packages}</span><span>Delivered: {selected.summary.delivered}</span><span>Outstanding rework: {selected.packages.filter(p=>p.rework_cycle_id&&p.current_stage!=='delivered').length}</span></div>
+        <div className="operations-actions"><button className="operations-button success" disabled={busy} onClick={()=>completeProject(selected)}><CheckCircle2 size={15}/> Complete Operational Project</button></div>
+      </section>}
+
+      {selected&&<section className="operations-panel"><header><div><span className="operations-kicker">ASSIGNMENT TRACKER</span><h2>{selected.can_manage_team||selected.can_allocate_work?'Project Work Packages':'My Exact Assigned Work'}</h2><p>Daily progress is calculated from activity entries. Cumulative quantity and progress percentage cannot be manually overwritten.</p></div>{selected.can_complete_project&&<button className="operations-button success" disabled={busy} onClick={()=>completeProject(selected)}><CheckCircle2 size={15}/> Complete Project</button>}</header>
+        {cldDeliveryGroups.map(group => <CLDGroupDeliveryControls key={`delivery-${group.source}`} projectId={selected.project_id} sourceName={group.source} items={group.items} onChanged={load} />)}
+        {approvedChangeDelivery&&<CLDGroupDeliveryControls key={`approved-delivery-${selected.project_id}-${approvedChangeDelivery.cycleId}`} projectId={selected.project_id} sourceName={null} title={`Approved Change Request Cycle #${approvedChangeDelivery.cycleNumber} â€” ${approvedChangeDelivery.total} file(s)`} reworkCycleId={approvedChangeDelivery.cycleId} items={approvedChangeDelivery.items} onChanged={load} />}
+        {cldGroups.map(group => <CLDGroupReviewControls key={group.source} projectId={selected.project_id} sourceName={group.source || null} items={group.items} myUserId={user?.id??0} onChanged={load} />)}
+        {bdReviewCycleId!=null&&bdReviewItems.length>0&&<CLDGroupReviewControls key={`bd-review-${selected.project_id}-${bdReviewCycleId}-${user?.id}`} projectId={selected.project_id} sourceName={null} title={`${additionalReviewBlock?'Approved Change Request':'Client Rework'} Cycle #${bdReviewCycleNumber??bdReviewCycleId} â€” ${bdReviewItems.length} assigned file(s)`} reworkCycleId={bdReviewCycleId} items={bdReviewItems} myUserId={user?.id??0} onChanged={load} />}
+        {!selected.packages.length?<div className="nk-empty"><span className="nk-empty-icon"><ClipboardList size={22}/></span><h3>No work packages allocated yet</h3><p>This project has no assigned work packages yet â€” the Team Lead's Area / Code / Quantity allocations appear here.</p><div className="nk-empty-action"><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></div></div>:(()=>{const renderPkg=(pkg:Package)=>{
+          const d=daily[pkg.id]??emptyDaily
+          const completedPackage = isEmployeeTracking &&
+            (pkg.delivered === true || pkg.current_stage === 'delivered') &&
+            (!pkg.has_items || (!!pkg.items?.length && pkg.items.every(it =>
+              it.production_status === 'completed' && it.qc_status === 'passed' && it.qa_status === 'passed' &&
+              !it.production_rework_pending
+            )))
+          // Share only the execution UI; correction-specific team/allocation/delivery groups stay separate.
+          const legacyHistoryStarted = !!pkg.daily_updates.length || !!pkg.review_history.length || pkg.current_stage !== 'not_started'
+          const isAdditionalScope = pkg.approved_change_request_execution === true && (pkg.has_items || !legacyHistoryStarted)
+          const isFeedbackRework = pkg.client_feedback_rework === true || isAdditionalScope
+          // Client-feedback rework cards behave exactly like fresh project cards: always expanded.
+          const showPackageDetails = isFeedbackRework ? true : (!completedPackage || !!expandedDeliveredPackages[pkg.id])
+          // The cycle-level "Entire Block" QC/QA bar replaces the per-card bulk bar (same as fresh CLD blocks).
+          const cycleBlockShown = isAdditionalScope || (isFeedbackRework && (bdReviewCycleId!=null && pkg.rework_cycle_id===bdReviewCycleId && bdReviewItems.length>0 || (pkg.client_feedback_rework===true && !!selected.rework)))
+          const requireFileTracking = isFeedbackRework && (pkg.has_items || !legacyHistoryStarted)
+          return <article className="operations-daily-card" key={pkg.id}>
+          <div className="operations-daily-heading"><div><span className="operations-kicker">{pkg.package_code}</span><h3>{pkg.area_name}</h3><div className="operations-project-meta"><span>Project: {selected.project_code}</span><span>Client ID: {selected.client_code||'â€”'}</span><span>My Role: {pkg.my_roles.map(label).join(', ')||'Monitoring'}</span><span>Completed: {pkg.cumulative_completed} {pkg.quantity_unit}</span><span>Time Taken: {(() => { const seconds = (pkg.items ?? []).reduce((sum, it) => sum + (pkg.my_roles.includes('production') ? (it.production_duration_seconds ?? 0) : pkg.my_roles.includes('qc') ? (it.qc_duration_seconds ?? 0) : pkg.my_roles.includes('qa') ? (it.qa_duration_seconds ?? 0) : 0), 0); return seconds > 0 ? `${String(Math.floor(seconds / 3600)).padStart(2, '0')}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m ${String(Math.floor(seconds % 60)).padStart(2, '0')}s` : 'â€”'; })()}</span></div></div><div><span className="operations-status">{label(pkg.display_stage ?? pkg.current_stage)}</span>{!isFeedbackRework&&completedPackage&&<button type="button" className="operations-button secondary" style={{marginLeft:8,padding:'6px 10px'}} aria-label={`${showPackageDetails?'Hide':'Show'} completed work for ${pkg.area_name}`} aria-expanded={showPackageDetails} onClick={()=>setExpandedDeliveredPackages(prev=>({...prev,[pkg.id]:!prev[pkg.id]}))}>{showPackageDetails?<><EyeOff size={16}/> Hide</>:<><Eye size={16}/> View</>}</button>}</div></div>
+          {showPackageDetails&&<>
+          {pkg.has_items && !!pkg.items?.length && !(pkg.lot_batch === 'CLD_IMPORT' && pkg.package_code.startsWith('CENTRELINE_M_') && !pkg.rework_cycle_id) && !cycleBlockShown && <AssignmentReviewControls packageId={pkg.id} items={pkg.items} myUserId={user?.id??0} onChanged={load} />}
+          {pkg.instructions&&<div className="operations-instructions"><strong>Instructions:</strong> {pkg.instructions}</div>}
+          {isFeedbackRework&&!pkg.has_items&&!legacyHistoryStarted&&<div className="operations-note" role="status">{isAdditionalScope?'Preparing file tracking from the approved allocation. The assigned Team Lead must open this project for older unstarted packages.':"Preparing this rework package's existing original files automatically. If file initialization fails, the error appears above; no files are invented."}</div>}
+          {isFeedbackRework&&!pkg.has_items&&legacyHistoryStarted&&<div className="operations-instructions" role="status"><strong>Existing rework history preserved.</strong> This package has already started on the older workflow; it will not be converted automatically.</div>}
+          <div className="operations-progress"><span style={{width:`${Math.min(100,pkg.progress_percent)}%`}}/></div><div className="operations-project-meta"><span>Assigned: {pkg.quantity??'â€”'} {pkg.quantity_unit}</span><span>Completed: {pkg.cumulative_completed} {pkg.quantity_unit}</span><span>Remaining: {pkg.remaining_quantity} {pkg.quantity_unit}</span><span>Progress: {pkg.progress_percent}%</span><span>Files: {pkg.has_items?(pkg.files_expected??0):pkg.files_completed}</span>{pkg.has_items&&<span>Completed Files: {pkg.files_production_done??0} of {pkg.files_expected??0}</span>}</div>
+          {pkg.has_items
+            ? <div className="operations-project-meta">
+                <span>Production: {(pkg.item_assignees?.production??[]).map(u=>u.full_name).filter(Boolean).join(', ')||'â€”'}</span>
+                <span>QC: {(pkg.item_assignees?.qc??[]).map(u=>u.full_name).filter(Boolean).join(', ')||'â€”'}</span>
+                <span>QA: {(pkg.item_assignees?.qa??[]).map(u=>u.full_name).filter(Boolean).join(', ')||'â€”'}</span>
+              </div>
+            : pkg.assignments&&<div className="operations-project-meta"><span>Production: {pkg.assignments.production?.full_name||'â€”'}</span><span>QC: {pkg.assignments.qc?.full_name||'â€”'}</span><span>QA: {pkg.assignments.qa?.full_name||'â€”'}</span></div>}
+          {pkg.has_items&&!!pkg.items?.length&&<div className="operations-item-list"><strong>Assigned Files</strong>
+            {pkg.items.map(it=><div className="operations-item-block" key={it.work_package_item_id}>
+              <div className="operations-item-row">
+                <span><strong>{it.item_number}</strong>{it.item_name?` â€” ${it.item_name}`:''}</span>
+                <span>Planned: {it.planned_quantity??'â€”'} {it.planned_unit||''}</span>
+                <span>Supply: {it.supply_date||'â€”'}</span>
+                <span>Prod target: {it.production_target_date||'â€”'}</span>
+                <span className="operations-status">{label(it.production_status)}</span>
+                <span className="operations-status">QC: {label(it.qc_status)}</span>
+                <span className="operations-status">QA: {label(it.qa_status)}</span>
+              </div>
+              <ItemStageActivityControls
+                item={it}
+                myUserId={user?.id??0}
+                siblings={(pkg.items??[]).map(s=>({work_package_item_id:s.work_package_item_id,item_number:s.item_number}))}
+                onChanged={load}
+                compact
+              />
+            </div>)}
+            <div className="operations-actions"><Link className="operations-button secondary" to={`/production-tracking?project=${selected.project_id}`}>Open Production Tracking</Link></div>
+          </div>}
+          {pkg.has_items&&(selected.can_allocate_work||selected.can_manage_team||(isAdditionalScope&&!!selected.rework&&selected.rework.cycle_id===pkg.rework_cycle_id&&(selected.my_roles.includes('project_manager')||selected.my_roles.includes('team_leader'))))&&<div className="operations-readiness">
+            <strong>Delivery readiness: </strong>
+            {(() => {
+              const total=pkg.files_expected??0
+              const qaPassed=pkg.files_qa_passed??0
+              const eligible=pkg.ready_eligible??(total>0&&qaPassed===total)
+              const confirmed=!!pkg.ready_for_delivery
+              const delivered=!!pkg.delivered
+              return <>
+                <span className={`operations-status ${delivered||confirmed?'success':eligible?'success':'warning'}`}>
+                  {delivered?'DELIVERED':confirmed?'READY CONFIRMED':eligible?'READY FOR DELIVERY':'NOT READY FOR DELIVERY'}
+                </span>
+                <span>Total files: {total} Â· Production completed: {pkg.files_production_done??0} Â· QC passed: {pkg.files_qc_passed??0} Â· QA passed: {qaPassed}</span>
+                {delivered&&<span>Delivered {pkg.delivered_at?pkg.delivered_at.slice(0,16).replace('T',' '):''}</span>}
+                {/* Ready is an explicit step; once confirmed it is replaced by the explicit Deliver action. */}
+                {eligible&&!confirmed&&!delivered&&<button type="button" className="operations-button success" disabled={busy} onClick={()=>action(`/operations/workflow/ortho/work-packages/${pkg.id}/ready-for-delivery`,undefined,'Ready for Delivery confirmed. The Project Manager was notified.')}>Mark Ready for Delivery</button>}
+                
+              </>
+            })()}
+          </div>}
+          {pkg.can_daily_activity&&!requireFileTracking&&<div className="operations-daily-form"><label className="operations-field"><span>Work Type / Task</span><input value={d.work_type} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,work_type:e.target.value}}))} placeholder="Production"/></label><label className="operations-field"><span>Today's Quantity *</span><input type="number" min="0" step="0.001" value={d.quantity_completed} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,quantity_completed:e.target.value}}))}/></label><label className="operations-field"><span>Files Completed</span><input type="number" min="0" value={d.files_completed} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,files_completed:e.target.value}}))}/></label><label className="operations-field"><span>Hours</span><input type="number" min="0" step="0.25" value={d.hours_spent} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,hours_spent:e.target.value}}))}/></label><label className="operations-field"><span>Status</span><select value={d.status} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,status:e.target.value}}))}><option value="on_track">On Track</option><option value="at_risk">At Risk</option><option value="blocked">Blocked</option><option value="completed">Completed</option></select></label><label className="operations-field"><span>Issue / Blocker</span><input value={d.blockers} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,blockers:e.target.value}}))}/></label><label className="operations-field"><span>Remarks</span><input value={d.remarks} onChange={e=>setDaily(v=>({...v,[pkg.id]:{...d,remarks:e.target.value}}))}/></label><div className="operations-actions"><button type="button" className="operations-button" disabled={busy} onClick={()=>submitDaily(pkg)}>Update Daily Activity</button>{pkg.can_complete_production&&<button type="button" className="operations-button success" disabled={busy} onClick={()=>productionComplete(pkg)}>Complete Production</button>}</div></div>}
+          <div className="operations-actions">{!pkg.has_items&&!requireFileTracking&&pkg.can_qc&&<><button className="operations-button success" disabled={busy} onClick={()=>review(pkg,'qc','approve')}>QC Approve â†’ QA</button><button className="operations-button danger" disabled={busy} onClick={()=>review(pkg,'qc','reject')}>QC Reject â†’ Rework</button></>}{!pkg.has_items&&!requireFileTracking&&pkg.can_qa&&<><button className="operations-button success" disabled={busy} onClick={()=>review(pkg,'qa','approve')}>QA Approve â†’ Delivery</button><button className="operations-button danger" disabled={busy} onClick={()=>review(pkg,'qa','reject')}>QA Reject â†’ Rework</button></>}{pkg.can_deliver&&(!requireFileTracking||isAdditionalScope)&&<button className="operations-button success" disabled={busy} onClick={()=>deliver(pkg)}><Truck size={15}/> Mark Delivered</button>}</div>
+          {!!pkg.daily_updates.length&&<div className="operations-daily-history"><strong>Daily Activity</strong>{pkg.daily_updates.slice().reverse().map(row=><div key={row.id}><span>{row.update_date} Â· {row.work_type||'Production'} Â· {row.quantity_completed} {pkg.quantity_unit} Â· {row.files_completed} files Â· {row.hours_spent??0} h Â· {label(row.status)}</span><small>{row.blockers?`Blocker: ${row.blockers} Â· `:''}{row.remarks||''}</small></div>)}</div>}
+          {!!pkg.review_history.length&&<div className="operations-review-history"><strong>QC / QA History:</strong> {pkg.review_history.map((r,i)=><span key={`${r.review_type}-${r.attempt_no}-${i}`}> {r.review_type.toUpperCase()} #{r.attempt_no} {label(r.decision)}{r.comments?` â€” ${r.comments}`:''};</span>)}</div>}
+          </>}
+        </article>}
+        const fbPkgs=selected.packages.filter(p=>p.client_feedback_rework===true)
+        if(!fbPkgs.length)return <div className="operations-daily-list">{selected.packages.map(renderPkg)}</div>
+        const originals=selected.packages.filter(p=>!p.rework_cycle_id&&(p.delivered===true||p.current_stage==='delivered'))
+        const originalIds=new Set(originals.map(p=>p.id))
+        const active=selected.packages.filter(p=>!originalIds.has(p.id))
+        const live=fbPkgs.flatMap(p=>(p.items??[]).filter(i=>i.is_active!==false))
+        const awaiting={prod:live.filter(i=>i.production_status!=='completed').length,qc:live.filter(i=>i.production_status==='completed'&&i.qc_status!=='passed').length,qa:live.filter(i=>i.qc_status==='passed'&&i.qa_status!=='passed').length,del:fbPkgs.filter(p=>!(p.delivered||p.current_stage==='delivered')).length}
+        const rw=selected.rework
+        return <>
+          <div className="operations-instructions"><strong>Client Rework{rw?` Â· Cycle #${rw.cycle_number}`:''}</strong> Â· Project {selected.project_code} Â· Client ID {selected.client_code||'â€”'}{(rw?.client_feedback||rw?.reason)?<> Â· Reason: {rw?.client_feedback||rw?.reason}</>:null}
+            <div className="operations-project-meta"><span>Team Lead: {rw?.team_leader_name||'â€”'}</span><span>Allocated packages: {fbPkgs.length}</span><span>Files awaiting Production: {awaiting.prod}</span><span>QC: {awaiting.qc}</span><span>QA: {awaiting.qa}</span><span>Delivery: {awaiting.del} pkg</span>{rw&&<span>Status: {label(rw.status)}</span>}</div>
+            <small>Production at 100% does not mean the rework cycle is complete â€” QC, QA and Delivery are still required.</small></div>
+          {rw&&rw.cycle_type!=='APPROVED_CHANGE_REQUEST'&&(selected.my_roles.includes('team_leader')||selected.my_roles.includes('project_manager'))&&<CLDGroupDeliveryControls projectId={selected.project_id} sourceName={null} title={`Client Rework Cycle #${rw.cycle_number} â€” ${live.length} file(s)`} reworkCycleId={rw.cycle_id} items={live} onChanged={load} />}
+          <div className="operations-daily-list">{active.map(renderPkg)}</div>
+          {!!originals.length&&<details className="operations-legacy" style={{marginTop:12}}><summary><strong>Original Delivered Work ({originals.length}) â€” read-only history</strong></summary><div className="operations-daily-list">{originals.map(renderPkg)}</div></details>}
+        </>
+      })()}
+      </section>}
+    </>}
+  </div>
+}
+
+// BD feedback only: single or multiple original packages, one atomic request.
+function BDFeedbackBulkAllocation({project,rw,busy,setBusy,onAllocated,onError}:{project:Project;rw:Rework;busy:boolean;setBusy:(value:boolean)=>void;onAllocated:(count:number)=>void;onError:(message:string)=>void}){
+  const [ids,setIds]=useState<number[]>([])
+  const [search,setSearch]=useState('')
+  const [quantities,setQuantities]=useState<Record<number,string>>({})
+  const [date,setDate]=useState('')
+  const [instructions,setInstructions]=useState('')
+  const [assignees,setAssignees]=useState({production:'',qc:'',qa:''})
+  const [singleDetails,setSingleDetails]=useState<{package_code?:string;area_name?:string;quantity_unit?:string;correction_reason:string}>({correction_reason:''})
+  const [submittedIds,setSubmittedIds]=useState<number[]>([])
+  const allocated=new Set([...submittedIds,...project.packages.filter(p=>p.rework_cycle_id===rw.cycle_id&&p.rework_of_package_id!=null).map(p=>p.rework_of_package_id)])
+  const available=rw.original_packages.filter(p=>!allocated.has(p.id)&&p.bd_bulk_ineligible_reason===null)
+  const chosen=available.filter(p=>ids.includes(p.id))
+  const single=chosen.length===1?chosen[0]:null
+  const visible=rw.original_packages.filter(p=>`${p.area_name} ${p.package_code}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const eligibleVisible=visible.filter(p=>available.some(a=>a.id===p.id))
+  const allVisible=eligibleVisible.length>0&&eligibleVisible.every(p=>ids.includes(p.id))
+  const roles=['production','qc','qa'] as const
+  const members={production:uniqMembers(project.members,'production'),qc:uniqMembers(project.members,'qc'),qa:uniqMembers(project.members,'qa')}
+  const key={production:'production_user_id',qc:'qc_user_id',qa:'qa_user_id'} as const
+  const reuse=rw.team_mode==='reuse'
+  const qty=(p:ReworkSource)=>quantities[p.id]??(p.quantity==null?'':String(p.quantity))
+  const unit=(p:ReworkSource)=>single&&single.id===p.id?(singleDetails.quantity_unit??p.quantity_unit??''):(p.quantity_unit||'')
+  const code=single?(singleDetails.package_code??single.package_code):''
+  const area=single?(singleDetails.area_name??single.area_name):''
+  const edited=!!single&&(code.trim().toLowerCase()!==single.package_code.trim().toLowerCase()||area.trim().toLowerCase()!==single.area_name.trim().toLowerCase()||unit(single)!==(single.quantity_unit||''))
+  const resolveAssignee=(p:ReworkSource,role:typeof roles[number])=>{
+    const explicit=Number(assignees[role])
+    if(explicit&&members[role].some(m=>m.user_id===explicit))return explicit
+    if(!assignees[role]&&reuse&&p.carry_forward[role]&&members[role].some(m=>m.user_id===p[key[role]]))return p[key[role]]??null
+    if(!assignees[role]&&members[role].length===1)return members[role][0].user_id
+    return null
+  }
+  const totals=new Map<string,number>()
+  chosen.forEach(p=>totals.set(unit(p),(totals.get(unit(p))??0)+(Number(qty(p))||0)))
+  const valid=chosen.length>0&&chosen.length<=500&&!!date&&!!instructions.trim()&&chosen.every(p=>Number.isFinite(Number(qty(p)))&&Number(qty(p))>0&&!!unit(p).trim()&&roles.every(role=>resolveAssignee(p,role)!=null))&&(!single||!!code.trim()&&!!area.trim())&&(!reuse||!edited||!!singleDetails.correction_reason.trim())
+  const changeIds=(next:number[])=>{setIds(next);setSingleDetails({correction_reason:''})}
+  async function submit(e:FormEvent){
+    e.preventDefault();if(busy||!valid)return
+    setBusy(true);onError('')
+    try{
+      const payload=chosen.map(p=>({rework_of_package_id:p.id,package_code:single?code:p.package_code,area_name:single?area:p.area_name,quantity:Number(qty(p)),quantity_unit:unit(p),target_date:date,instructions:instructions.trim(),production_user_id:resolveAssignee(p,'production'),qc_user_id:resolveAssignee(p,'qc'),qa_user_id:resolveAssignee(p,'qa'),correction_reason:reuse&&edited?singleDetails.correction_reason.trim():null}))
+      const result=await apiFetch<{allocated_count:number}>(`/operations/workflow/ortho/rework-cycles/${rw.cycle_id}/work-packages/bulk`,{method:'POST',body:JSON.stringify(payload)})
+      setSubmittedIds(prev=>Array.from(new Set([...prev,...chosen.map(p=>p.id)])));changeIds([]);setQuantities({});setInstructions('');onAllocated(result.allocated_count)
+    }catch(err){onError(err instanceof Error?err.message:'Unable to allocate the selected rework packages. Refresh before retrying if the connection was interrupted.')}
+    finally{setBusy(false)}
+  }
+  const tableHeaderStyle={textAlign:'left' as const,padding:'10px 12px',whiteSpace:'nowrap' as const,background:'#edf5f5',color:'#27485c',fontSize:11,fontWeight:700,position:'sticky' as const,top:0,zIndex:1}
+  const tableCellStyle={padding:'7px 12px',verticalAlign:'middle' as const,borderBottom:'1px solid #dce7ed',fontSize:13}
+  const fieldGridStyle={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 180px),1fr))',gap:12,alignItems:'start' as const,minWidth:0}
+  const selectedHidden=chosen.filter(p=>!visible.some(v=>v.id===p.id)).length
+  return <section className="operations-panel"><header><div><span className="operations-kicker">TEAM LEAD Â· REWORK ALLOCATION Â· CYCLE #{rw.cycle_number}</span><h2>Allocate Rework Files</h2><p>Select one or multiple original delivered work packages. Each keeps its own code, area, quantity and unit unless corrected below. Assigned files appear automatically in the normal work controls.</p></div></header>
+    <form className="operations-form-grid" onSubmit={submit} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:14,minWidth:0}}>
+      <div style={{display:'grid',gap:10,minWidth:0}}>
+        <label className="operations-field"><span>Original Work Packages</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search files or package codes" disabled={busy}/></label>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:10,padding:'8px 12px',background:'#f0f7f7',border:'1px solid #d6e4e7',borderRadius:8}}>
+          <label className="operations-check" style={{display:'inline-flex',alignItems:'center',gap:8,margin:0}}><input type="checkbox" checked={allVisible} disabled={busy||!eligibleVisible.length} onChange={e=>changeIds(e.target.checked?Array.from(new Set([...ids,...eligibleVisible.map(p=>p.id)])):ids.filter(id=>!eligibleVisible.some(p=>p.id===id)))}/><span>{search.trim()?'Select All Matching Files':'Select All Files'}</span></label>
+          <strong>{chosen.length} of {available.length} available selected</strong>
+        </div>
+        <div style={{maxHeight:400,overflow:'auto',border:'1px solid #d6e4ef',borderRadius:10,minWidth:0}}>
+          <table aria-label="Original work packages for client rework" style={{width:'100%',minWidth:880,borderCollapse:'separate',borderSpacing:0,tableLayout:'fixed',textAlign:'left'}}>
+            <colgroup><col style={{width:48}}/><col style={{width:'28%'}}/><col style={{width:'19%'}}/><col style={{width:'12%'}}/><col style={{width:'15%'}}/><col style={{width:70}}/><col/></colgroup>
+            <thead><tr><th scope="col" style={{...tableHeaderStyle,textAlign:'center',padding:'10px 4px'}}>Select</th><th scope="col" style={tableHeaderStyle}>Code</th><th scope="col" style={tableHeaderStyle}>Area (Package)</th><th scope="col" style={{...tableHeaderStyle,textAlign:'right'}}>Original Qty</th><th scope="col" style={{...tableHeaderStyle,textAlign:'right'}}>Planned Qty</th><th scope="col" style={tableHeaderStyle}>Unit</th><th scope="col" style={tableHeaderStyle}>Status</th></tr></thead>
+            <tbody>
+              {visible.map(p=>{const assigned=allocated.has(p.id);const eligible=available.some(a=>a.id===p.id);const checked=eligible&&ids.includes(p.id);return <tr key={p.id} style={{background:checked?'#e7f5f1':assigned?'#f3f6f8':'transparent',opacity:eligible?1:0.72}}>
+                <td style={{...tableCellStyle,textAlign:'center',padding:'7px 4px'}}><input aria-label={`Select ${p.area_name}`} type="checkbox" checked={checked} disabled={busy||!eligible} onChange={e=>changeIds(e.target.checked?[...ids,p.id]:ids.filter(id=>id!==p.id))} style={{width:16,height:16,margin:0,accentColor:'#008b80',verticalAlign:'middle'}}/></td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere'}}>{p.package_code}</td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere',fontWeight:600}}>{p.area_name}</td>
+                <td style={{...tableCellStyle,textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{p.quantity??'â€”'}</td>
+                <td style={{...tableCellStyle,textAlign:'right'}}>{checked?<input aria-label={`Quantity for ${p.area_name}`} type="number" min="0.000001" step="any" value={qty(p)} disabled={busy} onChange={e=>setQuantities(prev=>({...prev,[p.id]:e.target.value}))} required style={{width:'100%',minWidth:0,maxWidth:150,boxSizing:'border-box',height:34,minHeight:34,padding:'5px 8px',border:'1px solid #a9c9d4',borderRadius:6,background:'#fff',textAlign:'right',fontVariantNumeric:'tabular-nums'}}/>:<span style={{color:'#708394'}}>â€”</span>}</td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere'}}>{unit(p)||'â€”'}</td>
+                <td style={{...tableCellStyle,overflowWrap:'anywhere'}}><span style={{display:'inline-block',padding:'3px 8px',borderRadius:6,background:eligible?'#e4f3ee':'#e9eef2',color:eligible?'#176653':'#516477',fontSize:11,fontWeight:600}}>{assigned?'âœ“ Assigned':!eligible?(p.bd_bulk_ineligible_reason||'Unavailable'):checked?'Selected':'Available'}</span></td>
+              </tr>})}
+              {!visible.length&&<tr><td colSpan={7} style={{...tableCellStyle,textAlign:'center'}}>No matching original work packages.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        {!available.length&&<div className="operations-note" role="status">No eligible unallocated original packages remain in this cycle.</div>}
+        <div className="operations-note" role="status" style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8}}><strong>{chosen.length} selected{selectedHidden?` (${selectedHidden} outside search)`:''}</strong><span><strong>Total selected quantity: </strong>{chosen.length?Array.from(totals).map(([u,q])=>`${q.toLocaleString('en-US',{maximumFractionDigits:6})} ${u||'(unit required)'}`).join(' + '):'0'}</span></div>
+      </div>
+      {single&&<div style={fieldGridStyle}><label className="operations-field"><span>Code *</span><input value={code} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,package_code:e.target.value}))} required/></label><label className="operations-field"><span>Area *</span><input value={area} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,area_name:e.target.value}))} required/></label><label className="operations-field"><span>Unit *</span><input value={unit(single)} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,quantity_unit:e.target.value}))} required/></label>{reuse&&edited&&<label className="operations-field"><span>Correction reason *</span><input value={singleDetails.correction_reason} disabled={busy} onChange={e=>setSingleDetails(s=>({...s,correction_reason:e.target.value}))} required/></label>}</div>}
+      <div style={{display:'grid',gap:10,minWidth:0,borderTop:'1px solid #dce7ed',paddingTop:12}}>
+        <strong>Assignment Details</strong>
+        <div style={fieldGridStyle}>
+          <label className="operations-field"><span>Team Lead</span><input value={rw.team_leader_name??''} readOnly/></label>
+          <label className="operations-field"><span>Target Date *</span><input type="date" value={date} disabled={busy} onChange={e=>setDate(e.target.value)} required/></label>
+          {roles.map(role=><label className="operations-field" key={role}><span>{role.toUpperCase()} *</span><select value={assignees[role]} disabled={busy} onChange={e=>setAssignees(prev=>({...prev,[role]:e.target.value}))}><option value="">{reuse?'Carry original if still on team (or sole team member)':members[role].length===1?`Default: ${members[role][0].full_name}`:'Select employee'}</option>{members[role].map(m=><option key={m.user_id} value={m.user_id}>{m.employee_id?`${m.employee_id} Â· `:''}{m.full_name}</option>)}</select></label>)}
+        </div>
+        {!!chosen.length&&roles.some(role=>chosen.some(p=>resolveAssignee(p,role)==null))&&<div className="operations-note">Choose an eligible employee for each missing role. A common selection applies to every selected package.</div>}
+        <label className="operations-field"><span>Rework Instructions *</span><textarea value={instructions} disabled={busy} onChange={e=>setInstructions(e.target.value)} required placeholder="What must be corrected in these files" style={{width:'100%',boxSizing:'border-box'}}/></label>
+        {chosen.length>500&&<div className="operations-note">Select at most 500 packages in a single allocation.</div>}
+        <div className="operations-actions" style={{display:'flex',justifyContent:'flex-end'}}><button className="operations-button" disabled={busy||!valid}>{busy?'Assigningâ€¦':`Assign ${chosen.length||''} ${chosen.length===1?'File':'Files'} & Notify`}</button></div>
+      </div>
+    </form></section>
+}
+
+========== backend/app/modules/operations/schemas.py ==========
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.core.departments import SUPPORTED_DEPARTMENTS, normalize_department_code
+from app.modules.commercial.schemas import ProjectCommercialInput
+
+
+BDStage = Literal[
+    "opportunity",
+    "technical_sample",
+    "client_review",
+    "revision",
+    "accepted",
+    "finance_handoff",
+    "project_linked",
+    "production",
+    "delivery_ready",
+    "delivered",
+    "closed",
+]
+OrthoMemberRole = Literal["project_manager", "team_leader", "production", "qc", "qa"]
+ReviewDecision = Literal["approve", "reject"]
+WorkAction = Literal["start", "pause", "resume", "complete"]
+
+
+class WorkflowDepartmentChange(BaseModel):
+    performing_department_code: str
+    project_manager_id: int = Field(gt=0)
+    reason: str = Field(min_length=5, max_length=1000)
+
+    @field_validator("performing_department_code")
+    @classmethod
+    def validate_department(cls, value: str) -> str:
+        normalized = normalize_department_code(value)
+        if normalized is None:
+            raise ValueError("Select a supported performing department")
+        return normalized
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 5:
+            raise ValueError("Enter a reason of at least five characters")
+        return value
+
+
+class BDOpportunityCreate(BaseModel):
+    title: str = Field(min_length=3, max_length=255)
+    client_id: int | None = None
+    client_name: str | None = Field(default=None, max_length=255)
+    requirement: str = Field(min_length=5, max_length=10000)
+    service_type: str = Field(default="ortho_lidar", min_length=2, max_length=80)
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    expected_value: Decimal | None = Field(default=None, ge=0)
+    expected_start_date: date | None = None
+    expected_delivery_date: date | None = None
+
+
+class BDStageUpdate(BaseModel):
+    stage: BDStage
+    comments: str | None = Field(default=None, max_length=5000)
+    technical_sample_notes: str | None = Field(default=None, max_length=5000)
+    client_feedback: str | None = Field(default=None, max_length=5000)
+
+
+class BDProjectLink(BaseModel):
+    project_id: int | None = None
+    project_code: str | None = Field(default=None, max_length=80)
+    project_manager_id: int | None = Field(default=None, gt=0)
+    comments: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("project_code")
+    @classmethod
+    def normalize_project_code(cls, value: str | None) -> str | None:
+        return value.strip() if value else None
+
+
+class BDProjectManagerUpdate(BaseModel):
+    project_manager_id: int = Field(gt=0)
+    comments: str | None = Field(default=None, max_length=5000)
+
+
+class OrthoProjectActivate(BaseModel):
+    project_id: int | None = None
+    project_code: str | None = Field(default=None, max_length=80)
+    opportunity_id: int | None = None
+    total_area: Decimal | None = Field(default=None, ge=0)
+    area_unit: str = Field(default="ha", min_length=1, max_length=30)
+    scope_text: str | None = Field(default=None, max_length=10000)
+    planned_hours: Decimal | None = Field(default=None, ge=0)
+    target_value: Decimal | None = Field(default=None, ge=0)
+
+
+class OrthoMemberUpsert(BaseModel):
+    user_id: int | None = None
+    employee_name: str | None = Field(default=None, max_length=255)
+    employee_email: str | None = Field(default=None, max_length=255)
+    member_role: OrthoMemberRole
+    is_active: bool = True
+    send_email: bool = True
+
+    @field_validator("employee_name", "employee_email")
+    @classmethod
+    def normalize_identity_text(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        return value or None
+
+
+class OrthoTeamSetup(BaseModel):
+    team_leader_user_id: int = Field(gt=0)
+    production_user_id: int = Field(gt=0)
+    qc_user_id: int = Field(gt=0)
+    qa_user_id: int = Field(gt=0)
+    apply_to_unassigned_packages: bool = True
+
+
+class OrthoWorkPackageCreate(BaseModel):
+    package_code: str = Field(min_length=1, max_length=120)
+    package_name: str = Field(min_length=1, max_length=255)
+    area: Decimal | None = Field(default=None, ge=0)
+    area_unit: str = Field(default="ha", min_length=1, max_length=30)
+    target_hours: Decimal | None = Field(default=None, ge=0)
+    team_leader_user_id: int | None = None
+    production_user_id: int | None = None
+    qc_user_id: int | None = None
+    qa_user_id: int | None = None
+
+    @field_validator("package_code", "package_name", "area_unit")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class OrthoWorkPackageAssignments(BaseModel):
+    team_leader_user_id: int | None = None
+    production_user_id: int | None = None
+    qc_user_id: int | None = None
+    qa_user_id: int | None = None
+
+
+
+
+class OrthoDailyUpdateRequest(BaseModel):
+    update_date: date | None = None
+    achieved_area: Decimal | None = Field(default=None, ge=0)
+    progress_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    hours_spent: Decimal | None = Field(default=None, ge=0)
+    status: Literal["on_track", "at_risk", "blocked", "completed"] = "on_track"
+    blockers: str | None = Field(default=None, max_length=5000)
+    remarks: str | None = Field(default=None, max_length=5000)
+
+
+class OrthoWorkActionRequest(BaseModel):
+    action: WorkAction
+
+
+class OrthoReviewRequest(BaseModel):
+    decision: ReviewDecision
+    comments: str | None = Field(default=None, max_length=5000)
+
+
+class OrthoDeliveryRequest(BaseModel):
+    remarks: str | None = Field(default=None, max_length=5000)
+
+
+# V8 authoritative BD -> Finance -> Ortho workflow schemas.
+class WorkflowProjectCreate(BaseModel):
+    client_id: int = Field(gt=0)
+    project_code: str = Field(min_length=2, max_length=80)
+    project_name: str = Field(min_length=2, max_length=255)
+    start_date: date
+    end_date: date
+    scope_text: str = Field(min_length=2, max_length=10000)
+    quantity: Decimal | None = Field(default=None, ge=0)
+    quantity_unit: str = Field(default="unit", min_length=1, max_length=30)
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    # Which technical department performs this project. Drives PM role, project-team department
+    # matching and dashboard routing across the one shared operational workflow. Defaults to Ortho
+    # (the proven template department) for legacy callers that do not yet send it.
+    performing_department_code: str = Field(default="ortho", min_length=2, max_length=30)
+    commercial_value: Decimal | None = Field(default=None, ge=0)
+    currency: str = Field(default="INR", min_length=2, max_length=12)
+    po_wo_number: str | None = Field(default=None, max_length=160)
+    attachment_references: list[str] = Field(default_factory=list, max_length=20)
+    description: str | None = Field(default=None, max_length=5000)
+    # Initial Commercial & Billing Details (Revision 1). Saved in the SAME transaction as the project, so a
+    # project can never be created while its Revision 1 silently fails. Omitted only by legacy clients.
+    commercial: ProjectCommercialInput | None = None
+
+    @field_validator("project_code", mode="before")
+    @classmethod
+    def normalize_workflow_project_code(cls, value):
+        if not isinstance(value, str):
+            return value
+        value = value.strip().upper()
+        allowed = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/. " )
+        if not value or any(char not in allowed for char in value):
+            raise ValueError("Project ID may contain letters, numbers, spaces, hyphen, underscore, slash or dot")
+        return value
+
+    @field_validator("project_name", "scope_text", "quantity_unit", "currency", "po_wo_number", "description", mode="before")
+    @classmethod
+    def strip_workflow_project_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @field_validator("performing_department_code", mode="before")
+    @classmethod
+    def normalize_workflow_performing_department(cls, value):
+        code = normalize_department_code(value if isinstance(value, str) else None)
+        if code is None:
+            raise ValueError(f"Performing Department must be one of: {', '.join(SUPPORTED_DEPARTMENTS)}")
+        return code
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        if self.end_date < self.start_date:
+            raise ValueError("Project end date cannot be earlier than project start date")
+        return self
+
+    @field_validator("attachment_references")
+    @classmethod
+    def normalize_attachment_references(cls, value):
+        cleaned = [str(item).strip() for item in (value or []) if str(item).strip()]
+        if any(len(item) > 1000 for item in cleaned):
+            raise ValueError("Each attachment reference must be 1000 characters or fewer")
+        return list(dict.fromkeys(cleaned))
+
+
+class WorkflowFinanceReview(BaseModel):
+    decision: Literal["approve", "return"]
+    feedback: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("feedback", mode="before")
+    @classmethod
+    def strip_feedback(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @model_validator(mode="after")
+    def require_return_feedback(self):
+        if self.decision == "return" and not self.feedback:
+            raise ValueError("Finance feedback is mandatory when returning a project")
+        return self
+
+
+class WorkflowPMAssignment(BaseModel):
+    project_manager_id: int = Field(gt=0)
+
+
+class ProjectProjectionInput(BaseModel):
+    """Optional manager projection captured with Save & Notify Team (or a later revision)."""
+
+    estimation_mode: Literal["total", "role_wise"]
+    estimated_total_hours: float | None = Field(default=None, gt=0, le=1_000_000)
+    production_hours: float | None = Field(default=None, ge=0, le=1_000_000)
+    qc_hours: float | None = Field(default=None, ge=0, le=1_000_000)
+    qa_hours: float | None = Field(default=None, ge=0, le=1_000_000)
+    daily_working_hours: float = Field(gt=0, le=24)
+    revision_reason: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("revision_reason", mode="before")
+    @classmethod
+    def strip_projection_reason(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @model_validator(mode="after")
+    def require_mode_hours(self):
+        if self.estimation_mode == "total":
+            if not self.estimated_total_hours or self.estimated_total_hours <= 0:
+                raise ValueError("Total-hours projection requires estimated total project hours greater than zero")
+        else:
+            total = (self.production_hours or 0) + (self.qc_hours or 0) + (self.qa_hours or 0)
+            if total <= 0:
+                raise ValueError("Role-wise projection requires at least one role hours value greater than zero")
+        return self
+
+
+class WorkingHourCorrectionInput(BaseModel):
+    """Authorised correction of one recorded working-hour record (append-only)."""
+
+    source: Literal["item_activity", "work_session"]
+    record_id: int = Field(gt=0)
+    corrected_hours: float = Field(gt=0)
+    remarks: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("remarks")
+    @classmethod
+    def strip_correction_remarks(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if len(cleaned) < 3:
+            raise ValueError("Correction remarks are required")
+        return cleaned
+
+
+class WorkflowTeamSetup(BaseModel):
+    team_leader_user_id: int = Field(gt=0)
+    production_user_ids: list[int] = Field(min_length=1, max_length=500)
+    qc_user_ids: list[int] = Field(min_length=1, max_length=500)
+    qa_user_ids: list[int] = Field(min_length=1, max_length=500)
+    # Optional Project Projections section; team assignment works normally when omitted.
+    projection: ProjectProjectionInput | None = None
+
+    @field_validator("production_user_ids", "qc_user_ids", "qa_user_ids")
+    @classmethod
+    def unique_workflow_team_ids(cls, value):
+        return list(dict.fromkeys(value or []))
+
+
+class WorkflowReworkTeamConfirm(BaseModel):
+    """Project Manager confirms the team for an open rework cycle: reuse the current team or adjust it."""
+
+    mode: Literal["reuse", "adjust"]
+    team_leader_user_id: int | None = Field(default=None, gt=0)
+    production_user_ids: list[int] = Field(default_factory=list, max_length=500)
+    qc_user_ids: list[int] = Field(default_factory=list, max_length=500)
+    qa_user_ids: list[int] = Field(default_factory=list, max_length=500)
+    remarks: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("production_user_ids", "qc_user_ids", "qa_user_ids")
+    @classmethod
+    def unique_rework_team_ids(cls, value):
+        return list(dict.fromkeys(value))
+
+
+class WorkflowWorkAllocation(BaseModel):
+    package_code: str = Field(min_length=1, max_length=120)
+    area_name: str = Field(min_length=1, max_length=255)
+    quantity: Decimal = Field(gt=0)
+    quantity_unit: str = Field(default="unit", min_length=1, max_length=30)
+    target_date: date
+    instructions: str = Field(min_length=1, max_length=5000)
+    production_user_id: int = Field(gt=0)
+    qc_user_id: int = Field(gt=0)
+    qa_user_id: int = Field(gt=0)
+
+    @field_validator("package_code", "area_name", "quantity_unit", "instructions", mode="before")
+    @classmethod
+    def strip_work_allocation_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class WorkflowReworkAllocation(BaseModel):
+    """Team Lead allocation for a rework cycle: a NEW package linked to its source (original) package.
+
+    Code, Area, unit and the Production / QC / QA assignees are optional. When a source package is selected (or is the
+    only original package of a reused team) and a field is omitted, it is carried forward from that package, so a reused
+    team never re-types the original work context. Quantity, Target Date and Instructions describe the new work.
+    """
+
+    rework_of_package_id: int | None = Field(default=None, gt=0)
+    package_code: str | None = Field(default=None, max_length=120)
+    area_name: str | None = Field(default=None, max_length=255)
+    quantity: Decimal = Field(gt=0)
+    quantity_unit: str | None = Field(default=None, max_length=30)
+    target_date: date
+    instructions: str = Field(min_length=1, max_length=5000)
+    production_user_id: int | None = Field(default=None, gt=0)
+    qc_user_id: int | None = Field(default=None, gt=0)
+    qa_user_id: int | None = Field(default=None, gt=0)
+    correction_reason: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("package_code", "area_name", "quantity_unit", "instructions", "correction_reason", mode="before")
+    @classmethod
+    def strip_rework_allocation_text(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+
+class WorkflowDailyActivity(BaseModel):
+    update_date: date | None = None
+    work_type: str = Field(default="Production", min_length=1, max_length=255)
+    quantity_completed: Decimal = Field(ge=0)
+    files_completed: int = Field(default=0, ge=0)
+    hours_spent: Decimal | None = Field(default=None, ge=0)
+    status: Literal["on_track", "at_risk", "blocked", "completed"] = "on_track"
+    blockers: str | None = Field(default=None, max_length=5000)
+    remarks: str | None = Field(default=None, max_length=5000)
+
+
+class WorkflowReviewRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+    comments: str | None = Field(default=None, max_length=5000)
+
+
+class WorkflowDeliveryRequest(BaseModel):
+    remarks: str | None = Field(default=None, max_length=5000)
+
+
+# --- V8.1 shared production tracking (additive payloads; existing payloads untouched) -----------
+class WorkflowStageUpdate(BaseModel):
+    """Generic status update for an optional additional stage (Import / DXF /
+    Inspection / Upload). Production / QC / QA / Delivery keep their own payloads."""
+
+    stage: Literal["import", "dxf", "inspection", "upload"]
+    status: str = Field(min_length=1, max_length=30)
+    remarks: str | None = Field(default=None, max_length=5000)
+    dxf_user_id: int | None = Field(default=None, gt=0)
+
+
+class WorkflowPackageGeneralUpdate(BaseModel):
+    """Team Lead / PM edits of non-quantity package context (Lot/Batch, Supply Date, Remarks).
+
+    A field sent as ``null`` is left unchanged; an empty string clears the value.
+    """
+
+    lot_batch: str | None = Field(default=None, max_length=120)
+    supply_date: date | None = None
+    remarks: str | None = Field(default=None, max_length=5000)
+
+
+class WorkflowOperationalCompletion(BaseModel):
+    completion_date: date
+    final_delivery_reference: str | None = Field(default=None, max_length=255)
+    remarks: str | None = Field(default=None, max_length=5000)
+
+
+class WorkflowFinanceClosure(BaseModel):
+    remarks: str = Field(min_length=2, max_length=5000)
+
+
+TechnicalDepartmentCode = Literal["ortho", "lidar", "civil", "laser_scanning", "bim", "mobile_mapping"]
+ProjectWorkstreamStatus = Literal["planned", "ready", "in_progress", "blocked", "completed"]
+
+
+class ProjectWorkstreamInput(BaseModel):
+    department_code: TechnicalDepartmentCode
+    project_manager_user_id: int = Field(gt=0)
+    sequence_order: int = Field(default=1, ge=1, le=50)
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+class ProjectWorkstreamConfig(BaseModel):
+    workstreams: list[ProjectWorkstreamInput] = Field(min_length=1, max_length=6)
+
+    @field_validator("workstreams")
+    @classmethod
+    def unique_departments(cls, value):
+        codes = [item.department_code for item in value]
+        if len(codes) != len(set(codes)):
+            raise ValueError("Each technical department can appear only once in a project")
+        return value
+
+
+class ProjectWorkstreamStatusUpdate(BaseModel):
+    status: ProjectWorkstreamStatus
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+# --- V8.2 optional FILE / TILE / ITEM tracking (additive payloads; existing payloads untouched) --
+class WorkflowItemEntry(BaseModel):
+    item_number: str = Field(min_length=1, max_length=120)
+    item_name: str | None = Field(default=None, max_length=255)
+    sequence_no: int | None = Field(default=None, ge=0)
+    planned_quantity: Decimal | None = Field(default=None, ge=0)
+    planned_unit: str | None = Field(default=None, max_length=30)
+    production_user_id: int | None = Field(default=None, gt=0)
+    qc_user_id: int | None = Field(default=None, gt=0)
+    qa_user_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("item_number", "item_name", "planned_unit", mode="before")
+    @classmethod
+    def strip_item_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class WorkflowItemsCreate(BaseModel):
+    items: list[WorkflowItemEntry] = Field(min_length=1, max_length=5000)
+
+
+class WorkflowItemsGenerate(BaseModel):
+    prefix: str = Field(default="FILE", min_length=1, max_length=40)
+    start: int = Field(default=1, ge=1)
+    count: int = Field(default=1, ge=1, le=5000)
+    padding: int = Field(default=3, ge=1, le=10)
+    extension: str | None = Field(default=None, max_length=16)
+
+
+class WorkflowItemsAssign(BaseModel):
+    item_ids: list[int] = Field(min_length=1, max_length=5000)
+    production_user_id: int | None = Field(default=None, gt=0)
+    qc_user_id: int | None = Field(default=None, gt=0)
+    qa_user_id: int | None = Field(default=None, gt=0)
+
+    @field_validator("item_ids")
+    @classmethod
+    def unique_item_ids(cls, value):
+        return list(dict.fromkeys(value))
+
+
+class WorkflowItemUpdate(BaseModel):
+    """Partial update: a field absent from the payload is left unchanged; an
+    explicitly ``null`` assignee clears the assignment (via model_fields_set)."""
+
+    item_number: str | None = Field(default=None, min_length=1, max_length=120)
+    item_name: str | None = Field(default=None, max_length=255)
+    planned_quantity: Decimal | None = Field(default=None, ge=0)
+    planned_unit: str | None = Field(default=None, max_length=30)
+    production_user_id: int | None = Field(default=None, gt=0)
+    qc_user_id: int | None = Field(default=None, gt=0)
+    qa_user_id: int | None = Field(default=None, gt=0)
+    is_active: bool | None = None
+
+
+class WorkflowItemActivityStart(BaseModel):
+    stage: Literal["production", "qc", "qa"]
+
+
+class WorkflowItemActivityStop(BaseModel):
+    """End a file stage session.
+
+    ``finalize`` distinguishes "SAVE DAILY PROGRESS" (end this work session only â€”
+    the physical file is NOT finished) from "COMPLETE PRODUCTION" (end the session
+    AND finalize the file so QC unlocks). QC/QA always finalize their decision.
+    """
+
+    status: str | None = Field(default=None, max_length=40)
+    quantity_completed: Decimal | None = Field(default=None, ge=0)
+    unit: str | None = Field(default=None, max_length=30)
+    files_completed: int | None = Field(default=None, ge=0)
+    remarks: str | None = Field(default=None, max_length=5000)
+    delay_category: str | None = Field(default=None, max_length=80)
+    affected_item_id: int | None = Field(default=None, gt=0)
+    delay_reason: str | None = Field(default=None, max_length=255)
+    system_malfunction: bool = False
+    delay_remarks: str | None = Field(default=None, max_length=5000)
+    finalize: bool = True
+
+
+class WorkflowItemDelivery(BaseModel):
+    remarks: str | None = Field(default=None, max_length=5000)
+    reference: str | None = Field(default=None, max_length=255)
+
+
+class WorkflowPackageTimelineUpdate(BaseModel):
+    """Team Lead / PM sets the production target + buffer for one area.
+
+    The ORIGINAL ``target_date`` is never modified; ``production_target_date`` is
+    a separate additive field and ``buffer_days`` defaults to the global setting.
+    """
+
+    production_target_date: date | None = None
+    buffer_days: int | None = Field(default=None, ge=0, le=365)
+
+
+# --- V8.3 Team Lead Excel-driven allocation (additive payloads) ---------------------------------
+class WorkflowFileAllocation(BaseModel):
+    """Allocate selected files of one area with the three required stage targets."""
+
+    item_ids: list[int] = Field(min_length=1, max_length=5000)
+    production_user_id: int = Field(gt=0)
+    production_target_date: date
+    qc_user_id: int = Field(gt=0)
+    qc_target_date: date
+    qa_user_id: int = Field(gt=0)
+    qa_target_date: date
+    supply_date: date | None = None
+    note: str | None = Field(default=None, max_length=5000)
+    # V8.4: take over an UNSTARTED file owned by another employee (no history). Default
+    # off so the normal allocation can never silently steal an assigned file.
+    reassign: bool = False
+
+    @field_validator("item_ids")
+    @classmethod
+    def unique_allocation_item_ids(cls, value):
+        return list(dict.fromkeys(value))
+
+========== backend/app/modules/operations/projection_models.py ==========
+
+"""Project Projections & Productivity Reporting â€” additive, append-only models.
+
+Two new tables only; no existing project, employee, attendance, allocation or
+delivery record is changed:
+
+* ``ops_project_projection_versions`` â€” every manager projection (original and
+  revisions) is stored as a new immutable version row. Version 1 is the original
+  and is never overwritten or deleted.
+* ``ops_working_hour_corrections`` â€” append-only corrections of recorded working
+  hours. The original activity/session rows are never modified; reports use the
+  latest correction per record.
+
+Both models are plain SQLAlchemy tables (no relationships into the legacy
+models) so they can be created/rolled back independently.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+from app.models.entities import utc_now
+
+PROJECTION_MODE_TOTAL = "total"
+PROJECTION_MODE_ROLE_WISE = "role_wise"
+
+CORRECTION_SOURCE_ITEM = "item_activity"
+CORRECTION_SOURCE_SESSION = "work_session"
+
+
+class ProjectProjection(Base):
+    """One immutable projection version for one project (append-only)."""
+
+    __tablename__ = "ops_project_projection_versions"
+    __table_args__ = (
+        UniqueConstraint("project_id", "version", name="uq_ops_project_projection_version"),
+        Index("ix_ops_project_projection_project_version", "project_id", "version"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("finance_projects.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    is_original: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    estimation_mode: Mapped[str] = mapped_column(String(20))
+    # Total-hours mode value; for role-wise mode this is production+qc+qa.
+    estimated_total_hours: Mapped[float] = mapped_column(Float)
+    production_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    qc_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    qa_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    # Manager-entered available working hours per employee per day.
+    daily_working_hours: Mapped[float] = mapped_column(Float)
+
+    # JSON snapshot of the selected team capacity used for the forecast.
+    team_capacity_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    expected_completion_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    approximate_working_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    forecast_basis: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    forecast_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Revision linkage: previous values are preserved on the new row.
+    previous_estimated_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    previous_expected_completion_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    revision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str | None] = mapped_column(String(40), nullable=True)  # team_setup | revision_api
+
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
+    modified_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    modified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class WorkingHourCorrection(Base):
+    """Append-only correction of one recorded work-session duration."""
+
+    __tablename__ = "ops_working_hour_corrections"
+    __table_args__ = (
+        Index("ix_ops_working_hour_corrections_record", "source", "record_id"),
+        Index("ix_ops_working_hour_corrections_project", "project_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("finance_projects.id", ondelete="CASCADE"), index=True
+    )
+    work_package_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ops_v701_ortho_work_packages.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    work_package_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("work_package_items.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+
+    # Which recorded row is being corrected (never modified in place).
+    source: Mapped[str] = mapped_column(String(30))  # item_activity | work_session
+    record_id: Mapped[int] = mapped_column(Integer, index=True)
+
+    employee_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    employee_role: Mapped[str] = mapped_column(String(30))  # production | qc | qa | rework | delivery
+
+    original_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    original_ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    original_duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    corrected_duration_seconds: Mapped[int] = mapped_column(Integer)
+
+    corrected_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    corrected_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
+    remarks: Mapped[str] = mapped_column(Text)
+
+========== backend/app/modules/operations/projection_router.py ==========
+
+"""Project Projections & Productivity Reporting endpoints.
+
+Mounted through ``operations.router`` so the paths are
+``/api/operations/projections/...``. Every endpoint enforces role-based access
+server-side (never frontend button visibility alone):
+
+* Project Managers of the project â€” create/revise projections, correct working
+  hours, monitor actual hours, download fully delivered reports.
+* Management / Admin â€” view projections & productivity, download delivered
+  reports.
+* Employees & Team Leads â€” read-only projection for their assigned projects.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+from app.api.dependencies import CurrentAuth, get_current_auth
+from app.core.department_access import ensure_project_department_access
+from app.core.roles import ADMIN_ROLE, MANAGEMENT_ROLE, role_is_allowed
+from app.models.entities import User
+from app.modules.employee_portal.service import record_audit
+from app.modules.finance.models import FinanceProject
+from app.modules.operations import projection_service as svc
+from app.modules.operations.projection_models import (
+    CORRECTION_SOURCE_ITEM,
+    CORRECTION_SOURCE_SESSION,
+)
+from app.modules.operations.projection_reporting import build_project_report_workbook
+from app.modules.operations.schemas import ProjectProjectionInput, WorkingHourCorrectionInput
+from app.core.database import get_db
+
+router = APIRouter(prefix="/projections", tags=["Project Projections & Productivity"])
+
+
+def _role(auth: CurrentAuth) -> str:
+    return (auth.effective_role or "").strip().lower()
+
+
+def _audit(request: Request, db: Session, auth: CurrentAuth, event: str, target_id: int, details: dict) -> None:
+    record_audit(
+        db,
+        event_type=event,
+        request=request,
+        user=auth.user,
+        module="operations",
+        target_type="finance_project",
+        target_id=str(target_id),
+        details=details,
+    )
+
+
+def _ensure_project(db: Session, project_id: int) -> FinanceProject:
+    project = db.get(FinanceProject, project_id)
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    return project
+
+
+def _guard_view(db: Session, auth: CurrentAuth, project_id: int) -> None:
+    _ensure_project(db, project_id)
+    ensure_project_department_access(db, auth.user, _role(auth), project_id)
+    if not svc.can_view_projection(db, auth.user, _role(auth), project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only view projections for projects you are assigned to",
+        )
+
+
+def _guard_manage(db: Session, auth: CurrentAuth, project_id: int) -> None:
+    _ensure_project(db, project_id)
+    ensure_project_department_access(db, auth.user, _role(auth), project_id)
+    if not svc.can_manage_projection(db, auth.user, _role(auth), project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the assigned Project Manager can change projections for this project",
+        )
+
+
+def _guard_review_hours(db: Session, auth: CurrentAuth, project_id: int) -> None:
+    _ensure_project(db, project_id)
+    ensure_project_department_access(db, auth.user, _role(auth), project_id)
+    if not svc.can_review_hours(db, auth.user, _role(auth), project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the assigned Project Manager, Management or Admin can review working hours",
+        )
+
+
+@router.post("/projects/{project_id}")
+def save_or_revise_projection(
+    project_id: int,
+    payload: ProjectProjectionInput,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Create the original projection or record a new revision (append-only)."""
+    _guard_manage(db, auth, project_id)
+    try:
+        result = svc.save_projection(
+            db, actor=auth.user, project_id=project_id, payload=payload, source="revision_api"
+        )
+        _audit(
+            request, db, auth,
+            "WORKFLOW_PM_PROJECTION_SAVED" if result["created"] else "WORKFLOW_PM_PROJECTION_UNCHANGED",
+            project_id,
+            {"version": result["version"], "mode": payload.estimation_mode,
+             "created": result["created"]},
+        )
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except PermissionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return {
+        "project_id": project_id,
+        "created": result["created"],
+        "version": result["version"],
+        "projection": svc.projection_payload(result["projection"]),
+    }
+
+
+@router.get("/projects/{project_id}")
+def get_projection(
+    project_id: int,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Read-only projection (original, latest, full revision history)."""
+    _guard_view(db, auth, project_id)
+    summary = svc.projection_summary(db, project_id)
+    summary["can_edit"] = svc.can_manage_projection(db, auth.user, _role(auth), project_id)
+    summary["delivery"] = svc.delivery_state(db, project_id)
+    summary["can_download_report"] = bool(
+        svc.can_download_report(db, auth.user, _role(auth), project_id)
+        and summary["delivery"]["fully_delivered"]
+    )
+    return summary
+
+
+@router.get("/projects/{project_id}/monitoring")
+def projection_monitoring(
+    project_id: int,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Live manager monitoring: projections vs actual/reportable hours."""
+    _guard_review_hours(db, auth, project_id)
+    return svc.monitoring_payload(db, project_id, actor=auth.user, role=_role(auth))
+
+
+@router.post("/projects/{project_id}/corrections")
+def create_working_hour_correction(
+    project_id: int,
+    payload: WorkingHourCorrectionInput,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Append a working-hour correction; original records are never modified."""
+    _guard_manage(db, auth, project_id)
+    if payload.source not in {CORRECTION_SOURCE_ITEM, CORRECTION_SOURCE_SESSION}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Unknown work record source")
+    try:
+        correction = svc.apply_correction(db, actor=auth.user, project_id=project_id, payload=payload)
+        _audit(request, db, auth, "WORKFLOW_PM_WORKING_HOUR_CORRECTED", project_id, {
+            "source": payload.source,
+            "record_id": payload.record_id,
+            "corrected_hours": payload.corrected_hours,
+            "remarks": payload.remarks,
+        })
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except PermissionError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    return {
+        "project_id": project_id,
+        "correction_id": int(correction.id),
+        "corrected_hours": round(correction.corrected_duration_seconds / 3600.0, 4),
+    }
+
+
+@router.get("/projects/{project_id}/corrections")
+def list_working_hour_corrections(
+    project_id: int,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Append-only correction history for the project."""
+    _guard_review_hours(db, auth, project_id)
+    return {"project_id": project_id, "corrections": svc.correction_history(db, project_id)}
+
+
+@router.get("/projects/{project_id}/report.xlsx")
+def download_project_report(
+    project_id: int,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Single-sheet productivity report. Backend-enforced: only after FULL delivery."""
+    _ensure_project(db, project_id)
+    ensure_project_department_access(db, auth.user, _role(auth), project_id)
+    if not svc.can_download_report(db, auth.user, _role(auth), project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the assigned Project Manager, Management or Admin can download this report",
+        )
+    delivery = svc.delivery_state(db, project_id)
+    if not delivery["fully_delivered"]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The final project report is available only after full project delivery is "
+                "confirmed by the existing delivery workflow"
+                + (" (partial delivery detected)" if delivery["partial"] else "")
+            ),
+        )
+    try:
+        content, filename = build_project_report_workbook(db, project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+========== backend/app/modules/operations/projection_service.py ==========
+
+"""Project Projections & Productivity Reporting â€” business logic.
+
+Reuses the existing project, team, file and timed-session records. Nothing here
+re-registers projects, allocates employees, tracks attendance or starts a new
+timer: projections are estimates on top of the existing workflow and reportable
+hours are derived from the existing ``WorkPackageItemActivity`` /
+``OrthoWorkSession`` timestamps plus any authorised correction rows.
+
+Key rules implemented here (see docs/PROJECT_PROJECTIONS_IMPLEMENTATION.md):
+
+* Multi-day hours are the SUM of valid session durations â€” never a continuous
+  difference between the first start and the final completion timestamp.
+* Rework hours roll up into Production; Rework is not a report role.
+* Team Lead hours are excluded from reportable productivity (but kept in total
+  actual effort and never deleted).
+* File reassignment: only the FINAL assignee's hours count for that file+role.
+* An employee selected in several roles is counted once in capacity.
+* Missing scheduling inputs produce ``expected_completion_date = None`` with a
+  reason â€” completion dates are never fabricated.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from typing import Any, Iterable
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.departments import TECHNICAL_PM_ROLES
+from app.core.roles import ADMIN_ROLE, MANAGEMENT_ROLE, role_is_allowed
+from app.models.entities import User, utc_now
+from app.modules.finance.models import FinanceProject
+from app.modules.hrms.models import HRHoliday, HRLeavePolicy, LeaveRequest
+from app.modules.hrms.policy import active_policy
+from app.modules.operations.models import (
+    OrthoProjectMember,
+    OrthoProjectProfile,
+    OrthoWorkPackage,
+    OrthoWorkSession,
+    ProjectWorkflow,
+    WorkPackageItem,
+    WorkPackageItemActivity,
+)
+from app.modules.operations.projection_models import (
+    CORRECTION_SOURCE_ITEM,
+    CORRECTION_SOURCE_SESSION,
+    PROJECTION_MODE_ROLE_WISE,
+    PROJECTION_MODE_TOTAL,
+    ProjectProjection,
+    WorkingHourCorrection,
+)
+from app.modules.operations.schemas import ProjectProjectionInput, WorkingHourCorrectionInput
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+REPORT_ROLES: tuple[str, ...] = ("production", "qc", "qa")
+STAGE_TO_ROLE: dict[str, str] = {
+    "production": "production",
+    "qc": "qc",
+    "qa": "qa",
+    "delivery": "delivery",
+    "rework": "production",
+}
+SESSION_TYPE_TO_ROLE: dict[str, str] = {
+    "production": "production",
+    "qc": "qc",
+    "qa": "qa",
+    "rework": "production",
+    "delivery": "delivery",
+}
+MAX_RECORD_SECONDS = 30 * 24 * 3600          # a single valid record cannot exceed 30 days
+MAX_CORRECTABLE_HOURS = 24 * 30              # corrections capped at 720 h
+FORECAST_HORIZON_DAYS = 365 * 3              # refuse to fabricate beyond a 3-year horizon
+DEFAULT_WEEKDAYS: set[int] = {0, 1, 2, 3, 4}
+NOT_PROVIDED = "Not Provided"
+
+
+class ProjectionAccessError(PermissionError):
+    """Raised when the caller may not perform the projection action."""
+
+
+# ---------------------------------------------------------------------------
+# Access control
+# ---------------------------------------------------------------------------
+
+def is_project_pm(db: Session, actor: User, project_id: int) -> bool:
+    project = db.get(FinanceProject, project_id)
+    if project is None:
+        return False
+    profile = project.master_profile
+    return bool(profile is not None and profile.project_manager_id == actor.id)
+
+
+def can_manage_projection(db: Session, actor: User, role: str, project_id: int) -> bool:
+    """Project Managers only (same rule as team selection / work allocation)."""
+    return (role or "").strip().lower() in TECHNICAL_PM_ROLES and is_project_pm(db, actor, project_id)
+
+
+def _is_privileged(role: str) -> bool:
+    return role_is_allowed(role or "", {ADMIN_ROLE, MANAGEMENT_ROLE})
+
+
+def is_project_participant(db: Session, actor: User, project_id: int) -> bool:
+    """Active team member (Team Lead / Production / QC / QA) or package assignee."""
+    member = db.scalar(select(OrthoProjectMember.id).where(
+        OrthoProjectMember.project_id == project_id,
+        OrthoProjectMember.user_id == actor.id,
+        OrthoProjectMember.is_active.is_(True),
+    ).limit(1))
+    if member is not None:
+        return True
+    assigned = db.scalar(select(OrthoWorkPackage.id).where(
+        OrthoWorkPackage.project_id == project_id,
+        OrthoWorkPackage.team_leader_user_id == actor.id,
+    ).limit(1))
+    if assigned is not None:
+        return True
+    return db.scalar(select(WorkPackageItem.id).where(
+        WorkPackageItem.project_id == project_id,
+        (WorkPackageItem.production_user_id == actor.id)
+        | (WorkPackageItem.qc_user_id == actor.id)
+        | (WorkPackageItem.qa_user_id == actor.id),
+    ).limit(1)) is not None
+
+
+def can_view_projection(db: Session, actor: User, role: str, project_id: int) -> bool:
+    if can_manage_projection(db, actor, role, project_id) or _is_privileged(role):
+        return True
+    return is_project_participant(db, actor, project_id)
+
+
+def can_review_hours(db: Session, actor: User, role: str, project_id: int) -> bool:
+    """Correction + monitoring of actual hours: PM of the project (or admin/management)."""
+    if _is_privileged(role):
+        return True
+    return can_manage_projection(db, actor, role, project_id)
+
+
+def can_download_report(db: Session, actor: User, role: str, project_id: int) -> bool:
+    if _is_privileged(role):
+        return True
+    return can_manage_projection(db, actor, role, project_id)
+
+
+# ---------------------------------------------------------------------------
+# Project basics
+# ---------------------------------------------------------------------------
+
+def _workflow(db: Session, project_id: int) -> ProjectWorkflow | None:
+    return db.get(ProjectWorkflow, project_id)
+
+
+def project_start_date(db: Session, project_id: int) -> date | None:
+    project = db.get(FinanceProject, project_id)
+    if project is not None and project.start_date is not None:
+        return project.start_date
+    workflow = _workflow(db, project_id)
+    if workflow is not None:
+        for stamp in (workflow.team_assigned_at, workflow.pm_assigned_at, workflow.approved_at):
+            if stamp is not None:
+                return stamp.date()
+    return None
+
+
+def team_snapshot(db: Session, project_id: int, override: dict[str, set[int]] | None = None) -> dict[str, Any]:
+    """Capacity snapshot; ``override`` supplies the just-submitted team during Save & Notify."""
+    roles: dict[str, set[int]] = {}
+    if override is not None:
+        roles = {k: set(v) for k, v in override.items()}
+    else:
+        rows = db.scalars(select(OrthoProjectMember).where(
+            OrthoProjectMember.project_id == project_id,
+            OrthoProjectMember.is_active.is_(True),
+        )).all()
+        for row in rows:
+            roles.setdefault(row.member_role, set()).add(row.user_id)
+    production = sorted(roles.get("production", set()))
+    qc = sorted(roles.get("qc", set()))
+    qa = sorted(roles.get("qa", set()))
+    team_leader = sorted(roles.get("team_leader", set()))
+    # An employee selected for two roles is ONE person for capacity purposes.
+    unique_employees = sorted(set(production) | set(qc) | set(qa) | set(team_leader))
+    return {
+        "team_leader_user_ids": team_leader,
+        "production_user_ids": production,
+        "qc_user_ids": qc,
+        "qa_user_ids": qa,
+        "production_count": len(production),
+        "qc_count": len(qc),
+        "qa_count": len(qa),
+        "unique_employee_count": len(set(production) | set(qc) | set(qa)),
+        "unique_employee_ids": sorted(set(production) | set(qc) | set(qa)),
+    }
+
+
+# ---------------------------------------------------------------------------
+# HR working calendar (weekdays + verified holidays + approved leave)
+# ---------------------------------------------------------------------------
+
+def _working_weekdays(db: Session, start: date) -> set[int]:
+    policy: HRLeavePolicy | None = active_policy(db, start.year)
+    raw = (getattr(policy, "working_weekdays", None) or "") if policy else ""
+    try:
+        parsed = {int(part) for part in str(raw).split(",") if part.strip() != ""}
+    except (TypeError, ValueError):
+        parsed = set()
+    return parsed or set(DEFAULT_WEEKDAYS)
+
+
+def _holiday_dates(db: Session, start: date, end: date) -> set[date]:
+    rows = db.scalars(select(HRHoliday.holiday_date).where(
+        HRHoliday.hr_verified.is_(True),
+        HRHoliday.holiday_date >= start,
+        HRHoliday.holiday_date <= end,
+    )).all()
+    return {row for row in rows}
+
+
+def _approved_leaves(db: Session, user_ids: Iterable[int], start: date, end: date) -> dict[date, dict[int, float]]:
+    """date -> {user_id: fraction of the day unavailable} for APPROVED leave only."""
+    ids = list(user_ids)
+    if not ids or end < start:
+        return {}
+    rows = db.scalars(select(LeaveRequest).where(
+        LeaveRequest.user_id.in_(ids),
+        LeaveRequest.status == "approved",
+        LeaveRequest.from_date <= end,
+        LeaveRequest.to_date >= start,
+    )).all()
+    out: dict[date, dict[int, float]] = defaultdict(dict)
+    for row in rows:
+        fraction = 0.5 if row.duration == "half_day" else 1.0
+        day = max(row.from_date, start)
+        while day <= min(row.to_date, end):
+            current = out[day].get(row.user_id, 0.0)
+            out[day][row.user_id] = max(current, fraction)
+            day += timedelta(days=1)
+    return out
+
+
+class _Calendar:
+    """Working-day + per-employee availability over a bounded horizon."""
+
+    def __init__(self, db: Session, start: date, horizon_days: int, user_ids: Iterable[int]):
+        self.start = start
+        self.end = start + timedelta(days=horizon_days)
+        self.weekdays = _working_weekdays(db, start)
+        self.holidays = _holiday_dates(db, start, self.end)
+        self.leaves = _approved_leaves(db, user_ids, start, self.end)
+
+    def is_working_day(self, day: date) -> bool:
+        return day.weekday() in self.weekdays and day not in self.holidays
+
+    def available_fraction(self, day: date, user_id: int) -> float:
+        if not self.is_working_day(day):
+            return 0.0
+        return 1.0 - self.leaves.get(day, {}).get(user_id, 0.0)
+
+    def role_hours(self, day: date, member_ids: list[int], daily_hours: float) -> float:
+        return sum(self.available_fraction(day, uid) for uid in member_ids) * daily_hours
+
+    def unique_hours(self, day: date, member_ids: list[int], daily_hours: float) -> float:
+        # member_ids must already be de-duplicated across roles.
+        return self.role_hours(day, member_ids, daily_hours)
+
+
+# ---------------------------------------------------------------------------
+# Forecast (expected completion date)
+# ---------------------------------------------------------------------------
+
+def _work_units(db: Session, project_id: int) -> list[dict[str, Any]]:
+    """Existing project files (Excel / Area-Code items); legacy areas act as one unit each."""
+    items = db.scalars(select(WorkPackageItem).where(
+        WorkPackageItem.project_id == project_id,
+        WorkPackageItem.is_active.is_(True),
+    ).order_by(WorkPackageItem.id.asc())).all()
+    if items:
+        return [{"key": f"item:{item.id}", "label": item.item_name or item.item_number} for item in items]
+    packages = db.scalars(select(OrthoWorkPackage).where(
+        OrthoWorkPackage.project_id == project_id,
+    ).order_by(OrthoWorkPackage.id.asc())).all()
+    return [{"key": f"pkg:{pkg.id}", "label": pkg.package_code} for pkg in packages]
+
+
+def compute_forecast(
+    db: Session,
+    *,
+    project_id: int,
+    mode: str,
+    production_hours: float | None,
+    qc_hours: float | None,
+    qa_hours: float | None,
+    total_hours: float,
+    daily_hours: float,
+    capacity: dict[str, Any],
+    start: date | None,
+) -> dict[str, Any]:
+    """Approximate expected completion date. Never fabricates a date.
+
+    Returns dict with ``expected_completion_date``, ``working_days``,
+    ``basis`` ('file_simulation' | 'capacity_approximation'), ``notes`` (list)
+    and ``available`` (bool).
+    """
+    result: dict[str, Any] = {
+        "expected_completion_date": None,
+        "working_days": None,
+        "basis": None,
+        "notes": [],
+        "available": False,
+    }
+    start = start or date.today()
+    production_ids = list(capacity.get("production_user_ids") or [])
+    qc_ids = list(capacity.get("qc_user_ids") or [])
+    qa_ids = list(capacity.get("qa_user_ids") or [])
+    unique_ids = list(capacity.get("unique_employee_ids") or [])
+
+    if daily_hours <= 0:
+        result["notes"].append("Available daily working hours per employee are missing.")
+        return result
+    if not unique_ids:
+        result["notes"].append("No Production / QC / QA employees are selected for this project.")
+        return result
+
+    calendar = _Calendar(db, start, FORECAST_HORIZON_DAYS, unique_ids)
+
+    if mode == PROJECTION_MODE_TOTAL:
+        # Clearly identified approximate capacity-based calculation: without
+        # stage-wise workload proportions the total is spread over the whole
+        # de-duplicated team capacity (one employee in two roles counts once).
+        daily_capacity = len(unique_ids) * daily_hours
+        if daily_capacity <= 0:
+            result["notes"].append("Team capacity could not be determined.")
+            return result
+        working_days = max(1, math.ceil(float(total_hours) / daily_capacity))
+        result.update(
+            basis="capacity_approximation",
+            notes=[
+                "Approximate capacity-based estimate: stage-wise workload proportions "
+                "are not available for this project, so the total hours are spread "
+                "across the selected team's daily capacity."
+            ],
+        )
+        day, counted = start, 0
+        while counted < working_days and (day - start).days <= FORECAST_HORIZON_DAYS:
+            if calendar.is_working_day(day):
+                counted += 1
+                if counted == working_days:
+                    break
+            day += timedelta(days=1)
+        if (day - start).days > FORECAST_HORIZON_DAYS:
+            result["notes"].append("Forecast exceeds the supported horizon; no date estimated.")
+            return result
+        result.update(expected_completion_date=day, working_days=working_days, available=True)
+        return result
+
+    # Role-wise: distribute estimated hours across the existing project files and
+    # simulate Production -> QC -> QA dependencies per file with parallel files.
+    units = _work_units(db, project_id)
+    if not units:
+        result["notes"].append(
+            "No project files or Area / Code allocations exist yet; a role-wise "
+            "schedule cannot be estimated."
+        )
+        return result
+    p_hours = float(production_hours or 0.0)
+    q_hours = float(qc_hours or 0.0)
+    a_hours = float(qa_hours or 0.0)
+    if p_hours <= 0 and q_hours <= 0 and a_hours <= 0:
+        result["notes"].append("No role-wise hours were provided.")
+        return result
+
+    count = len(units)
+    state = [
+        {"stage": 0, "remaining": p_hours / count, "p": p_hours / count, "q": q_hours / count, "a": a_hours / count}
+        for _ in range(count)
+    ]
+    role_members = [production_ids, qc_ids, qa_ids]
+    day = start
+    working_days_used = 0
+    guard = 0
+    while guard <= FORECAST_HORIZON_DAYS:
+        guard += 1
+        if not calendar.is_working_day(day):
+            day += timedelta(days=1)
+            continue
+        working_days_used += 1
+        # De-duplicated budget: an employee in two roles cannot contribute twice.
+        budget = calendar.unique_hours(day, unique_ids, daily_hours)
+        for stage_idx in (0, 1, 2):
+            if budget <= 0:
+                break
+            members = role_members[stage_idx]
+            if not members:
+                continue
+            capacity_left = min(calendar.role_hours(day, members, daily_hours), budget)
+            if capacity_left <= 0:
+                continue
+            for unit in state:
+                if capacity_left <= 0:
+                    break
+                if unit["stage"] != stage_idx:
+                    continue
+                take = min(unit["remaining"], capacity_left)
+                unit["remaining"] -= take
+                capacity_left -= take
+                budget -= take
+            # Advance files whose current stage is finished (parallel across files).
+            for unit in state:
+                if unit["stage"] == stage_idx and unit["remaining"] <= 1e-9:
+                    unit["stage"] = stage_idx + 1
+                    if unit["stage"] < 3:
+                        unit["remaining"] = unit["p"] if unit["stage"] == 1 else unit["q"]
+        if all(unit["stage"] >= 3 for unit in state):
+            result.update(
+                expected_completion_date=day,
+                working_days=working_days_used,
+                basis="file_simulation",
+                available=True,
+                notes=[
+                    "File-wise simulation: estimated hours are distributed across "
+                    "existing project files and scheduled Production â†’ QC â†’ QA with "
+                    "parallel file processing. Approximate estimate, not a delivery deadline."
+                ],
+            )
+            return result
+        day += timedelta(days=1)
+
+    result["notes"].append("Forecast exceeds the supported horizon; no date estimated.")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Projection persistence (append-only versions)
+# ---------------------------------------------------------------------------
+
+def _projection_values(payload: ProjectProjectionInput) -> tuple[float, float | None, float | None, float | None, float]:
+    if payload.estimation_mode == PROJECTION_MODE_TOTAL:
+        total = float(payload.estimated_total_hours or 0.0)
+        return total, None, None, None, total
+    p = float(payload.production_hours or 0.0)
+    q = float(payload.qc_hours or 0.0)
+    a = float(payload.qa_hours or 0.0)
+    return p + q + a, p, q, a, p + q + a
+
+
+def latest_projection(db: Session, project_id: int) -> ProjectProjection | None:
+    return db.scalars(select(ProjectProjection).where(
+        ProjectProjection.project_id == project_id,
+    ).order_by(ProjectProjection.version.desc()).limit(1)).first()
+
+
+def original_projection(db: Session, project_id: int) -> ProjectProjection | None:
+    return db.scalars(select(ProjectProjection).where(
+        ProjectProjection.project_id == project_id,
+    ).order_by(ProjectProjection.version.asc()).limit(1)).first()
+
+
+def projection_history(db: Session, project_id: int) -> list[ProjectProjection]:
+    return list(db.scalars(select(ProjectProjection).where(
+        ProjectProjection.project_id == project_id,
+    ).order_by(ProjectProjection.version.asc())).all())
+
+
+def _same_projection(row: ProjectProjection, payload: ProjectProjectionInput, daily_hours: float) -> bool:
+    total, p, q, a, _ = _projection_values(payload)
+    if row.estimation_mode != payload.estimation_mode:
+        return False
+    if abs(float(row.daily_working_hours) - daily_hours) > 1e-9:
+        return False
+    if abs(float(row.estimated_total_hours) - total) > 1e-9:
+        return False
+    if payload.estimation_mode == PROJECTION_MODE_ROLE_WISE:
+        for actual, expected in ((row.production_hours, p), (row.qc_hours, q), (row.qa_hours, a)):
+            if actual is None or abs(float(actual) - expected) > 1e-9:
+                return False
+    return True
+
+
+def save_projection(
+    db: Session,
+    *,
+    actor: User,
+    project_id: int,
+    payload: ProjectProjectionInput,
+    team_override: dict[str, set[int]] | None = None,
+    source: str = "team_setup",
+) -> dict[str, Any]:
+    """Create the original projection (v1) or a new revision.
+
+    Repeated Save & Notify Team requests with unchanged values never create a
+    duplicate projection row. All writes are flush-only: the caller owns the
+    transaction so team assignment + projection persist atomically.
+    """
+    previous = latest_projection(db, project_id)
+    if previous is not None and _same_projection(previous, payload, float(payload.daily_working_hours)):
+        return {"created": False, "version": int(previous.version), "projection": previous}
+
+    capacity = team_snapshot(db, project_id, override=team_override)
+    total, p, q, a, _ = _projection_values(payload)
+    forecast = compute_forecast(
+        db,
+        project_id=project_id,
+        mode=payload.estimation_mode,
+        production_hours=p,
+        qc_hours=q,
+        qa_hours=a,
+        total_hours=total,
+        daily_hours=float(payload.daily_working_hours),
+        capacity=capacity,
+        start=project_start_date(db, project_id),
+    )
+    now = utc_now()
+    row = ProjectProjection(
+        project_id=project_id,
+        version=(int(previous.version) + 1) if previous is not None else 1,
+        is_original=previous is None,
+        estimation_mode=payload.estimation_mode,
+        estimated_total_hours=total,
+        production_hours=p,
+        qc_hours=q,
+        qa_hours=a,
+        daily_working_hours=float(payload.daily_working_hours),
+        team_capacity_json=json.dumps(capacity, default=str),
+        expected_completion_date=forecast["expected_completion_date"],
+        approximate_working_days=forecast["working_days"],
+        forecast_basis=forecast["basis"],
+        forecast_notes="; ".join(forecast["notes"]) or None,
+        previous_estimated_hours=float(previous.estimated_total_hours) if previous is not None else None,
+        previous_expected_completion_date=previous.expected_completion_date if previous is not None else None,
+        revision_reason=(payload.revision_reason or None) if previous is not None else None,
+        source=source,
+        created_by_id=actor.id,
+        modified_by_id=actor.id if previous is not None else None,
+        modified_at=now if previous is not None else None,
+    )
+    db.add(row)
+    db.flush()
+    return {"created": True, "version": int(row.version), "projection": row}
+
+
+def projection_payload(row: ProjectProjection | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    capacity = {}
+    try:
+        capacity = json.loads(row.team_capacity_json) if row.team_capacity_json else {}
+    except (TypeError, ValueError):
+        capacity = {}
+    return {
+        "version": int(row.version),
+        "is_original": bool(row.is_original),
+        "estimation_mode": row.estimation_mode,
+        "estimated_total_hours": float(row.estimated_total_hours),
+        "production_hours": float(row.production_hours) if row.production_hours is not None else None,
+        "qc_hours": float(row.qc_hours) if row.qc_hours is not None else None,
+        "qa_hours": float(row.qa_hours) if row.qa_hours is not None else None,
+        "daily_working_hours": float(row.daily_working_hours),
+        "team_capacity": capacity,
+        "expected_completion_date": row.expected_completion_date.isoformat() if row.expected_completion_date else None,
+        "approximate_working_days": row.approximate_working_days,
+        "forecast_basis": row.forecast_basis,
+        "forecast_notes": row.forecast_notes,
+        "previous_estimated_hours": float(row.previous_estimated_hours) if row.previous_estimated_hours is not None else None,
+        "previous_expected_completion_date": (
+            row.previous_expected_completion_date.isoformat() if row.previous_expected_completion_date else None
+        ),
+        "revision_reason": row.revision_reason,
+        "source": row.source,
+        "created_by_id": int(row.created_by_id),
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "modified_by_id": int(row.modified_by_id) if row.modified_by_id is not None else None,
+        "modified_at": row.modified_at.isoformat() if row.modified_at else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Actual working hours (existing sessions + corrections)
+# ---------------------------------------------------------------------------
+
+def _latest_corrections(db: Session, project_id: int) -> dict[tuple[str, int], WorkingHourCorrection]:
+    rows = db.scalars(select(WorkingHourCorrection).where(
+        WorkingHourCorrection.project_id == project_id,
+    ).order_by(WorkingHourCorrection.id.asc())).all()
+    latest: dict[tuple[str, int], WorkingHourCorrection] = {}
+    for row in rows:  # ascending id => last write wins
+        latest[(row.source, int(row.record_id))] = row
+    return latest
+
+
+def _valid_duration(started: datetime | None, ended: datetime | None, raw_seconds: int | None) -> tuple[int | None, str | None]:
+    """Validate one recorded session. Returns (seconds, error_reason)."""
+    if started is None or ended is None:
+        return None, "missing_timestamps"
+    if ended <= started:
+        return None, "invalid_timestamps"
+    seconds = int(raw_seconds) if raw_seconds else int((ended - started).total_seconds())
+    if seconds <= 0:
+        return None, "non_positive_duration"
+    if seconds > MAX_RECORD_SECONDS:
+        return None, "duration_out_of_range"
+    return seconds, None
+
+
+def _final_assignee(item: WorkPackageItem | None, package: OrthoWorkPackage, role: str) -> int | None:
+    """Final assigned employee for this file + role (reassignment-safe)."""
+    field = f"{role}_user_id"
+    if item is not None:
+        value = getattr(item, field, None)
+        if value is not None:
+            return int(value)
+    return int(getattr(package, field)) if getattr(package, field) is not None else None
+
+
+def collect_work_records(db: Session, project_id: int) -> dict[str, Any]:
+    """All recorded work with effective (corrected) durations and reportability flags."""
+    packages = {p.id: p for p in db.scalars(select(OrthoWorkPackage).where(
+        OrthoWorkPackage.project_id == project_id)).all()}
+    items = {i.id: i for i in db.scalars(select(WorkPackageItem).where(
+        WorkPackageItem.project_id == project_id)).all()}
+    corrections = _latest_corrections(db, project_id)
+
+    team_lead_ids: set[int] = set(db.scalars(select(OrthoProjectMember.user_id).where(
+        OrthoProjectMember.project_id == project_id,
+        OrthoProjectMember.member_role == "team_leader",
+        OrthoProjectMember.is_active.is_(True),
+    )).all())
+    team_lead_ids.update(
+        int(pkg.team_leader_user_id) for pkg in packages.values() if pkg.team_leader_user_id is not None
+    )
+
+    records: list[dict[str, Any]] = []
+
+    def _append(
+        *,
+        source: str,
+        record_id: int,
+        package: OrthoWorkPackage,
+        item: WorkPackageItem | None,
+        employee_id: int,
+        raw_role: str,
+        started: datetime | None,
+        ended: datetime | None,
+        raw_seconds: int | None,
+        attempt_type: str | None = None,
+    ) -> None:
+        role_group = STAGE_TO_ROLE.get(raw_role, raw_role)
+        # Rework is reported inside Production; it is never a separate role.
+        is_rework = raw_role == "rework" or attempt_type == "REWORK"
+        report_role = "production" if raw_role == "rework" else role_group
+        correction = corrections.get((source, record_id))
+        seconds: int | None
+        error: str | None
+        if correction is not None:
+            seconds = int(correction.corrected_duration_seconds)
+            error = None if 0 < seconds <= MAX_RECORD_SECONDS else "correction_out_of_range"
+        else:
+            seconds, error = _valid_duration(started, ended, raw_seconds)
+        file_key = f"item:{item.id}" if item is not None else f"pkg:{package.id}"
+        filename = None
+        if item is not None:
+            filename = item.item_name or item.item_number
+        if not filename:
+            filename = package.package_code
+            if package.package_name and package.package_name != package.package_code:
+                filename = f"{package.package_code} Â· {package.package_name}"
+        active_file = item is None or bool(item.is_active)
+        final = _final_assignee(item, package, report_role) if report_role in REPORT_ROLES else None
+        reportable = bool(
+            error is None
+            and report_role in REPORT_ROLES
+            and active_file
+            and employee_id not in team_lead_ids
+            and final is not None
+            and employee_id == final
+        )
+        records.append({
+            "source": source,
+            "record_id": record_id,
+            "file_key": file_key,
+            "filename": filename,
+            "package_id": package.id,
+            "item_id": item.id if item is not None else None,
+            "employee_user_id": employee_id,
+            "raw_role": raw_role,
+            "role": report_role,
+            "is_rework": is_rework,
+            "started_at": started,
+            "ended_at": ended,
+            "original_seconds": int(raw_seconds) if raw_seconds is not None else None,
+            "corrected_seconds": int(correction.corrected_duration_seconds) if correction is not None else None,
+            "effective_seconds": seconds if error is None else None,
+            "valid": error is None,
+            "error": error,
+            "active_file": active_file,
+            "is_team_lead": employee_id in team_lead_ids,
+            "final_assignee_id": final,
+            "corrected_by_id": int(correction.corrected_by_id) if correction is not None else None,
+            "corrected_at": correction.corrected_at if correction is not None else None,
+        })
+
+    activities = db.scalars(select(WorkPackageItemActivity).where(
+        WorkPackageItemActivity.project_id == project_id,
+    ).order_by(WorkPackageItemActivity.id.asc())).all()
+    for act in activities:
+        package = packages.get(act.work_package_id)
+        if package is None:
+            continue
+        _append(
+            source=CORRECTION_SOURCE_ITEM,
+            record_id=int(act.id),
+            package=package,
+            item=items.get(act.work_package_item_id),
+            employee_id=int(act.employee_user_id),
+            raw_role=(act.stage or "production"),
+            started=act.started_at,
+            ended=act.ended_at,
+            raw_seconds=act.duration_seconds,
+            attempt_type=act.attempt_type,
+        )
+
+    session_rows = db.scalars(select(OrthoWorkSession).join(
+        OrthoWorkPackage, OrthoWorkPackage.id == OrthoWorkSession.work_package_id,
+    ).where(OrthoWorkPackage.project_id == project_id).order_by(OrthoWorkSession.id.asc())).all()
+    for sess in session_rows:
+        package = packages.get(sess.work_package_id)
+        if package is None:
+            continue
+        _append(
+            source=CORRECTION_SOURCE_SESSION,
+            record_id=int(sess.id),
+            package=package,
+            item=None,
+            employee_id=int(sess.user_id),
+            raw_role=(sess.session_type or "production"),
+            started=sess.started_at,
+            ended=sess.ended_at,
+            raw_seconds=sess.duration_seconds,
+        )
+
+    return {"records": records, "packages": packages, "items": items, "team_lead_ids": team_lead_ids}
+
+
+def hours_summary(db: Session, project_id: int) -> dict[str, Any]:
+    """Total actual effort vs reportable productivity hours (never conflated)."""
+    collected = collect_work_records(db, project_id)
+    records = collected["records"]
+
+    def _seconds(row: dict[str, Any]) -> int:
+        return int(row["effective_seconds"] or 0)
+
+    valid = [r for r in records if r["valid"]]
+    reportable = [r for r in valid if r["role"] in REPORT_ROLES and r["active_file"]
+                  and not r["is_team_lead"] and r["final_assignee_id"] == r["employee_user_id"]]
+
+    role_seconds = {role: 0 for role in REPORT_ROLES}
+    for row in reportable:
+        role_seconds[row["role"]] += _seconds(row)
+
+    excluded_team_lead = sum(
+        _seconds(r) for r in valid
+        if r["role"] in REPORT_ROLES and r["is_team_lead"]
+    )
+    excluded_reassigned = sum(
+        _seconds(r) for r in valid
+        if r["role"] in REPORT_ROLES and not r["is_team_lead"]
+        and r["final_assignee_id"] != r["employee_user_id"]
+    )
+    excluded_inactive = sum(
+        _seconds(r) for r in valid
+        if r["role"] in REPORT_ROLES and not r["active_file"]
+    )
+    invalid_count = len([r for r in records if not r["valid"]])
+    open_sessions = len([r for r in records if r["error"] == "missing_timestamps"])
+
+    return {
+        "records": records,
+        "actual_total_seconds": sum(_seconds(r) for r in valid),
+        "reportable_seconds": sum(role_seconds.values()),
+        "role_seconds": role_seconds,
+        "excluded_team_lead_seconds": excluded_team_lead,
+        "excluded_reassigned_seconds": excluded_reassigned,
+        "excluded_inactive_file_seconds": excluded_inactive,
+        "invalid_record_count": invalid_count,
+        "open_session_count": open_sessions,
+        "record_count": len(records),
+        "valid_record_count": len(valid),
+    }
+
+
+# ---------------------------------------------------------------------------
+# File-wise / employee-wise aggregation for the report
+# ---------------------------------------------------------------------------
+
+def file_work_rows(db: Session, project_id: int) -> list[dict[str, Any]]:
+    """SECTION B: one row per file Ã— employee Ã— role (combined valid sessions)."""
+    summary = hours_summary(db, project_id)
+    grouped: dict[tuple, dict[str, Any]] = {}
+    for row in summary["records"]:
+        if not row["valid"] or row["role"] not in REPORT_ROLES:
+            continue
+        if row["is_team_lead"] or not row["active_file"]:
+            continue
+        if row["final_assignee_id"] != row["employee_user_id"]:
+            continue
+        key = (row["file_key"], row["employee_user_id"], row["role"])
+        entry = grouped.get(key)
+        if entry is None:
+            entry = {
+                "file_key": row["file_key"],
+                "filename": row["filename"],
+                "employee_user_id": row["employee_user_id"],
+                "role": row["role"],
+                "started_at": row["started_at"],
+                "ended_at": row["ended_at"],
+                "seconds": 0,
+                "session_count": 0,
+                "corrected": False,
+            }
+            grouped[key] = entry
+        entry["seconds"] += int(row["effective_seconds"] or 0)
+        entry["session_count"] += 1
+        entry["corrected"] = entry["corrected"] or row["corrected_seconds"] is not None
+        if row["started_at"] is not None and (entry["started_at"] is None or row["started_at"] < entry["started_at"]):
+            entry["started_at"] = row["started_at"]
+        if row["ended_at"] is not None and (entry["ended_at"] is None or row["ended_at"] > entry["ended_at"]):
+            entry["ended_at"] = row["ended_at"]
+
+    user_ids = {entry["employee_user_id"] for entry in grouped.values()}
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+    rows = []
+    for entry in sorted(grouped.values(), key=lambda r: (r["filename"] or "", r["role"], r["employee_user_id"])):
+        user = users.get(entry["employee_user_id"])
+        rows.append({
+            **entry,
+            "employee_name": user.full_name if user is not None else f"User #{entry['employee_user_id']}",
+            "employee_id": getattr(user, "employee_number", None) if user is not None else None,
+            "hours": round(entry["seconds"] / 3600.0, 4),
+        })
+    return rows
+
+
+def employee_productivity_rows(db: Session, project_id: int) -> list[dict[str, Any]]:
+    """SECTION C: employee Ã— role with unique files, total and average hours."""
+    grouped: dict[tuple, dict[str, Any]] = {}
+    for row in file_work_rows(db, project_id):
+        key = (row["employee_user_id"], row["role"])
+        entry = grouped.get(key)
+        if entry is None:
+            entry = {
+                "employee_user_id": row["employee_user_id"],
+                "employee_name": row["employee_name"],
+                "employee_id": row["employee_id"],
+                "role": row["role"],
+                "files": set(),
+                "seconds": 0,
+            }
+            grouped[key] = entry
+        entry["files"].add(row["file_key"])
+        entry["seconds"] += row["seconds"]
+    rows = []
+    for entry in sorted(grouped.values(), key=lambda r: (r["employee_name"], r["role"])):
+        files = len(entry["files"])
+        hours = entry["seconds"] / 3600.0
+        rows.append({
+            "employee_user_id": entry["employee_user_id"],
+            "employee_name": entry["employee_name"],
+            "employee_id": entry["employee_id"],
+            "role": entry["role"],
+            "unique_files": files,
+            "hours": round(hours, 4),
+            "average_hours_per_file": round(hours / files, 4) if files else None,
+        })
+    return rows
+
+
+def delivered_file_count(db: Session, project_id: int) -> int:
+    items = db.scalars(select(WorkPackageItem).where(
+        WorkPackageItem.project_id == project_id,
+        WorkPackageItem.is_active.is_(True),
+    )).all()
+    if items:
+        return len([i for i in items if i.status == "delivered"])
+    packages = db.scalars(select(OrthoWorkPackage).where(
+        OrthoWorkPackage.project_id == project_id,
+    )).all()
+    return len([p for p in packages if p.current_stage == "delivered"])
+
+
+# ---------------------------------------------------------------------------
+# Delivery status (full vs partial)
+# ---------------------------------------------------------------------------
+
+def delivery_state(db: Session, project_id: int) -> dict[str, Any]:
+    """Full delivery = the existing workflow's operational/final delivery AND
+    every allocated work package delivered. Partial delivery never unlocks."""
+    workflow = _workflow(db, project_id)
+    profile = db.get(OrthoProjectProfile, project_id)
+    packages = list(db.scalars(select(OrthoWorkPackage).where(
+        OrthoWorkPackage.project_id == project_id)).all())
+    undelivered = [p for p in packages if p.current_stage != "delivered"]
+    operationally_complete = bool(
+        (workflow is not None and workflow.operational_completed_at is not None)
+        or (profile is not None and profile.final_delivery_at is not None)
+    )
+    fully_delivered = operationally_complete and not undelivered
+    delivery_date = None
+    if profile is not None and profile.final_delivery_at is not None:
+        delivery_date = profile.final_delivery_at.date()
+    elif workflow is not None and workflow.completion_date is not None:
+        delivery_date = workflow.completion_date
+    elif workflow is not None and workflow.operational_completed_at is not None:
+        delivery_date = workflow.operational_completed_at.date()
+    return {
+        "operationally_complete": operationally_complete,
+        "fully_delivered": fully_delivered,
+        "partial": operationally_complete and bool(undelivered),
+        "package_count": len(packages),
+        "undelivered_package_count": len(undelivered),
+        "delivery_date": delivery_date.isoformat() if delivery_date else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Monitoring payload (manager interface)
+# ---------------------------------------------------------------------------
+
+def monitoring_payload(db: Session, project_id: int, *, actor: User, role: str) -> dict[str, Any]:
+    original = original_projection(db, project_id)
+    latest = latest_projection(db, project_id)
+    history = projection_history(db, project_id)
+    hours = hours_summary(db, project_id)
+    delivery = delivery_state(db, project_id)
+
+    latest_hours = float(latest.estimated_total_hours) if latest is not None else None
+    reportable_hours = round(hours["reportable_seconds"] / 3600.0, 4)
+    actual_total_hours = round(hours["actual_total_seconds"] / 3600.0, 4)
+    remaining = None
+    consumption = None
+    if latest_hours is not None:
+        remaining = round(max(0.0, latest_hours - reportable_hours), 4)
+        consumption = round((reportable_hours / latest_hours) * 100.0, 2) if latest_hours > 0 else None
+
+    completion_percent = None
+    workflow = _workflow(db, project_id)
+    packages = list(db.scalars(select(OrthoWorkPackage).where(
+        OrthoWorkPackage.project_id == project_id)).all())
+    if packages:
+        try:
+            from app.modules.operations.production_items import item_dashboard_context
+            from app.modules.operations.production_stages import aggregate_project_progress
+            contexts = item_dashboard_context(db, packages)
+            dept = workflow.performing_department_code if workflow is not None else "ortho"
+            tracking = aggregate_project_progress(packages, dept, contexts)
+            completion_percent = float(tracking.get("workflow_progress_percent") or 0)
+        except Exception:  # pragma: no cover - monitoring must never break the page
+            completion_percent = None
+
+    projected_by_role = None
+    if latest is not None and latest.estimation_mode == PROJECTION_MODE_ROLE_WISE:
+        projected_by_role = {
+            "production": float(latest.production_hours or 0.0),
+            "qc": float(latest.qc_hours or 0.0),
+            "qa": float(latest.qa_hours or 0.0),
+        }
+    actual_by_role = {role_key: round(v / 3600.0, 4) for role_key, v in hours["role_seconds"].items()}
+    role_warning = bool(
+        projected_by_role is not None
+        and any(actual_by_role.get(k, 0.0) > v for k, v in projected_by_role.items() if v > 0)
+    )
+
+    return {
+        "project_id": project_id,
+        "has_projection": latest is not None,
+        "original": projection_payload(original),
+        "latest": projection_payload(latest),
+        "history": [projection_payload(row) for row in history],
+        "actual_total_hours": actual_total_hours,
+        "reportable_hours": reportable_hours,
+        "remaining_hours": remaining,
+        "consumption_percent": consumption,
+        "excluded_team_lead_hours": round(hours["excluded_team_lead_seconds"] / 3600.0, 4),
+        "excluded_reassigned_hours": round(hours["excluded_reassigned_seconds"] / 3600.0, 4),
+        "excluded_inactive_file_hours": round(hours["excluded_inactive_file_seconds"] / 3600.0, 4),
+        "role_hours_actual": actual_by_role,
+        "role_hours_projected": projected_by_role,
+        "warning": bool(latest_hours is not None and reportable_hours > latest_hours),
+        "role_warning": role_warning,
+        "completion_percent": completion_percent,
+        "delivery": delivery,
+        "can_download_report": bool(can_download_report(db, actor, role, project_id) and delivery["fully_delivered"]),
+        "can_edit": can_manage_projection(db, actor, role, project_id),
+        "invalid_record_count": hours["invalid_record_count"],
+        "open_session_count": hours["open_session_count"],
+        "record_count": hours["record_count"],
+    }
+
+
+def projection_summary(db: Session, project_id: int) -> dict[str, Any]:
+    """Lightweight projection-only payload (safe for read-only employee views)."""
+    original = original_projection(db, project_id)
+    latest = latest_projection(db, project_id)
+    return {
+        "project_id": project_id,
+        "has_projection": latest is not None,
+        "original": projection_payload(original),
+        "latest": projection_payload(latest),
+        "history": [projection_payload(row) for row in projection_history(db, project_id)],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Working-hour corrections (append-only)
+# ---------------------------------------------------------------------------
+
+def _find_record(db: Session, project_id: int, source: str, record_id: int):
+    if source == CORRECTION_SOURCE_ITEM:
+        row = db.get(WorkPackageItemActivity, record_id)
+        if row is None or int(row.project_id) != int(project_id):
+            return None, None, None
+        package = db.get(OrthoWorkPackage, row.work_package_id)
+        item = db.get(WorkPackageItem, row.work_package_item_id)
+        return row, package, item
+    row = db.get(OrthoWorkSession, record_id)
+    if row is None:
+        return None, None, None
+    package = db.get(OrthoWorkPackage, row.work_package_id)
+    if package is None or int(package.project_id) != int(project_id):
+        return None, None, None
+    return row, package, None
+
+
+def apply_correction(
+    db: Session,
+    *,
+    actor: User,
+    project_id: int,
+    payload: WorkingHourCorrectionInput,
+) -> dict[str, Any]:
+    """Authorised correction of one recorded duration. Original rows untouched."""
+    row, package, item = _find_record(db, project_id, payload.source, payload.record_id)
+    if row is None or package is None:
+        raise ValueError("Work record not found for this project")
+
+    if payload.source == CORRECTION_SOURCE_ITEM:
+        employee_id = int(row.employee_user_id)
+        original_role = row.stage or "production"
+        original_started = row.started_at
+        original_ended = row.ended_at
+        original_seconds = row.duration_seconds
+        item_id = int(row.work_package_item_id)
+    else:
+        employee_id = int(row.user_id)
+        original_role = row.session_type or "production"
+        original_started = row.started_at
+        original_ended = row.ended_at
+        original_seconds = row.duration_seconds
+        item_id = None
+
+    corrected_seconds = int(round(float(payload.corrected_hours) * 3600))
+    if corrected_seconds <= 0:
+        raise ValueError("Corrected duration must be greater than zero")
+    if float(payload.corrected_hours) > MAX_CORRECTABLE_HOURS:
+        raise ValueError(f"Corrected duration cannot exceed {MAX_CORRECTABLE_HOURS} hours")
+
+    correction = WorkingHourCorrection(
+        project_id=project_id,
+        work_package_id=int(package.id),
+        work_package_item_id=item_id,
+        source=payload.source,
+        record_id=int(payload.record_id),
+        employee_user_id=employee_id,
+        employee_role=original_role,
+        original_started_at=original_started,
+        original_ended_at=original_ended,
+        original_duration_seconds=int(original_seconds) if original_seconds is not None else None,
+        corrected_duration_seconds=corrected_seconds,
+        corrected_by_id=actor.id,
+        corrected_at=utc_now(),
+        remarks=payload.remarks.strip(),
+    )
+    db.add(correction)
+    db.flush()
+    return correction
+
+
+def correction_history(db: Session, project_id: int) -> list[dict[str, Any]]:
+    rows = db.scalars(select(WorkingHourCorrection).where(
+        WorkingHourCorrection.project_id == project_id,
+    ).order_by(WorkingHourCorrection.id.desc())).all()
+    user_ids = {r.corrected_by_id for r in rows} | {r.employee_user_id for r in rows}
+    users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+    out = []
+    for row in rows:
+        out.append({
+            "id": int(row.id),
+            "source": row.source,
+            "record_id": int(row.record_id),
+            "work_package_id": int(row.work_package_id) if row.work_package_id is not None else None,
+            "work_package_item_id": int(row.work_package_item_id) if row.work_package_item_id is not None else None,
+            "employee_user_id": int(row.employee_user_id),
+            "employee_name": users.get(row.employee_user_id).full_name if row.employee_user_id in users else None,
+            "employee_role": row.employee_role,
+            "original_started_at": row.original_started_at.isoformat() if row.original_started_at else None,
+            "original_ended_at": row.original_ended_at.isoformat() if row.original_ended_at else None,
+            "original_duration_seconds": row.original_duration_seconds,
+            "original_hours": round(row.original_duration_seconds / 3600.0, 4) if row.original_duration_seconds else None,
+            "corrected_duration_seconds": int(row.corrected_duration_seconds),
+            "corrected_hours": round(row.corrected_duration_seconds / 3600.0, 4),
+            "corrected_by_id": int(row.corrected_by_id),
+            "corrected_by": users.get(row.corrected_by_id).full_name if row.corrected_by_id in users else None,
+            "corrected_at": row.corrected_at.isoformat() if row.corrected_at else None,
+            "remarks": row.remarks,
+        })
+    return out
+
+========== backend/app/modules/operations/projection_reporting.py ==========
+
+"""Single-worksheet Excel productivity report for a fully delivered project.
+
+Produces ONE workbook with exactly ONE worksheet named ``Project Report``
+holding SECTION Aâ€“E. Uses the existing openpyxl conventions of the ERP
+(header styling, safe text escaping, numeric hour cells, ``[h]:mm`` durations).
+
+Reporting rules enforced here (they come from ``projection_service``):
+
+* only FINAL assigned employees' valid hours for each file + role;
+* Rework hours are inside Production and never a separate role;
+* Team Lead hours are excluded from reportable productivity;
+* multi-day work is the sum of valid sessions, not a startâ†’end difference;
+* missing projections show ``Not Provided`` â€” never a fabricated zero.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from io import BytesIO
+from typing import Any
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.core.departments import department_label
+from app.models.entities import User
+from app.modules.finance.models import FinanceProject
+from app.modules.operations.models import OrthoProjectProfile, ProjectWorkflow
+from app.modules.operations import projection_service as svc
+
+SHEET_NAME = "Project Report"
+NOT_PROVIDED = "Not Provided"
+
+_SECTION_FILL = PatternFill("solid", fgColor="174B82")
+_HEADER_FILL = PatternFill("solid", fgColor="DDEBF3")
+_LABEL_FILL = PatternFill("solid", fgColor="F4F7F9")
+_TITLE_FONT = Font(bold=True, size=14, color="FFFFFF")
+_SECTION_FONT = Font(bold=True, size=11, color="FFFFFF")
+_HEADER_FONT = Font(bold=True, size=10, color="1F3B4D")
+_LABEL_FONT = Font(bold=True, size=10, color="1F3B4D")
+_BODY_FONT = Font(size=10)
+_THIN = Side(style="thin", color="B7C9D3")
+_BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
+_HOURS_FMT = "0.00"
+_DURATION_FMT = "[h]:mm"
+_DATE_FMT = "yyyy-mm-dd"
+_DATETIME_FMT = "yyyy-mm-dd hh:mm"
+
+_INJECTION_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe(value: Any) -> Any:
+    """Prevent spreadsheet formula injection from user-controlled text."""
+    if isinstance(value, str) and value.startswith(_INJECTION_PREFIXES):
+        return "'" + value
+    return value
+
+
+def _hours(value: float | None) -> str | float:
+    if value is None:
+        return NOT_PROVIDED
+    return round(float(value), 2)
+
+
+def _date_str(value: date | str | None) -> str:
+    if value is None:
+        return NOT_PROVIDED
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+
+def _project_type(db: Session, project_id: int) -> str:
+    try:
+        from app.modules.management_clients.models import ManagementProjectClassification
+        row = db.scalar(select(ManagementProjectClassification).where(
+            ManagementProjectClassification.project_id == project_id))
+        if row is not None:
+            if row.project_type == "pilot":
+                return "Paid Pilot" if row.pilot_payment_type == "paid" else "Free Pilot"
+            return "Regular"
+    except Exception:
+        pass
+    try:
+        # BD non-billable pilot registry (raw table; absent on some installs).
+        found = db.execute(text(
+            "SELECT 1 FROM ops_pilot_projects WHERE project_id = :pid LIMIT 1"
+        ), {"pid": project_id}).first()
+        if found is not None:
+            return "Free Pilot"
+    except Exception:
+        pass
+    return "Regular"
+
+
+def _write_section_heading(ws, row: int, title: str, last_col: int = 9) -> int:
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last_col)
+    cell = ws.cell(row=row, column=1, value=_safe(title))
+    cell.fill = _SECTION_FILL
+    cell.font = _SECTION_FONT
+    cell.alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[row].height = 20
+    return row + 1
+
+
+def _write_header(ws, row: int, headers: list[str]) -> int:
+    for col, header in enumerate(headers, start=1):
+        cell = ws.cell(row=row, column=col, value=_safe(header))
+        cell.fill = _HEADER_FILL
+        cell.font = _HEADER_FONT
+        cell.border = _BORDER
+        cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    ws.row_dimensions[row].height = 30
+    return row + 1
+
+
+def _write_pair(ws, row: int, label: str, value: Any, *, number_format: str | None = None) -> int:
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=2)
+    ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=6)
+    label_cell = ws.cell(row=row, column=1, value=_safe(label))
+    label_cell.font = _LABEL_FONT
+    label_cell.fill = _LABEL_FILL
+    label_cell.border = _BORDER
+    label_cell.alignment = Alignment(horizontal="left", vertical="center")
+    value_cell = ws.cell(row=row, column=3, value=_safe(value))
+    value_cell.font = _BODY_FONT
+    value_cell.border = _BORDER
+    value_cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    if number_format and isinstance(value, (int, float)):
+        value_cell.number_format = number_format
+    for col in (2, 4, 5, 6):
+        ws.cell(row=row, column=col).border = _BORDER
+    return row + 1
+
+
+def _write_row(ws, row: int, values: list[Any], formats: dict[int, str] | None = None) -> int:
+    for col, value in enumerate(values, start=1):
+        cell = ws.cell(row=row, column=col, value=_safe(value))
+        cell.font = _BODY_FONT
+        cell.border = _BORDER
+        cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        if formats and col in formats and isinstance(value, (int, float)):
+            cell.number_format = formats[col]
+    return row + 1
+
+
+def build_project_report_workbook(db: Session, project_id: int) -> tuple[bytes, str]:
+    """Build the single-sheet Project Report workbook for one project."""
+    project = db.get(FinanceProject, project_id)
+    if project is None:
+        raise ValueError("Project not found")
+    workflow = db.get(ProjectWorkflow, project_id)
+    profile = db.get(OrthoProjectProfile, project_id)
+
+    original = svc.original_projection(db, project_id)
+    latest = svc.latest_projection(db, project_id)
+    history = svc.projection_history(db, project_id)
+    hours = svc.hours_summary(db, project_id)
+    file_rows = svc.file_work_rows(db, project_id)
+    productivity_rows = svc.employee_productivity_rows(db, project_id)
+    delivery = svc.delivery_state(db, project_id)
+    delivered_files = svc.delivered_file_count(db, project_id)
+
+    client_code = None
+    if project.client is not None:
+        client_code = getattr(project.client, "client_code", None)
+    pm_name = None
+    if project.master_profile is not None and project.master_profile.project_manager_id is not None:
+        pm = db.get(User, project.master_profile.project_manager_id)
+        pm_name = pm.full_name if pm is not None else None
+
+    dept = workflow.performing_department_code if workflow is not None else None
+    role_seconds = hours["role_seconds"]
+    production_hours = role_seconds.get("production", 0) / 3600.0
+    qc_hours = role_seconds.get("qc", 0) / 3600.0
+    qa_hours = role_seconds.get("qa", 0) / 3600.0
+    reportable_hours = hours["reportable_seconds"] / 3600.0
+    original_hours = float(original.estimated_total_hours) if original is not None else None
+    latest_hours = float(latest.estimated_total_hours) if latest is not None else None
+    expected_completion = (
+        latest.expected_completion_date if latest is not None else None
+    )
+    variance = None
+    if latest_hours is not None:
+        variance = reportable_hours - latest_hours
+    average_per_delivered = (reportable_hours / delivered_files) if delivered_files else None
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = SHEET_NAME
+    ws.sheet_view.showGridLines = False
+
+    widths = {1: 14, 2: 36, 3: 26, 4: 15, 5: 14, 6: 21, 7: 21, 8: 18, 9: 16}
+    for col, width in widths.items():
+        ws.column_dimensions[get_column_letter(col)].width = width
+
+    row = 1
+    # ------------------------------------------------------------------ title
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=9)
+    title = ws.cell(row=row, column=1, value=_safe(f"Project Report â€” {project.project_name} ({project.project_code})"))
+    title.fill = _SECTION_FILL
+    title.font = _TITLE_FONT
+    title.alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[row].height = 26
+    row += 1
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=9)
+    generated = ws.cell(row=row, column=1,
+                        value=_safe(f"Generated {datetime.utcnow().strftime('%Y-%m-%d %H:%M')} UTC Â· "
+                                    f"Single-sheet report Â· Sections Aâ€“E"))
+    generated.font = Font(size=9, italic=True, color="516477")
+    row += 2
+
+    # ------------------------------------------------- SECTION A â€” PROJECT INFO
+    row = _write_section_heading(ws, row, "SECTION A â€” PROJECT INFORMATION")
+    section_a = [
+        ("Project name", project.project_name, None),
+        ("Project ID", project.project_code, None),
+        ("Client ID", client_code or NOT_PROVIDED, None),
+        ("Department", department_label(dept) if dept else NOT_PROVIDED, None),
+        ("Project type", _project_type(db, project_id), None),
+        ("Project Manager", pm_name or NOT_PROVIDED, None),
+        ("Project start date", _date_str(svc.project_start_date(db, project_id)), None),
+        ("Expected completion date", _date_str(expected_completion.isoformat() if expected_completion else None), None),
+        ("Actual delivery date", _date_str(delivery["delivery_date"]), None),
+        ("Original projected hours", _hours(original_hours), _HOURS_FMT),
+        ("Latest projected hours", _hours(latest_hours), _HOURS_FMT),
+        ("Actual reportable hours", round(reportable_hours, 2), _HOURS_FMT),
+    ]
+    for label, value, fmt in section_a:
+        row = _write_pair(ws, row, label, value, number_format=fmt)
+    row += 1
+
+    # --------------------------------------- SECTION B â€” FILE-WISE WORK DETAILS
+    row = _write_section_heading(ws, row, "SECTION B â€” FILE-WISE WORK DETAILS")
+    header_row = row
+    row = _write_header(ws, row, [
+        "Serial No.", "Project Filename / Area-Code", "Employee Name", "Employee ID",
+        "Role", "Work Start Date & Time", "Work Completion Date & Time",
+        "Actual Working Duration", "Total Working Hours",
+    ])
+    first_data_row = row
+    if file_rows:
+        for index, entry in enumerate(file_rows, start=1):
+            row = _write_row(ws, row, [
+                index,
+                entry["filename"] or NOT_PROVIDED,
+                entry["employee_name"],
+                entry["employee_id"] or NOT_PROVIDED,
+                (entry["role"] or "").title(),
+                entry["started_at"],
+                entry["ended_at"],
+                round(entry["seconds"] / 86400.0, 10),   # Excel day fraction, [h]:mm
+                round(entry["hours"], 4),
+            ], formats={6: _DATETIME_FMT, 7: _DATETIME_FMT, 8: _DURATION_FMT, 9: _HOURS_FMT})
+    else:
+        row = _write_row(ws, row, [
+            1, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED,
+            NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED,
+        ])
+    last_data_row = row - 1
+    if file_rows:
+        ws.auto_filter.ref = f"A{header_row}:I{last_data_row}"
+    row += 1
+
+    # ------------------------------ SECTION C â€” EMPLOYEE PRODUCTIVITY SUMMARY
+    row = _write_section_heading(ws, row, "SECTION C â€” EMPLOYEE PRODUCTIVITY SUMMARY")
+    row = _write_header(ws, row, [
+        "Employee Name", "Role", "Unique Files Completed", "Total Working Hours",
+        "Average Working Hours per File", "Employee ID", "", "", "",
+    ])
+    if productivity_rows:
+        for entry in productivity_rows:
+            row = _write_row(ws, row, [
+                entry["employee_name"],
+                (entry["role"] or "").title(),
+                entry["unique_files"],
+                round(entry["hours"], 4),
+                round(entry["average_hours_per_file"], 4) if entry["average_hours_per_file"] is not None else NOT_PROVIDED,
+                entry["employee_id"] or NOT_PROVIDED,
+                None, None, None,
+            ], formats={4: _HOURS_FMT, 5: _HOURS_FMT})
+    else:
+        row = _write_row(ws, row, [
+            NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED,
+            NOT_PROVIDED, None, None, None,
+        ])
+    row += 1
+
+    # --------------------------------------- SECTION D â€” FINAL PROJECT SUMMARY
+    row = _write_section_heading(ws, row, "SECTION D â€” FINAL PROJECT SUMMARY")
+    section_d = [
+        ("Total unique delivered files", delivered_files, None),
+        ("Total Production hours (including Rework)", round(production_hours, 2), _HOURS_FMT),
+        ("Total QC hours", round(qc_hours, 2), _HOURS_FMT),
+        ("Total QA hours", round(qa_hours, 2), _HOURS_FMT),
+        ("Total reportable working hours", round(reportable_hours, 2), _HOURS_FMT),
+        ("Average working hours per delivered file",
+         round(average_per_delivered, 2) if average_per_delivered is not None else NOT_PROVIDED,
+         _HOURS_FMT if average_per_delivered is not None else None),
+        ("Original projection", _hours(original_hours), _HOURS_FMT),
+        ("Latest projection", _hours(latest_hours), _HOURS_FMT),
+        ("Comparable actual hours", round(reportable_hours, 2), _HOURS_FMT),
+        ("Projection variance (actual âˆ’ latest projection)",
+         round(variance, 2) if variance is not None else NOT_PROVIDED,
+         _HOURS_FMT if variance is not None else None),
+        ("Actual delivery date", _date_str(delivery["delivery_date"]), None),
+        ("Total actual project effort (all recorded hours, incl. excluded)",
+         round(hours["actual_total_seconds"] / 3600.0, 2), _HOURS_FMT),
+        ("Team Lead hours excluded from reportable productivity",
+         round(hours["excluded_team_lead_seconds"] / 3600.0, 2), _HOURS_FMT),
+        ("Previous-assignee hours excluded after file reassignment",
+         round(hours["excluded_reassigned_seconds"] / 3600.0, 2), _HOURS_FMT),
+    ]
+    for label, value, fmt in section_d:
+        row = _write_pair(ws, row, label, value, number_format=fmt)
+    row += 1
+
+    # ------------------------- SECTION E â€” PROJECTION REVISION HISTORY
+    row = _write_section_heading(ws, row, "SECTION E â€” PROJECTION REVISION HISTORY")
+    row = _write_header(ws, row, [
+        "Version", "Estimation Mode", "Recorded At", "Previous Hours",
+        "Revised Hours", "Previous Expected Completion", "Revised Expected Completion",
+        "Revision Remarks", "Recorded By",
+    ])
+    if history:
+        user_ids = {h["created_by_id"] for h in (svc.projection_payload(r) for r in history)}
+        users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
+        for entry in (svc.projection_payload(r) for r in history):
+            recorded_by = users.get(entry["created_by_id"])
+            row = _write_row(ws, row, [
+                entry["version"],
+                "Role-wise Hours" if entry["estimation_mode"] == "role_wise" else "Total Project Hours",
+                entry["created_at"] or entry["modified_at"] or NOT_PROVIDED,
+                _hours(entry["previous_estimated_hours"]),
+                _hours(entry["estimated_total_hours"]),
+                _date_str(entry["previous_expected_completion_date"]),
+                _date_str(entry["expected_completion_date"]),
+                entry["revision_reason"] or (NOT_PROVIDED if entry["is_original"] else "â€”"),
+                recorded_by.full_name if recorded_by is not None else NOT_PROVIDED,
+            ], formats={4: _HOURS_FMT, 5: _HOURS_FMT})
+    else:
+        row = _write_row(ws, row, [
+            NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED,
+            NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED, NOT_PROVIDED,
+        ])
+
+    # Professional touch: freeze under the title, sensible print setup.
+    ws.freeze_panes = "A3"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    from openpyxl.worksheet.properties import PageSetupProperties
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    filename = f"Project_Report_{project.project_code}.xlsx"
+    return buffer.getvalue(), filename

@@ -258,11 +258,61 @@ class WorkflowPMAssignment(BaseModel):
     project_manager_id: int = Field(gt=0)
 
 
+class ProjectProjectionInput(BaseModel):
+    """Optional manager projection captured with Save & Notify Team (or a later revision)."""
+
+    estimation_mode: Literal["total", "role_wise"]
+    estimated_total_hours: float | None = Field(default=None, gt=0, le=1_000_000)
+    production_hours: float | None = Field(default=None, ge=0, le=1_000_000)
+    qc_hours: float | None = Field(default=None, ge=0, le=1_000_000)
+    qa_hours: float | None = Field(default=None, ge=0, le=1_000_000)
+    daily_working_hours: float = Field(gt=0, le=24)
+    revision_reason: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("revision_reason", mode="before")
+    @classmethod
+    def strip_projection_reason(cls, value):
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @model_validator(mode="after")
+    def require_mode_hours(self):
+        if self.estimation_mode == "total":
+            if not self.estimated_total_hours or self.estimated_total_hours <= 0:
+                raise ValueError("Total-hours projection requires estimated total project hours greater than zero")
+        else:
+            total = (self.production_hours or 0) + (self.qc_hours or 0) + (self.qa_hours or 0)
+            if total <= 0:
+                raise ValueError("Role-wise projection requires at least one role hours value greater than zero")
+        return self
+
+
+class WorkingHourCorrectionInput(BaseModel):
+    """Authorised correction of one recorded working-hour record (append-only)."""
+
+    source: Literal["item_activity", "work_session"]
+    record_id: int = Field(gt=0)
+    corrected_hours: float = Field(gt=0)
+    remarks: str = Field(min_length=3, max_length=1000)
+
+    @field_validator("remarks")
+    @classmethod
+    def strip_correction_remarks(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if len(cleaned) < 3:
+            raise ValueError("Correction remarks are required")
+        return cleaned
+
+
 class WorkflowTeamSetup(BaseModel):
     team_leader_user_id: int = Field(gt=0)
     production_user_ids: list[int] = Field(min_length=1, max_length=500)
     qc_user_ids: list[int] = Field(min_length=1, max_length=500)
     qa_user_ids: list[int] = Field(min_length=1, max_length=500)
+    # Optional Project Projections section; team assignment works normally when omitted.
+    projection: ProjectProjectionInput | None = None
 
     @field_validator("production_user_ids", "qc_user_ids", "qa_user_ids")
     @classmethod

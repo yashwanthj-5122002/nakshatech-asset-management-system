@@ -1,3 +1,4 @@
+import { ProjectProjectionPanel } from '../features/operations/components/ProjectProjectionPanel'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import './projectTracking.css'
@@ -1243,6 +1244,12 @@ export default function ProjectTrackingPage() {
 
                 <h3>Overall Progress</h3>
                 <Progress project={detail.project} />
+
+                <ProjectProjectionPanel
+                  key={detail.project.id}
+                  projectId={detail.project.id}
+                  monitoring={true}
+                />
 
                 <h3>Team Members</h3>
 

@@ -26,6 +26,11 @@ export function DepartmentDashboard({rows,catalog,selected,oversight,today,onSel
   const by=oversight?group:'project'
   const groups=departmentGroups(rows,catalog,selected), upcoming=deadlineRows(rows)
   const slices=distribution(rows,catalog,mode,by)
+  const currentRows = rows.filter(row => row.status !== 'completed')
+  const completedRows = rows.filter(row => row.status === 'completed')
+  function renderProject(r: Contribution) {
+    return <article key={r.id} className="tp2-project"><Ring value={progressValue(r)} color={departmentColor(r.department_code)}/><div><strong>{r.project.name}</strong><small>{departmentLabel(r.department_code,catalog)} · {statusLabel(r.status)}</small><small>Deadline: {formatDate(r.due_date)}</small>{r.automatic&&<small>{r.automatic.mode==='quantity'?'Auto · ERP quantity':'Auto · internal tasks'}{r.progress===null?' · data needed':''}</small>}<button type="button" onClick={()=>onOpen(r.id)}>View details</button></div></article>
+  }
   return <div className="tp2-dashboard">
     <div className="tp2-chart-grid">
       <section className="tp-panel"><h2>Project status</h2><p className="tp2-muted">Contribution count by current status</p><Donut slices={statusSlices(rows)} centerLabel="Contributions" unit="count" empty="No registered projects in this period."/></section>
@@ -43,6 +48,13 @@ export function DepartmentDashboard({rows,catalog,selected,oversight,today,onSel
     <section className="tp-panel"><div className="tp-heading"><div><h2><CalendarClock size={20}/> Project deadlines</h2><p className="tp2-muted">Open contributions · earliest deadline first · as of {formatDate(today)}</p></div><span className="tp2-count">{upcoming.length} open</span></div>
       {upcoming.length?<div className="tp2-deadline-list">{upcoming.map(r=><div className="tp2-deadline-row" key={r.id}><Ring value={progressValue(r)} color={departmentColor(r.department_code)} small/><div className="tp2-project-name"><strong>{r.project.name}</strong><small>{r.project.code} · {departmentLabel(r.department_code,catalog)} · {statusLabel(r.status)}</small></div><Deadline row={r} today={today}/><button type="button" onClick={()=>onOpen(r.id)}>View project</button></div>)}</div>:<p className="tp2-muted">No open deadlines in the selected period.</p>}
     </section>
-    <section className="tp-panel"><h2><Users size={20}/> Project-wise progress</h2><p className="tp2-muted">Progress follows live ERP quantities or completed internal tasks. Unavailable values are not counted as zero.</p>{rows.length?<div className="tp2-project-grid">{rows.map(r=><article key={r.id} className="tp2-project"><Ring value={progressValue(r)} color={departmentColor(r.department_code)}/><div><strong>{r.project.name}</strong><small>{departmentLabel(r.department_code,catalog)} · {statusLabel(r.status)}</small><small>Deadline: {formatDate(r.due_date)}</small>{r.automatic&&<small>{r.automatic.mode==='quantity'?'Auto · ERP quantity':'Auto · internal tasks'}{r.progress===null?' · data needed':''}</small>}<button type="button" onClick={()=>onOpen(r.id)}>View details</button></div></article>)}</div>:<p className="tp2-muted">No project contributions in the selected period.</p>}</section>
+    <section className="tp-panel">
+      <h2><Users size={20}/> Project-wise progress</h2>
+      {currentRows.length ? <div className="tp2-project-grid">{currentRows.map(renderProject)}</div> : <p>No current projects in the selected period.</p>}
+      <details>
+        <summary>Completed project history ({completedRows.length} department contributions)</summary>
+        {completedRows.length ? <div className="tp2-project-grid">{completedRows.map(renderProject)}</div> : <p>No completed projects in the selected period.</p>}
+      </details>
+    </section>
   </div>
 }
