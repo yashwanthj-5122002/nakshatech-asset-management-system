@@ -1,0 +1,872 @@
+{
+  "results": [
+    {
+      "name": "First discovery",
+      "expected": 1,
+      "actual": 1,
+      "status": "PASS"
+    },
+    {
+      "name": "Repeated discovery",
+      "expected": 0,
+      "actual": 0,
+      "status": "PASS"
+    },
+    {
+      "name": "Single client contribution",
+      "expected": 1,
+      "actual": 1,
+      "status": "PASS"
+    },
+    {
+      "name": "pm API access",
+      "expected": [
+        "lidar",
+        "manager",
+        false
+      ],
+      "actual": [
+        "lidar",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "pm Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "pm create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "tl API access",
+      "expected": [
+        "lidar",
+        "leader",
+        false
+      ],
+      "actual": [
+        "lidar",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "tl Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "tl create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "software API access",
+      "expected": [
+        "software_team",
+        "manager",
+        true
+      ],
+      "actual": [
+        "software_team",
+        "manager",
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "software cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "name": "software Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "software create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "hr API access",
+      "expected": [
+        null,
+        null,
+        true
+      ],
+      "actual": [
+        null,
+        null,
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "hr cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "name": "hr Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "hr create control",
+      "expected": false,
+      "actual": false,
+      "status": "PASS"
+    },
+    {
+      "name": "vinod API access",
+      "expected": [
+        null,
+        null,
+        true
+      ],
+      "actual": [
+        null,
+        null,
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "vinod cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "name": "vinod Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "vinod create control",
+      "expected": false,
+      "actual": false,
+      "status": "PASS"
+    },
+    {
+      "name": "chethan API access",
+      "expected": [
+        null,
+        null,
+        true
+      ],
+      "actual": [
+        null,
+        null,
+        true
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "chethan cross-department API edit",
+      "expected": 403,
+      "actual": 403,
+      "status": "PASS"
+    },
+    {
+      "name": "chethan Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "chethan create control",
+      "expected": false,
+      "actual": false,
+      "status": "PASS"
+    },
+    {
+      "name": "civil_manager API access",
+      "expected": [
+        "civil",
+        "manager",
+        false
+      ],
+      "actual": [
+        "civil",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "civil_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "civil_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "civil_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "civil_leader API access",
+      "expected": [
+        "civil",
+        "leader",
+        false
+      ],
+      "actual": [
+        "civil",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "civil_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "civil_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "civil_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_manager API access",
+      "expected": [
+        "ortho",
+        "manager",
+        false
+      ],
+      "actual": [
+        "ortho",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_leader API access",
+      "expected": [
+        "ortho",
+        "leader",
+        false
+      ],
+      "actual": [
+        "ortho",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "ortho_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_manager API access",
+      "expected": [
+        "mobile_mapping",
+        "manager",
+        false
+      ],
+      "actual": [
+        "mobile_mapping",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_leader API access",
+      "expected": [
+        "mobile_mapping",
+        "leader",
+        false
+      ],
+      "actual": [
+        "mobile_mapping",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "mobile_mapping_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_manager API access",
+      "expected": [
+        "laser_scanning",
+        "manager",
+        false
+      ],
+      "actual": [
+        "laser_scanning",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_leader API access",
+      "expected": [
+        "laser_scanning",
+        "leader",
+        false
+      ],
+      "actual": [
+        "laser_scanning",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "laser_scanning_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "bd_manager API access",
+      "expected": [
+        "bd",
+        "manager",
+        false
+      ],
+      "actual": [
+        "bd",
+        "manager",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "bd_manager cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "bd_manager Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "bd_manager create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "bd_leader API access",
+      "expected": [
+        "bd",
+        "leader",
+        false
+      ],
+      "actual": [
+        "bd",
+        "leader",
+        false
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "bd_leader cross-department API edit",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "bd_leader Team Projects sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "bd_leader create control",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Access drone_manager",
+      "expected": "scenario completes",
+      "actual": "Error: drone_manager GET /team-projects/access HTTP 403 expected 200 {\"detail\":\"Team Projects access not granted\"}",
+      "status": "FAIL"
+    },
+    {
+      "name": "Access drone_leader",
+      "expected": "scenario completes",
+      "actual": "Error: drone_leader GET /team-projects/access HTTP 403 expected 200 {\"detail\":\"Team Projects access not granted\"}",
+      "status": "FAIL"
+    },
+    {
+      "name": "Production/QC/QA 0/0/0",
+      "expected": 0,
+      "actual": 0,
+      "status": "PASS"
+    },
+    {
+      "name": "Normalized planned metres",
+      "expected": 100000,
+      "actual": 100000,
+      "status": "PASS"
+    },
+    {
+      "name": "Mapped stage assignees",
+      "expected": 3,
+      "actual": 3,
+      "status": "PASS"
+    },
+    {
+      "name": "Client project tile",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Zero-hour dashboard charts and rings",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Client stage breakdown visible",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Production/QC/QA 50/0/0",
+      "expected": 35,
+      "actual": 35,
+      "status": "PASS"
+    },
+    {
+      "name": "Dashboard observes API progress on poll",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Open details observe API progress on poll",
+      "expected": true,
+      "actual": false,
+      "status": "FAIL"
+    },
+    {
+      "name": "Manual detail refresh shows 35%",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Production/QC/QA 100/0/0",
+      "expected": 70,
+      "actual": 70,
+      "status": "PASS"
+    },
+    {
+      "name": "Production/QC/QA 100/50/0",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "name": "QC rejection of 20 km removes only its credit",
+      "expected": 72,
+      "actual": 72,
+      "status": "PASS"
+    },
+    {
+      "name": "Production/QC/QA 100/100/0",
+      "expected": 90,
+      "actual": 90,
+      "status": "PASS"
+    },
+    {
+      "name": "Production/QC/QA 100/100/50",
+      "expected": 95,
+      "actual": 95,
+      "status": "PASS"
+    },
+    {
+      "name": "QA rejection of 20 km removes only its credit",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "name": "Production/QC/QA 100/100/100",
+      "expected": 100,
+      "actual": 100,
+      "status": "PASS"
+    },
+    {
+      "name": "ERP timed effort rolls up from actual sessions",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Client resource allocation counts ERP assignees",
+      "expected": 3,
+      "actual": 3,
+      "status": "PASS"
+    },
+    {
+      "name": "Client ERP assignments populate person-days chart",
+      "expected": true,
+      "actual": false,
+      "status": "FAIL"
+    },
+    {
+      "name": "Status pie changes to completed",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Department ring reaches 100%",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Rework keeps planned metres",
+      "expected": 100000,
+      "actual": 100000,
+      "status": "PASS"
+    },
+    {
+      "name": "100 percent contribution status",
+      "expected": "completed",
+      "actual": "completed",
+      "status": "PASS"
+    },
+    {
+      "name": "Software UI creates project",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Empty project uses unavailable ring",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "No internal tasks",
+      "expected": null,
+      "actual": null,
+      "status": "PASS"
+    },
+    {
+      "name": "0 of 5 internal tasks",
+      "expected": 0,
+      "actual": 0,
+      "status": "PASS"
+    },
+    {
+      "name": "Employee task sidebar",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "Employee UI sees only assigned task rows",
+      "expected": 2,
+      "actual": 2,
+      "status": "PASS"
+    },
+    {
+      "name": "1 of 5 internal tasks",
+      "expected": 20,
+      "actual": 20,
+      "status": "PASS"
+    },
+    {
+      "name": "Employee cannot update another assignee task",
+      "expected": 404,
+      "actual": 404,
+      "status": "PASS"
+    },
+    {
+      "name": "2 of 5 internal tasks",
+      "expected": 40,
+      "actual": 40,
+      "status": "PASS"
+    },
+    {
+      "name": "3 of 5 internal tasks",
+      "expected": 60,
+      "actual": 60,
+      "status": "PASS"
+    },
+    {
+      "name": "4 of 5 internal tasks",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "name": "5 of 5 internal tasks",
+      "expected": 100,
+      "actual": 100,
+      "status": "PASS"
+    },
+    {
+      "name": "Reopen and reassign task",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "name": "Reassignment destination",
+      "expected": 4,
+      "actual": 4,
+      "status": "PASS"
+    },
+    {
+      "name": "Task deadline extension",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "name": "Cancelled task excluded",
+      "expected": 100,
+      "actual": 100,
+      "status": "PASS"
+    },
+    {
+      "name": "Add task to completed scope",
+      "expected": 80,
+      "actual": 80,
+      "status": "PASS"
+    },
+    {
+      "name": "Software UI saves project deadline",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "name": "hr dashboard auto-refreshes deadline",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "vinod dashboard auto-refreshes deadline",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "chethan dashboard auto-refreshes deadline",
+      "expected": true,
+      "actual": true,
+      "status": "PASS"
+    },
+    {
+      "name": "hr deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "name": "software deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "name": "vinod deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "name": "chethan deadline readback",
+      "expected": "2026-12-13",
+      "actual": "2026-12-13",
+      "status": "PASS"
+    },
+    {
+      "name": "bd internal project creation",
+      "expected": 200,
+      "actual": 200,
+      "status": "PASS"
+    }
+  ],
+  "diagnostics": [
+    {
+      "actor": "sw_prod",
+      "status": 403,
+      "path": "/api/team-projects/access"
+    },
+    {
+      "actor": "sw_prod",
+      "console": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+      "actor": "sw_prod",
+      "status": 403,
+      "path": "/api/team-projects/access"
+    },
+    {
+      "actor": "sw_prod",
+      "console": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+      "actor": "sw_prod",
+      "status": 403,
+      "path": "/api/team-projects/access"
+    },
+    {
+      "actor": "sw_prod",
+      "console": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+      "actor": "sw_prod",
+      "status": 403,
+      "path": "/api/team-projects/access"
+    },
+    {
+      "actor": "sw_prod",
+      "console": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    }
+  ]
+}

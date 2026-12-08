@@ -1,0 +1,118 @@
+[
+  {
+    "name": "Missing quantity withholds progress",
+    "expected": null,
+    "actual": null,
+    "status": "PASS"
+  },
+  {
+    "name": "Exact decimal input in base metres",
+    "expected": 100125.0,
+    "actual": 100125.0,
+    "status": "PASS"
+  },
+  {
+    "name": "Valid unassigned planned scope remains in denominator",
+    "expected": 100125.0,
+    "actual": 100125.0,
+    "status": "PASS"
+  },
+  {
+    "name": "Unassigned scope not attributed to employees",
+    "expected": [
+      80000.0,
+      80000.0,
+      80000.0
+    ],
+    "actual": [
+      80000.0,
+      80000.0,
+      80000.0
+    ],
+    "status": "PASS"
+  },
+  {
+    "name": "Second departmental workstream discovered",
+    "expected": 1,
+    "actual": 1,
+    "status": "PASS"
+  },
+  {
+    "name": "Workstream keeps single master project",
+    "expected": 1,
+    "actual": 1,
+    "status": "PASS"
+  },
+  {
+    "name": "No false secondary progress",
+    "expected": null,
+    "actual": null,
+    "status": "PASS"
+  },
+  {
+    "name": "Regular employee API denied module access",
+    "expected": {
+      "detail": "Team Projects access not granted"
+    },
+    "actual": {
+      "detail": "Team Projects access not granted"
+    },
+    "status": "PASS"
+  },
+  {
+    "name": "Overdue project flagged",
+    "expected": [
+      true,
+      "active"
+    ],
+    "actual": [
+      true,
+      "active"
+    ],
+    "status": "PASS"
+  },
+  {
+    "name": "On-hold overdue project flagged",
+    "expected": [
+      true,
+      "on_hold"
+    ],
+    "actual": [
+      true,
+      "on_hold"
+    ],
+    "status": "PASS"
+  },
+  {
+    "name": "Deadline extension clears overdue for oversight",
+    "expected": [
+      false,
+      "2026-12-14"
+    ],
+    "actual": [
+      false,
+      "2026-12-14"
+    ],
+    "status": "PASS"
+  },
+  {
+    "name": "BD assigned task starts at 0%",
+    "expected": 0,
+    "actual": 0.0,
+    "status": "PASS"
+  },
+  {
+    "name": "BD assignee completion rises to 100%",
+    "expected": [
+      100,
+      "completed",
+      false
+    ],
+    "actual": [
+      100.0,
+      "completed",
+      false
+    ],
+    "status": "PASS"
+  }
+]
