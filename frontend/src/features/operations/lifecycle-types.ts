@@ -22,6 +22,8 @@ export type LifecycleProjectSummary = {
   invoice_count: number
   invoice_balance: number
   has_overdue_invoice: boolean
+  /** Free pilot: non-billable, excluded from the Billing Pipeline; closes directly. */
+  non_billable?: boolean
 }
 
 export type LifecycleDashboardSummary = {

@@ -22,6 +22,7 @@ from app.modules.operations.handover_models import ProjectDataHandover
 from app.modules.operations.handover_service import DEMO_DEPARTMENT_EMAILS, DEMO_EMPLOYEE_IDS
 from app.modules.operations.models import BDOpportunity, BDOpportunityEvent, ProjectWorkstream
 from app.modules.operations.monitoring_models import ProjectWorkstreamProgress
+from app.modules.operations.pilot_support import is_non_billable_pilot
 from app.modules.operations.service import (
     TECHNICAL_DEPARTMENT_LABELS,
     TECHNICAL_DEPARTMENT_ROLE_MAP,
@@ -428,7 +429,11 @@ def update_finance_closure(
         if payload.status != "financially_closed":
             raise ValueError("Financially closed projects cannot be reopened from this workflow")
         return completion
-    if payload.status == "financially_closed" and completion.finance_status == "pending_billing":
+    if (
+        payload.status == "financially_closed"
+        and completion.finance_status == "pending_billing"
+        and not is_non_billable_pilot(db, completion.project_id)
+    ):
         raise ValueError("Start billing / financial closure before marking the project financially closed")
 
     completion.finance_status = payload.status
@@ -596,6 +601,7 @@ def completion_dashboard_payload(db: Session, *, actor: User, effective_role: st
             "project_name": project.project_name,
             "client_name": client_name,
             "project_status": project_lifecycle_status(project),
+            "non_billable": is_non_billable_pilot(db, project_id),
             "opportunity_id": opportunity.id if opportunity else None,
             "opportunity_code": opportunity.opportunity_code if opportunity else None,
             "readiness": readiness,

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core.database import SessionLocal
 from app.models.entities import User
@@ -355,6 +355,36 @@ def test_finance_closure_requires_billing_start_and_notifies_bd_when_closed():
         assert len(notifications) == 1
         assert notifications[0].recipient_user_id == bd.id
         assert notifications[0].event_type == "bd.project.financially_closed"
+
+
+def test_free_pilot_skips_billing_and_closes_directly():
+    """Free pilots never invoice, so Finance closes them straight from pending_billing."""
+    with SessionLocal() as db:
+        db.execute(text("CREATE TABLE IF NOT EXISTS ops_pilot_projects (project_id BIGINT PRIMARY KEY)"))
+        finance, bd, mobile, lidar, bim, project, _, ws, first, second = build_chain(db)
+        db.execute(
+            text("INSERT INTO ops_pilot_projects (project_id) VALUES (:pid)"),
+            {"pid": project.id},
+        )
+        complete_full_chain(db, mobile, lidar, bim, ws, first, second)
+        completion = record_master_project_delivery(
+            db,
+            project_id=project.id,
+            actor=bd,
+            payload=MasterProjectDeliveryRequest(final_output_reference="shared://v719/free-pilot"),
+        )
+        assert completion.finance_status == "pending_billing"
+        closed = update_finance_closure(
+            db,
+            completion=completion,
+            actor=finance,
+            effective_role="finance",
+            payload=FinanceClosureUpdate(status="financially_closed", note="Free pilot: billing skipped"),
+        )
+        assert closed.finance_status == "financially_closed"
+        db.commit()
+        db.execute(text("DROP TABLE IF EXISTS ops_pilot_projects"))
+        db.commit()
 
 
 def test_legacy_ortho_final_delivery_is_blocked_for_multi_department_master_project():

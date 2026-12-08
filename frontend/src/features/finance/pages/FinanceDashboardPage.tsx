@@ -692,7 +692,10 @@ export function FinanceDashboardPage() {
                 )}
                 {filteredProjects.map(row => {
                   const isPending = row.normalized_status === 'pending_finance_approval'
+                  // Free pilots skip billing: at Ready For Billing they are directly closable
+                  // (backend finance_closable/blocker already reflect the pilot closure guard).
                   const isClosurePending = row.normalized_status === 'finance_closure_pending'
+                    || (row.normalized_status === 'ready_for_billing' && (row.finance_closable || !!row.finance_closure_blocker))
                   const isClosed = row.normalized_status === 'closed'
                   const isReturned = row.normalized_status === 'finance_returned'
                   const statusTone = isClosed ? 'success' : isReturned ? 'danger' : isPending ? 'warning' : 'info'
@@ -1203,7 +1206,8 @@ export function FinanceDashboardPage() {
               </div>
             )}
 
-            {user?.role === 'finance' && reviewProject.normalized_status === 'finance_closure_pending' && (
+            {user?.role === 'finance' && (reviewProject.normalized_status === 'finance_closure_pending'
+              || (reviewProject.normalized_status === 'ready_for_billing' && (reviewProject.finance_closable || !!reviewProject.finance_closure_blocker))) && (
               <div style={{ borderTop: '2px solid #eef4fa', paddingTop: 16 }}>
                 <strong style={{ color: '#082a52' }}>Finance Closure Readiness</strong>
                 <p style={{ fontSize: '0.8rem', color: '#475569', margin: '4px 0 12px' }}>

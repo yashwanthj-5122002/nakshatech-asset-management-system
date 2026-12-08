@@ -253,11 +253,22 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
   }, [])
 
   const projects = useMemo(() => {
-    const rows = (dashboard?.projects ?? []).filter(row => !embedded || row.id === embeddedProjectId)
+    // Free pilots are non-billable: they never enter the Billing Pipeline and
+    // close directly from the Finance Dashboard instead.
+    const rows = (dashboard?.projects ?? []).filter(row => !row.non_billable && (!embedded || row.id === embeddedProjectId))
     const term = search.trim().toLowerCase()
     if (!term) return rows
     return rows.filter(row => row.project_code.toLowerCase().includes(term) || (row.client_name || '').toLowerCase().includes(term) || (row.client_id || '').toLowerCase().includes(term))
   }, [dashboard, search])
+
+  // Summary counts come from the backend and still include hidden free pilots.
+  const hiddenPilotCounts = useMemo(() => {
+    const hidden = (dashboard?.projects ?? []).filter(row => row.non_billable)
+    return {
+      ready: hidden.filter(row => row.workflow_status.toUpperCase() === 'READY_FOR_BILLING').length,
+      closed: hidden.filter(row => row.workflow_status.toLowerCase() === 'closed').length,
+    }
+  }, [dashboard])
 
   async function run(key: string, action: () => Promise<unknown>, successMessage: string): Promise<boolean> {
     setBusy(key)
@@ -609,10 +620,10 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
     {notice && <div className="operations-alert success">{notice}</div>}
 
     {!embedded && dashboard && <section className="operations-stats-grid">
-      <StatCard icon={CheckCircle2} label="Ready For Billing" value={dashboard.summary.ready_for_billing} tone="green"/>
+      <StatCard icon={CheckCircle2} label="Ready For Billing" value={dashboard.summary.ready_for_billing - hiddenPilotCounts.ready} tone="green"/>
       <StatCard icon={Wallet} label="Payment Pending" value={dashboard.summary.payment_pending} tone="orange"/>
       <StatCard icon={AlertTriangle} label="Overdue" value={dashboard.summary.overdue} tone="red"/>
-      <StatCard icon={FileText} label="Closed" value={dashboard.summary.closed} tone="navy"/>
+      <StatCard icon={FileText} label="Closed" value={dashboard.summary.closed - hiddenPilotCounts.closed} tone="navy"/>
     </section>}
 
     <div className="operations-workflow-console-grid" style={embedded ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>

@@ -49,6 +49,7 @@ from app.modules.operations.lifecycle_models import ProjectChangeRequest, Projec
 from app.modules.operations.lifecycle_schemas import InvoiceClose
 from app.modules.operations.lifecycle_service import (
     CLOSED as LIFECYCLE_CLOSED,
+    READY_FOR_BILLING,
     REWORK_DELIVERED,
     REWORK_OPEN,
     REWORK_PRODUCTION,
@@ -63,6 +64,7 @@ from app.modules.operations.lifecycle_service import (
     rework_operation_completed,
     sync_rework_cycle_with_packages,
 )
+from app.modules.operations.pilot_support import is_non_billable_pilot
 from app.modules.operations.models import (
     OrthoDailyUpdate,
     OrthoProjectMember,
@@ -687,7 +689,14 @@ def _finance_closure_readiness(db: Session, workflow: ProjectWorkflow, normalize
     enforces on submit); it never reimplements or bypasses it.
     """
     if normalized_status != WORKFLOW_FINANCE_CLOSURE_PENDING:
-        return False, None
+        # Free pilots skip billing entirely: at READY_FOR_BILLING they are
+        # directly closable (the guard below still applies every pilot rule).
+        pilot_ready = (
+            normalized_status == READY_FOR_BILLING.lower()
+            and is_non_billable_pilot(db, workflow.project_id)
+        )
+        if not pilot_ready:
+            return False, None
     try:
         assert_finance_closable(db, workflow=workflow)
     except ValueError as exc:

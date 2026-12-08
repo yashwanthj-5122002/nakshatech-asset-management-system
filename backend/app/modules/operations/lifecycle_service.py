@@ -21,6 +21,7 @@ from app.modules.finance.visibility import exclude_hidden_clients, exclude_hidde
 from app.modules.management_clients.models import ManagementClientIntake
 from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.notifications.service import create_global_notification
+from app.modules.operations.pilot_support import is_non_billable_pilot
 from app.core.management_access import MANAGEMENT_EMAILS
 from app.modules.operations.lifecycle_models import (
     ProjectChangeRequest,
@@ -2545,21 +2546,28 @@ def close_invoice(
 
 def assert_finance_closable(db: Session, *, workflow: ProjectWorkflow) -> None:
     """Apply V8.1 closure guards while grandfathering legacy pre-lifecycle rows."""
-    if workflow.status == "finance_closure_pending":
-        has_lifecycle = db.scalar(select(ProjectTimelineEvent.id).where(
-            ProjectTimelineEvent.project_id == workflow.project_id
-        ).limit(1))
-        if has_lifecycle is None:
-            # Preserve the legacy lifecycle grandfathering rule, but still enforce
-            # Commercial settlement when this legacy project has opted into the new
-            # commercial/cost layer. The Commercial guard itself is a no-op when no
-            # commercial records exist.
-            from app.modules.commercial.service import assert_commercial_closure_ready
+    free_pilot = is_non_billable_pilot(db, workflow.project_id)
+    if free_pilot:
+        # Free pilots never invoice: READY_FOR_BILLING is their final billing
+        # gate, so finance_closure_pending and invoice settlement cannot apply.
+        if (workflow.status or "").strip().upper() != READY_FOR_BILLING:
+            raise ValueError("Free Pilot must reach Ready For Billing before financial closure")
+    else:
+        if workflow.status == "finance_closure_pending":
+            has_lifecycle = db.scalar(select(ProjectTimelineEvent.id).where(
+                ProjectTimelineEvent.project_id == workflow.project_id
+            ).limit(1))
+            if has_lifecycle is None:
+                # Preserve the legacy lifecycle grandfathering rule, but still enforce
+                # Commercial settlement when this legacy project has opted into the new
+                # commercial/cost layer. The Commercial guard itself is a no-op when no
+                # commercial records exist.
+                from app.modules.commercial.service import assert_commercial_closure_ready
 
-            assert_commercial_closure_ready(db, project_id=workflow.project_id)
-            return
-    if workflow.status != FINANCE_CLOSURE_PENDING:
-        raise ValueError("Finance Closure Pending is required before Finance Closure")
+                assert_commercial_closure_ready(db, project_id=workflow.project_id)
+                return
+        if workflow.status != FINANCE_CLOSURE_PENDING:
+            raise ValueError("Finance Closure Pending is required before Finance Closure")
     # Management projects require original Management-source approval.
     # BD projects retain their existing client acceptance validation.
     if db.get(ManagementProjectLink, workflow.project_id) is not None:
@@ -2578,22 +2586,23 @@ def assert_finance_closable(db: Session, *, workflow: ProjectWorkflow) -> None:
     ).limit(1))
     if ready is None:
         raise ValueError("Ready For Billing is required")
-    invoices = list(db.scalars(select(ProjectInvoice).where(ProjectInvoice.project_id == workflow.project_id)).all())
-    if not invoices:
-        raise ValueError("At least one invoice is required")
-    for invoice in invoices:
-        paid = _payment_total(db, invoice.id)
-        total_due = _invoice_total_due(invoice)
-        cash_balance = max(total_due - paid, Decimal("0"))
-        approved_bad_debt = _approved_bad_debt_remaining(db, invoice.id)
-        if cash_balance <= 0:
-            if invoice.status != INVOICE_CLOSED:
-                raise ValueError(f"Invoice {invoice.invoice_number} must be closed after full settlement")
-            continue
-        if approved_bad_debt < cash_balance:
-            raise ValueError(
-                f"Invoice {invoice.invoice_number} has an outstanding balance not covered by Management-approved Bad Debt"
-            )
+    if not free_pilot:
+        invoices = list(db.scalars(select(ProjectInvoice).where(ProjectInvoice.project_id == workflow.project_id)).all())
+        if not invoices:
+            raise ValueError("At least one invoice is required")
+        for invoice in invoices:
+            paid = _payment_total(db, invoice.id)
+            total_due = _invoice_total_due(invoice)
+            cash_balance = max(total_due - paid, Decimal("0"))
+            approved_bad_debt = _approved_bad_debt_remaining(db, invoice.id)
+            if cash_balance <= 0:
+                if invoice.status != INVOICE_CLOSED:
+                    raise ValueError(f"Invoice {invoice.invoice_number} must be closed after full settlement")
+                continue
+            if approved_bad_debt < cash_balance:
+                raise ValueError(
+                    f"Invoice {invoice.invoice_number} has an outstanding balance not covered by Management-approved Bad Debt"
+                )
 
     # Additive V8.1 Commercial guard: unresolved estimate revisions, employee
     # expenses/declarations, or vendor payables must not be silently bypassed.
@@ -2817,6 +2826,7 @@ def _project_summary(db: Session, project: FinanceProject, workflow: ProjectWork
         "latest_rework_status": reworks[-1].status if reworks else None,
         "latest_rework_cycle_type": reworks[-1].cycle_type if reworks else None,
         "invoice_count": len(invoices),
+        "non_billable": is_non_billable_pilot(db, project.id),
         "invoice_balance": sum(item["collectible_balance"] for item in (_invoice_payload(db, invoice) for invoice in invoices)),
         "has_overdue_invoice": any(
             payload["status"] == PAYMENT_OVERDUE and payload["collectible_balance"] > 0
