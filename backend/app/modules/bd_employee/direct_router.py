@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.core.departments import SUPPORTED_DEPARTMENTS, department_label
 from app.models.entities import User
 from app.modules.bd_employee.handoff_models import BdClientHandoff, BdEmployeeProjectLink
+from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.finance.models import FinanceClient, FinanceProject
 from app.modules.finance.schemas import FinanceClientCreateRequest
 from app.modules.finance.service import client_payload
@@ -81,6 +82,16 @@ def _owned_client(db: Session, employee: User, client_id: int) -> FinanceClient:
 
 
 def _owned_project(db: Session, employee: User, project_id: int) -> FinanceProject:
+    management_project = db.scalar(select(FinanceProject).join(
+        ManagementProjectLink, ManagementProjectLink.project_id == FinanceProject.id,
+    ).join(ProjectWorkflow, ProjectWorkflow.project_id == FinanceProject.id).where(
+        FinanceProject.id == project_id,
+        FinanceProject.id.not_in(hidden_project_ids(db)),
+        ManagementProjectLink.bd_managed.is_(True),
+        ProjectWorkflow.bd_owner_user_id == employee.id,
+    ))
+    if management_project is not None:
+        return management_project
     row = db.scalar(select(FinanceProject).join(
         ProjectWorkflow, ProjectWorkflow.project_id == FinanceProject.id,
     ).join(FinanceClient, FinanceClient.id == FinanceProject.client_id).where(
@@ -198,7 +209,12 @@ def dashboard(db: Session = Depends(get_db), employee: User = Depends(_employee)
     ).order_by(FinanceClient.created_at.desc())).all()
     # Use the exact same project permission check as the employee financial view.
     query = _visible_employee_project_query(db, employee)
-    projects = db.scalars(query.order_by(FinanceProject.updated_at.desc(), FinanceProject.id.desc())).unique().all()
+    projects = list(db.scalars(query.order_by(FinanceProject.updated_at.desc(), FinanceProject.id.desc())).unique())
+    projects.extend(db.scalars(exclude_hidden_projects(db, _project_query()).join(
+        ManagementProjectLink, ManagementProjectLink.project_id == FinanceProject.id,
+    ).join(ProjectWorkflow, ProjectWorkflow.project_id == FinanceProject.id).where(
+        ManagementProjectLink.bd_managed.is_(True), ProjectWorkflow.bd_owner_user_id == employee.id,
+    ).order_by(FinanceProject.updated_at.desc(), FinanceProject.id.desc())).unique())
     workflows = {w.project_id: w for w in db.scalars(select(ProjectWorkflow).where(
         ProjectWorkflow.project_id.in_([p.id for p in projects])
     )).all()} if projects else {}
@@ -316,8 +332,9 @@ def create_project(payload: WorkflowProjectCreate, request: Request,
 @router.put("/projects/{project_id}")
 def edit_project(project_id: int, payload: WorkflowProjectCreate, request: Request,
                  db: Session = Depends(get_db), employee: User = Depends(_employee)) -> dict:
-    _owned_project(db, employee, project_id)
-    _owned_client(db, employee, payload.client_id)
+    project = _owned_project(db, employee, project_id)
+    if project.project_source_team != "management":
+        _owned_client(db, employee, payload.client_id)
     try:
         project, workflow = update_bd_project(db, actor=employee, project_id=project_id, payload=payload)
         _audit(db, request, employee, "BD_EMPLOYEE_PROJECT_UPDATED", "finance_project", project.id,

@@ -21,6 +21,7 @@ import './bd-employee.css'
 import { BDEmployeeProjectManagement } from './BDEmployeeProjectManagement'
 import { BDClientFeedbackPage } from '../operations/pages/BDClientFeedbackPage'
 import { BDEmployeeClientManagement } from './BDEmployeeClientManagement'
+import { FinanceManagementProjectsPage } from '../finance/pages/FinanceManagementProjectsPage'
 import { BDEmployeeProjectTracking } from './BDEmployeeProjectTracking'
 import { BusinessDashboardPage } from '../business/BusinessDashboardPage'
 import { FinanceCommandCenter } from '../finance/pages/FinanceCommandCenter'
@@ -77,6 +78,7 @@ const nav = [
   { to:'/bd-employee/support/new', label:'Raise New Ticket', icon:MessageSquareText },
   { to:'/bd-employee/my-expenses', label:'My Expenses', icon:Wallet },
   { to:'/bd-employee/lead-hub', label:'Daily Activity Report', icon:Users },
+  { to:'/bd-employee/management-clients', label:'Management Client Project', icon:Building2 },
   { to:'/bd-employee/clients', label:'Client Management', icon:Building2 },
   { to:'/bd-employee/bd-ai', label:'BD AI', icon:Sparkles },
   { to:'/bd-employee/projects', label:'Project Management', icon:FolderKanban },
@@ -212,7 +214,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
     } finally { setLoading(false) }
   }, [])
 
-  useEffect(()=>{ if (!embeddedContent && (!['overview','support','tickets','expense','profile'].includes(tab))) void refresh() },[refresh,tab, embeddedContent])
+  useEffect(()=>{ if (!embeddedContent && (!['overview','support','tickets','expense','profile','management-clients'].includes(tab))) void refresh() },[refresh,tab, embeddedContent])
 
   const loadClients = useCallback(async () => {
     setLoadingClients(true)
@@ -382,7 +384,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
     </aside>
     {mobileOpen && <button type="button" className="sidebar-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close BD employee menu"/>}
     <main className="bde-main"><div className="bde-notification-bell"><GlobalNotificationBell /></div>{embeddedContent ? embeddedContent : <>
-      {!['overview', 'support', 'tickets', 'projects', 'clients', 'tracking', 'business', 'expense', 'finance', 'bd-ai','notifications', 'profile', 'feedback'].includes(tab) && tab!=='lead-hub' && <header className="bde-topbar"><div><span className="bde-overline">BUSINESS DEVELOPMENT · PERSONAL WORKSPACE</span><h1>{pageTitles[tab]||'My BD Workspace'}</h1><p>{tab==='lead-hub'?'Manage your prospects, client communications and follow-ups in one place.':'Your private BD workspace — only your own records are shown.'}</p></div><button className="bde-outline" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={16}/> Refresh</button></header>}
+      {!['overview', 'support', 'tickets', 'projects', 'clients', 'management-clients', 'tracking', 'business', 'expense', 'finance', 'bd-ai','notifications', 'profile', 'feedback'].includes(tab) && tab!=='lead-hub' && <header className="bde-topbar"><div><span className="bde-overline">BUSINESS DEVELOPMENT · PERSONAL WORKSPACE</span><h1>{pageTitles[tab]||'My BD Workspace'}</h1><p>{tab==='lead-hub'?'Manage your prospects, client communications and follow-ups in one place.':'Your private BD workspace — only your own records are shown.'}</p></div><button className="bde-outline" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={16}/> Refresh</button></header>}
       {error && <p className="bde-error" role="alert">{error}</p>}
       {notice && <p className="bde-success" role="status">{notice}</p>}
       {loading && <p className="bde-muted">Loading your BD records…</p>}
@@ -454,6 +456,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
         </>}
       </>}
       {tab==='clients' && <BDEmployeeClientManagement />}
+      {tab==='management-clients' && <FinanceManagementProjectsPage bdRole="bd_employee" />}
       {tab==='bd-ai' && <BDAIPage />}
       {tab==='projects' && <BDEmployeeProjectManagement />}
       {tab==='feedback' && <BDClientFeedbackPage />}

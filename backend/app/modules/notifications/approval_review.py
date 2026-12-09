@@ -25,7 +25,6 @@ from app.modules.operations.lifecycle_models import (
 from app.modules.operations.models import ProjectWorkflow
 
 FINANCE_APPROVAL_EVENTS = frozenset({
-    "workflow.project.submitted_finance",
     "management.additional_project.requested",
 })
 PURCHASE_APPROVAL_EVENTS = frozenset({

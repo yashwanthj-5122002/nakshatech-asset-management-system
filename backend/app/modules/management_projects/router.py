@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import CurrentAuth, get_current_auth
 from app.core.database import get_db
 from app.core.departments import SUPPORTED_DEPARTMENTS, department_label, normalize_department_code
-from app.models.entities import utc_now
+from app.models.entities import User, utc_now
 from app.modules.commercial.schemas import ProjectCommercialInput
-from app.modules.commercial.service import freeze_baseline_on_finance_approval, upsert_baseline_estimate
+from app.modules.commercial.service import finalize_bd_baseline_without_finance_approval, upsert_baseline_estimate
 from app.modules.employee_portal.service import record_audit
 from app.modules.finance.models import FinanceClient, FinanceProject
 from app.modules.finance.schemas import FinanceClientCreateRequest, FinanceClientProjectCreateRequest
@@ -34,7 +34,7 @@ from app.modules.operations.models import (
 from app.modules.operations.production_items import (
     build_item_rows, file_aggregates_for_packages,
 )
-from app.modules.operations.lifecycle_models import ProjectInvoice, ProjectInvoicePayment
+from app.modules.operations.lifecycle_models import ProjectFeedbackResponse, ProjectInvoice, ProjectInvoicePayment
 from app.modules.operations.lifecycle_service import management_billing_status, management_source_approval_event
 from app.modules.operations.schemas import WorkflowPMAssignment, WorkflowDepartmentChange
 from app.modules.operations.workflow_service import (
@@ -116,7 +116,12 @@ class ManagementProjectCreate(BaseModel):
         amount = Decimal(str(self.commercial.estimated_amount))
 
         if self.project_type == "pilot":
-            # Paid Pilots are no longer permitted.
+            if self.pilot_payment_type == "paid":
+                if self.additional_request_id is None:
+                    raise ValueError("Only an existing legacy request can be fulfilled as a Paid Pilot")
+                if amount <= 0 or len((self.commercial.payment_terms or "").strip()) < 2:
+                    raise ValueError("Paid Pilot requests require a positive commercial value and payment terms")
+                return self
             if self.pilot_payment_type not in (None, "free"):
                 raise ValueError(
                     "All Pilot Projects must be Free Pilots"
@@ -158,8 +163,14 @@ def _client_payload(row: ManagementClientIntake) -> dict:
         "id": row.id, "client_code": row.client_code, "client_name": row.client_name,
         "source_person_name": row.source_person_name, "contact_person_name": row.contact_person_name,
         "client_email": row.client_email, "address": row.address, "gst_number": row.gst_number,
+        "assigned_bd_user_id": row.assigned_bd_user_id,
         "work_description": row.work_description, "is_active": row.is_active,
     }
+
+
+def _project_user_name(db: Session, user_id: int | None) -> str | None:
+    user = db.get(User, user_id) if user_id is not None else None
+    return user.full_name if user is not None else None
 
 
 def _project_payload(db: Session, link: ManagementProjectLink) -> dict:
@@ -169,10 +180,17 @@ def _project_payload(db: Session, link: ManagementProjectLink) -> dict:
         raise RuntimeError("Management project link points to an incomplete project")
     pm = project.master_profile.project_manager if project.master_profile else None
     classification = db.get(ManagementProjectClassification, project.id)
+    feedback_status = db.scalar(select(ProjectFeedbackResponse.response_type).where(
+        ProjectFeedbackResponse.project_id == project.id,
+    ).order_by(ProjectFeedbackResponse.responded_at.desc(), ProjectFeedbackResponse.id.desc()).limit(1))
     return {
         "id": project.id, "management_client_id": link.management_client_id,
         "project_code": project.project_code, "project_name": project.project_name,
         "source_person_name": link.source_person_name,
+        "bd_managed": link.bd_managed,
+        "feedback_status": feedback_status,
+        "assigned_bd_name": _project_user_name(db, workflow.bd_owner_user_id) if link.bd_managed else None,
+        "project_creator_name": _project_user_name(db, project.created_by_id),
         "project_type": classification.project_type if classification else "regular",
         "pilot_payment_type": classification.pilot_payment_type if classification else None,
         "department_code": workflow.performing_department_code,
@@ -331,6 +349,10 @@ def management_project_tracking(
     """Read-only Finance tracking for management-linked projects, bulk and no BD access."""
     _finance_only(auth)
     project_ids = list(db.scalars(select(ManagementProjectLink.project_id)).all())
+    return _management_tracking(db, project_ids)
+
+
+def _management_tracking(db: Session, project_ids: list[int]) -> dict:
     by_project = _project_packages(db, project_ids)
     all_packages = [package for rows in by_project.values() for package in rows]
     aggregates = file_aggregates_for_packages(db, [package.id for package in all_packages])
@@ -363,6 +385,10 @@ def management_project_tracking_detail(
     _finance_only(auth)
     if db.get(ManagementProjectLink, project_id) is None:
         raise HTTPException(status_code=404, detail="Management project not found")
+    return _management_tracking_detail(db, project_id)
+
+
+def _management_tracking_detail(db: Session, project_id: int) -> dict:
     packages = _project_packages(db, [project_id]).get(project_id, [])
     package_ids = [package.id for package in packages]
     aggregates = file_aggregates_for_packages(db, package_ids)
@@ -441,6 +467,10 @@ def management_project_summary(
     """
     _finance_only(auth)
     project_ids = list(db.scalars(select(ManagementProjectLink.project_id)).all())
+    return _management_financial_summary(db, project_ids)
+
+
+def _management_financial_summary(db: Session, project_ids: list[int]) -> dict:
     zero = {"invoice_count": 0, "invoiced_inr": 0.0, "received_inr": 0.0,
             "outstanding_inr": 0.0, "missing_fx_rows": 0}
     if not project_ids:
@@ -509,13 +539,17 @@ def assignment_options(
     db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth),
 ):
     _finance_only(auth)
+    return _management_assignment_options(db)
+
+
+def _management_assignment_options(db: Session) -> dict:
     return {
         "departments": [{"code": code, "label": department_label(code)} for code in SUPPORTED_DEPARTMENTS],
         "project_managers_by_department": {code: project_manager_options(db, department_code=code) for code in SUPPORTED_DEPARTMENTS},
     }
 
 
-def _finance_client_for_intake(db: Session, intake: ManagementClientIntake, auth: CurrentAuth) -> FinanceClient:
+def _finance_client_for_intake(db: Session, intake: ManagementClientIntake, actor: User) -> FinanceClient:
     # The intake is the sole authority for client/source data. No user-supplied source is trusted.
     client = db.scalar(select(FinanceClient).where(FinanceClient.client_code == intake.client_code).with_for_update())
     if client is not None:
@@ -524,7 +558,7 @@ def _finance_client_for_intake(db: Session, intake: ManagementClientIntake, auth
         if not client.is_active:
             raise ValueError("Finance client is inactive")
         return client
-    return create_finance_client(db, actor=auth.user, payload=FinanceClientCreateRequest(
+    return create_finance_client(db, actor=actor, payload=FinanceClientCreateRequest(
         client_code=intake.client_code, client_name=intake.client_name,
         client_email=intake.client_email, organization_email=intake.organization_email,
         contact_person_name=intake.contact_person_name,
@@ -547,6 +581,8 @@ def create_management_project(
         intake = db.get(ManagementClientIntake, payload.management_client_id)
         if intake is None or not intake.is_active:
             raise ValueError("Select an active management-registered client")
+        if intake.assigned_bd_user_id is not None:
+            raise HTTPException(status_code=409, detail="The assigned BD user creates projects for this client")
         request_row = None
         if payload.additional_request_id is not None:
             request_row = db.scalar(select(ManagementAdditionalProjectRequest).where(
@@ -556,6 +592,8 @@ def create_management_project(
                 raise HTTPException(status_code=409, detail="Project request does not belong to this client")
             if request_row.status != "PENDING" or request_row.created_project_id is not None:
                 raise HTTPException(status_code=409, detail="Project request was already processed")
+            if payload.project_manager_id is None:
+                raise HTTPException(status_code=422, detail="Assign a Project Manager when fulfilling a legacy request")
         if request_row is not None:
             if (
                 (request_row.project_type or "regular") != payload.project_type
@@ -566,7 +604,7 @@ def create_management_project(
                     detail="Project classification must match the Management request",
                 )
 
-        client = _finance_client_for_intake(db, intake, auth)
+        client = _finance_client_for_intake(db, intake, auth.user)
         project = create_client_project(db, client=client, actor=auth.user, payload=FinanceClientProjectCreateRequest(
             project_code=payload.project_code, project_name=payload.project_name,
             task=payload.scope_text, project_status="active", is_active=True,
@@ -584,8 +622,7 @@ def create_management_project(
             commercial_value=payload.commercial.estimated_amount,
             currency=payload.commercial.currency_code,
             po_wo_number=payload.commercial.po_wo_reference,
-            attachment_references="[]", finance_reviewer_id=auth.user.id,
-            finance_reviewed_at=now, approved_at=now,
+            attachment_references="[]",
             created_by_id=auth.user.id, updated_by_id=auth.user.id,
         )
         db.add(workflow)
@@ -603,16 +640,16 @@ def create_management_project(
         db.add(ProjectWorkflowEvent(
             project_id=project.id, event_type="management_finance_project_created",
             from_status=None, to_status=WORKFLOW_FINANCE_APPROVED,
-            comments="Finance created and approved a management-sourced project",
+            comments="Management-sourced project registered without Finance approval",
             actor_user_id=auth.user.id,
         ))
         upsert_baseline_estimate(db, actor=auth.user, project_id=project.id, payload=payload.commercial)
-        freeze_baseline_on_finance_approval(db, actor=auth.user, project_id=project.id)
+        finalize_bd_baseline_without_finance_approval(db, actor=auth.user, project_id=project.id)
         if payload.project_manager_id is not None:
             assign_project_manager(
                 db, actor=auth.user, project_id=project.id,
                 payload=WorkflowPMAssignment(project_manager_id=payload.project_manager_id),
-                allow_management_finance=True,
+                allow_management_finance=request_row is not None,
             )
         record_audit(db, event_type="MANAGEMENT_PROJECT_CREATED_BY_FINANCE", request=request,
                      user=auth.user, module="finance", target_type="finance_project",
@@ -701,26 +738,7 @@ def assign_management_pm(
     project_id: int, payload: WorkflowPMAssignment, request: Request,
     db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _finance_only(auth)
-    if db.get(ManagementProjectLink, project_id) is None:
-        raise HTTPException(status_code=404, detail="Management project not found")
-    try:
-        workflow, pm = assign_project_manager(
-            db, actor=auth.user, project_id=project_id, payload=payload,
-            allow_management_finance=True,
-        )
-        record_audit(db, event_type="MANAGEMENT_PROJECT_PM_ASSIGNED_BY_FINANCE", request=request,
-                     user=auth.user, module="finance", target_type="finance_project",
-                     target_id=str(project_id), details={"project_manager_id": pm.id})
-        db.commit()
-        email_project_manager_assignment(db, project_id=project_id, pm_id=pm.id)
-        return {"project_id": project_id, "project_manager_id": pm.id, "workflow_status": workflow.status}
-    except (ValueError, PermissionError) as exc:
-        db.rollback()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception:
-        db.rollback()
-        raise
+    raise HTTPException(status_code=403, detail="Finance has read-only project access; the assigned BD must assign the Project Manager")
 
 
 # NAKSHA_MGMT_NEW_PROJECT_REQUEST_V1 - Finance-only pending queue.

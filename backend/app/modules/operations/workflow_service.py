@@ -43,6 +43,7 @@ from app.modules.finance.service import (
     set_project_status,
 )
 from app.modules.finance.visibility import exclude_hidden_projects, filter_visible_project_ids
+from app.modules.management_clients.models import ManagementClientIntake, ManagementProjectClassification
 from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.notifications.service import create_global_notification, resolve_notifications, resolve_recipient_users
 from app.modules.operations.lifecycle_models import ProjectChangeRequest, ProjectFeedbackResponse, ProjectInvoice, ProjectReworkCycle
@@ -291,7 +292,9 @@ def _full_project_payload(db: Session, project: FinanceProject, workflow: Projec
         "attachment_references": _attachment_references(workflow),
         "workflow_status": workflow.status,
         "normalized_status": normalized_workflow_status(workflow.status),
-        "finance_review_only": project.project_source_team == "bd_team",
+        "project_source_team": project.project_source_team,
+        "management_free_pilot": project.project_source_team == "management" and is_non_billable_pilot(db, project.id),
+        "finance_review_only": True,
         "finance_feedback": workflow.finance_feedback,
         "submission_count": workflow.submission_count or sum(1 for event in events if event["event_type"] == "submitted_to_finance"),
         "finance_reviewer_id": workflow.finance_reviewer_id,
@@ -403,7 +406,8 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
         employee_ids = select(User.id).where(User.role == "bd_employee")
         query = query.where(or_(
             and_(ProjectWorkflow.bd_owner_user_id == actor.id,
-                 FinanceProject.project_source_team != "management"),
+                 or_(FinanceProject.project_source_team != "management",
+                     FinanceProject.id.in_(select(ManagementProjectLink.project_id).where(ManagementProjectLink.bd_managed.is_(True))))),
             and_(FinanceProject.project_source_team == "bd_team",
                  FinanceProject.created_by_id.in_(employee_ids),
                  ProjectWorkflow.bd_owner_user_id == FinanceProject.created_by_id),
@@ -446,10 +450,24 @@ def create_bd_client(db: Session, *, actor: User, payload: FinanceClientCreateRe
     return create_finance_client(db, actor=actor, payload=data)
 
 
-def create_bd_project(db: Session, *, actor: User, payload: WorkflowProjectCreate) -> tuple[FinanceProject, ProjectWorkflow]:
-    client = db.get(FinanceClient, payload.client_id)
-    if client is None or not client.is_active or client.source_team == "management":
-        raise ValueError("Select an active BD client ID before creating the project")
+def create_bd_project(
+    db: Session, *, actor: User, payload: WorkflowProjectCreate,
+    management_intake: ManagementClientIntake | None = None,
+    management_project_type: str = "regular",
+) -> tuple[FinanceProject, ProjectWorkflow]:
+    if management_intake is not None:
+        if management_intake.assigned_bd_user_id != actor.id or not management_intake.is_active:
+            raise PermissionError("Only the assigned BD user can create projects for this Management client")
+        from app.modules.management_projects.router import _finance_client_for_intake
+
+        client = _finance_client_for_intake(db, management_intake, actor)
+    else:
+        client = db.get(FinanceClient, payload.client_id)
+        if client is None or not client.is_active or client.source_team == "management":
+            raise ValueError("Select an active BD client ID before creating the project")
+    free_pilot = management_intake is not None and management_project_type == "free_pilot"
+    if free_pilot and (payload.commercial is not None or payload.commercial_value not in (None, 0)):
+        raise ValueError("Free Pilots cannot have billable commercial terms")
     finance_payload = FinanceClientProjectCreateRequest(
         project_code=payload.project_code,
         project_name=payload.project_name,
@@ -458,8 +476,8 @@ def create_bd_project(db: Session, *, actor: User, payload: WorkflowProjectCreat
         project_manager_id=None,
         reporting_manager_id=None,
         assigned_employee_ids=[],
-        project_source_team="bd_team",
-        project_source_person_name=actor.full_name,
+        project_source_team="management" if management_intake is not None else "bd_team",
+        project_source_person_name=management_intake.source_person_name if management_intake is not None else actor.full_name,
         client_awarded_by_name=None,
         project_award_date=None,
         description=payload.description,
@@ -485,6 +503,15 @@ def create_bd_project(db: Session, *, actor: User, payload: WorkflowProjectCreat
         updated_by_id=actor.id,
     )
     db.add(workflow)
+    if management_intake is not None:
+        db.add(ManagementProjectLink(
+            project_id=project.id, management_client_id=management_intake.id, finance_client_id=client.id,
+            source_person_name=management_intake.source_person_name, created_by_id=actor.id, bd_managed=True,
+        ))
+        db.add(ManagementProjectClassification(
+            project_id=project.id, project_type="regular" if management_project_type == "regular" else "pilot",
+            pilot_payment_type={"free_pilot": "free", "paid_pilot": "paid"}.get(management_project_type),
+        ))
     db.flush()
     db.add(ProjectWorkflowEvent(
         project_id=project.id,
@@ -513,7 +540,9 @@ def update_bd_project(
     the workflow event stream; Finance-approved/operational records are intentionally
     immutable through this endpoint.
     """
-    workflow = _workflow(db, project_id)
+    workflow = db.scalar(select(ProjectWorkflow).where(ProjectWorkflow.project_id == project_id).with_for_update())
+    if workflow is None:
+        raise ValueError("Project workflow not found")
     if workflow.bd_owner_user_id != actor.id:
         raise PermissionError("Only the BD owner can correct this project")
     if workflow.status not in {WORKFLOW_DRAFT, WORKFLOW_FINANCE_RETURNED}:
@@ -523,6 +552,14 @@ def update_bd_project(
     client = db.get(FinanceClient, payload.client_id)
     if client is None or not client.is_active:
         raise ValueError("Select an active existing Client ID")
+    management_link = db.get(ManagementProjectLink, project_id)
+    if management_link is not None:
+        if not management_link.bd_managed or client.id != project.client_id:
+            raise PermissionError("Management project provenance and client cannot be changed")
+        if is_non_billable_pilot(db, project_id) and (payload.commercial is not None or payload.commercial_value not in (None, 0)):
+            raise ValueError("Free Pilots cannot have billable commercial terms")
+    elif client.source_team == "management" or project.project_source_team == "management":
+        raise PermissionError("Select a BD client for a BD-origin project")
 
     duplicate = db.scalar(
         select(FinanceProject.id).where(
@@ -537,8 +574,9 @@ def update_bd_project(
     project.project_name = payload.project_name
     project.client_id = client.id
     project.client_name = client.client_name
-    project.project_source_team = "bd_team"
-    project.project_source_person_name = actor.full_name
+    if management_link is None:
+        project.project_source_team = "bd_team"
+        project.project_source_person_name = actor.full_name
     project.description = payload.description
     project.start_date = payload.start_date
     project.end_date = payload.end_date
@@ -578,18 +616,26 @@ def update_bd_project(
 
 
 def submit_project_to_finance(db: Session, *, actor: User, project_id: int) -> ProjectWorkflow:
-    workflow = _workflow(db, project_id)
+    workflow = db.scalar(select(ProjectWorkflow).where(ProjectWorkflow.project_id == project_id).with_for_update())
+    if workflow is None:
+        raise ValueError("Project workflow not found")
     if workflow.bd_owner_user_id != actor.id:
         raise PermissionError("Only the BD owner can submit this project to Finance")
     if workflow.status not in {WORKFLOW_DRAFT, WORKFLOW_FINANCE_RETURNED}:
         raise ValueError("Only Draft or Finance Returned projects can be submitted to Finance")
-    # Commercial Revision 1 is submitted together with the project (and is required for a never-submitted project).
-    from app.modules.commercial.service import prepare_revision1_for_finance_submission
-
-    prepare_revision1_for_finance_submission(db, actor=actor, project_id=project_id)
-    from app.modules.commercial.service import finalize_bd_baseline_without_finance_approval
-
-    finalize_bd_baseline_without_finance_approval(db, actor=actor, project_id=project_id)
+    management_link = db.get(ManagementProjectLink, project_id)
+    project = _project(db, project_id)
+    if project.project_source_team != "bd_team" and not (
+        management_link is not None and management_link.bd_managed
+    ):
+        raise PermissionError("Project is not eligible for BD submission")
+    if not is_non_billable_pilot(db, project_id):
+        from app.modules.commercial.service import (
+            prepare_revision1_for_finance_submission,
+            finalize_bd_baseline_without_finance_approval,
+        )
+        prepare_revision1_for_finance_submission(db, actor=actor, project_id=project_id)
+        finalize_bd_baseline_without_finance_approval(db, actor=actor, project_id=project_id)
     workflow.finance_feedback = None
     workflow.submitted_at = utc_now()
     workflow.submission_count = int(workflow.submission_count or 0) + 1
@@ -597,8 +643,6 @@ def submit_project_to_finance(db: Session, *, actor: User, project_id: int) -> P
     # legacy PM-ready internal status for existing downstream workflow consumers;
     # this transition is NOT a Finance approval and has no approver/timestamp.
     project = _project(db, project_id)
-    if project.project_source_team != "bd_team":
-        raise PermissionError("Only BD-origin projects use Finance review-only handoff")
     set_project_status(db, project=project, actor=actor, project_status="active")
     _event(db, workflow=workflow, actor=actor, event_type="bd_submitted_for_finance_visibility", to_status=WORKFLOW_FINANCE_APPROVED,
            comments="Finance visibility only; no Finance approval or rejection required")
@@ -638,6 +682,8 @@ def _safe_send_email(*, recipient: str, subject: str, body: str, from_name: str)
 def email_finance_submission(db: Session, *, project_id: int) -> None:
     project = _project(db, project_id)
     workflow = _workflow(db, project_id)
+    if project.project_source_team == "management":
+        return  # The actionable Finance notification is created with the submission.
     for user in resolve_recipient_users(db, recipient_roles=[FINANCE_ROLE]):
         _safe_send_email(
             recipient=user.email,
@@ -728,7 +774,8 @@ def finance_dashboard(db: Session) -> dict:
             "pending_approval": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_PENDING_FINANCE),
             "returned": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_FINANCE_RETURNED),
             "approved": sum(1 for p in payloads if p["normalized_status"] in {WORKFLOW_FINANCE_APPROVED, WORKFLOW_PM_ASSIGNED, WORKFLOW_TEAM_ASSIGNED, WORKFLOW_IN_PROGRESS}),
-            "closure_pending": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_FINANCE_CLOSURE_PENDING),
+            "closure_pending": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_FINANCE_CLOSURE_PENDING
+                                   or (p["management_free_pilot"] and p["finance_closable"])),
             "closed": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_CLOSED),
         },
         "projects": payloads,
@@ -736,79 +783,7 @@ def finance_dashboard(db: Session) -> dict:
 
 
 def finance_review_project(db: Session, *, actor: User, project_id: int, payload: WorkflowFinanceReview) -> ProjectWorkflow:
-    workflow = _workflow(db, project_id)
-    project = _project(db, project_id)
-    if project.project_source_team == "bd_team":
-        raise PermissionError("Finance approval/return is disabled for BD-origin projects; Finance has review-only access")
-    if workflow.status != WORKFLOW_PENDING_FINANCE:
-        raise ValueError("This project is not waiting for Finance approval")
-    workflow.finance_reviewer_id = actor.id
-    workflow.finance_reviewed_at = utc_now()
-    if payload.decision == "return":
-        feedback = (payload.feedback or "").strip()
-        if not feedback:
-            raise ValueError("Finance feedback is mandatory when returning a project")
-        workflow.finance_feedback = feedback
-        workflow.returned_at = utc_now()
-        from app.modules.commercial.service import mark_revision1_returned
-
-        mark_revision1_returned(db, actor=actor, project_id=project_id, feedback=feedback)
-        _event(db, workflow=workflow, actor=actor, event_type="finance_returned", to_status=WORKFLOW_FINANCE_RETURNED, comments=feedback)
-        title = f"Finance returned {project.project_code}"
-        message = f"Finance returned Project ID {project.project_code}. Feedback: {feedback}"
-    else:
-        # Freeze the additive Commercial baseline in the same transaction as the
-        # authoritative Finance project approval. Legacy projects without a detailed
-        # estimate remain valid unless the feature flag explicitly requires one.
-        from app.modules.commercial.service import freeze_baseline_on_finance_approval
-
-        freeze_baseline_on_finance_approval(db, actor=actor, project_id=project_id)
-        workflow.finance_feedback = None
-        workflow.approved_at = utc_now()
-        set_project_status(db, project=project, actor=actor, project_status="active")
-        _event(db, workflow=workflow, actor=actor, event_type="finance_approved", to_status=WORKFLOW_FINANCE_APPROVED, comments=payload.feedback)
-        title = f"Finance approved {project.project_code}"
-        message = f"Finance approved Project ID {project.project_code}. You can now assign the Ortho Project Manager."
-    create_global_notification(
-        db,
-        event_type=f"workflow.project.finance_{payload.decision}",
-        title=title,
-        message=message,
-        category="approval",
-        target_url=f"/bd/projects?project={project.id}",
-        recipient_user_ids=[workflow.bd_owner_user_id],
-        severity="danger" if payload.decision == "return" else "success",
-        requires_action=payload.decision == "return",
-        metadata={
-            "project_id": project.id,
-            "project_name": project.project_code,
-            "client_name": _client_code(project) or None,
-            "returned_by": "Finance" if payload.decision == "return" else None,
-            "status": "Correction Required" if payload.decision == "return" else "Approved",
-            "reason": (payload.feedback or None) if payload.decision == "return" else None,
-            "required_action": (
-                "Upload the missing Work Order and resubmit."
-                if payload.decision == "return"
-                else None
-            ),
-            "decided_by": actor.full_name or actor.email,
-        },
-    )
-    # The Finance approval/return action really completed, so the Finance pending
-    # notification is now resolved. This runs inside the same transaction as the
-    # workflow transition - the popup itself never performs this.
-    from app.modules.notifications.service import resolve_notifications
-
-    resolve_notifications(
-        db,
-        recipient_user_ids=[user.id for user in resolve_recipient_users(db, recipient_roles=[FINANCE_ROLE])],
-        event_type="workflow.project.submitted_finance",
-        target_url=f"/finance?project={project.id}",
-        resolved_by_id=actor.id,
-        resolution_note=f"Finance {payload.decision}",
-    )
-    db.flush()
-    return workflow
+    raise PermissionError("Finance has review-only project access; approval and return are disabled")
 
 
 def email_bd_finance_review(db: Session, *, project_id: int, decision: str) -> None:
@@ -887,21 +862,33 @@ def assign_project_manager(
 ) -> tuple[ProjectWorkflow, User]:
     workflow = _workflow(db, project_id)
     project = _project(db, project_id)
-    finance_management = allow_management_finance and (actor.role or "").lower() == "finance" and project.project_source_team == "management"
-    if not finance_management and workflow.bd_owner_user_id != actor.id:
-        raise PermissionError("Only the BD owner can assign the Project Manager")
-    if allow_management_finance and not finance_management:
-        raise PermissionError("Only Finance can assign a Management Project Manager")
+    if allow_management_finance:
+        link = db.get(ManagementProjectLink, project_id)
+        intake = db.get(ManagementClientIntake, link.management_client_id) if link else None
+        if not (
+            actor.role == FINANCE_ROLE and project.project_source_team == "management"
+            and link and not link.bd_managed and intake and intake.is_active
+            and intake.assigned_bd_user_id is None and workflow.bd_owner_user_id == actor.id
+        ):
+            raise PermissionError("Finance can assign a Project Manager only when fulfilling a legacy Management request")
+    elif actor.role not in {BD_ROLE, "bd_employee"} or workflow.bd_owner_user_id != actor.id:
+        raise PermissionError("Only the assigned BD owner can assign the Project Manager")
+    elif project.project_source_team == "management":
+        link = db.get(ManagementProjectLink, project_id)
+        intake = db.get(ManagementClientIntake, link.management_client_id) if link else None
+        if not link or not link.bd_managed or not intake or not intake.is_active or intake.assigned_bd_user_id != actor.id:
+            raise PermissionError("Only the assigned Management client BD owner can assign the Project Manager")
     pm_ready = workflow.status in {WORKFLOW_FINANCE_APPROVED, WORKFLOW_PM_ASSIGNED}
     # Historic BD records awaiting the old Finance decision must not be stranded.
-    bd_review_only = project.project_source_team == "bd_team" and workflow.status == WORKFLOW_PENDING_FINANCE
+    bd_review_only = workflow.status == WORKFLOW_PENDING_FINANCE
     if not (pm_ready or bd_review_only):
         raise ValueError("Project Manager can be assigned only after project submission and before the project team starts work")
     if bd_review_only:
         # Upgrade a historic pending BD project without any Finance decision.
         from app.modules.commercial.service import finalize_bd_baseline_without_finance_approval
 
-        finalize_bd_baseline_without_finance_approval(db, actor=actor, project_id=project_id)
+        if not is_non_billable_pilot(db, project_id):
+            finalize_bd_baseline_without_finance_approval(db, actor=actor, project_id=project_id)
         set_project_status(db, project=project, actor=actor, project_status="active")
     expected_role = pm_role_for_department(workflow.performing_department_code)
     pm = db.get(User, payload.project_manager_id)
@@ -922,7 +909,9 @@ def assign_project_manager(
         project.master_profile.updated_at = utc_now()
     _ensure_profile_and_pm_member(db, project=project, workflow=workflow, actor=actor, pm=pm)
     workflow.pm_assigned_at = utc_now()
-    _event(db, workflow=workflow, actor=actor, event_type="finance_management_assigned_pm" if finance_management else "bd_assigned_pm", to_status=WORKFLOW_PM_ASSIGNED, comments=f"PM user {pm.id}")
+    _event(db, workflow=workflow, actor=actor,
+           event_type="finance_management_assigned_pm" if allow_management_finance else "bd_assigned_pm",
+           to_status=WORKFLOW_PM_ASSIGNED, comments=f"PM user {pm.id}")
     create_global_notification(
         db,
         event_type="workflow.project.pm_assigned",
@@ -1009,7 +998,8 @@ def change_project_department_before_work(
     if source == "bd" and workflow.status == WORKFLOW_PENDING_FINANCE:
         from app.modules.commercial.service import finalize_bd_baseline_without_finance_approval
 
-        finalize_bd_baseline_without_finance_approval(db, actor=actor, project_id=project_id)
+        if not is_non_billable_pilot(db, project_id):
+            finalize_bd_baseline_without_finance_approval(db, actor=actor, project_id=project_id)
         set_project_status(db, project=project, actor=actor, project_status="active")
     new_department = normalize_department_code(payload.performing_department_code)
     if new_department is None or new_department not in SUPPORTED_DEPARTMENTS:
@@ -2230,7 +2220,7 @@ def operational_complete(db: Session, *, actor: User, project_id: int, payload: 
     if profile:
         profile.status = (
             "awaiting_management_approval"
-            if db.get(ManagementProjectLink, project_id) is not None
+            if workflow.status == "APPROVAL_PENDING"
             else "awaiting_client_feedback"
         )
         profile.final_delivery_at = workflow.operational_completed_at
@@ -2249,7 +2239,7 @@ def email_operational_completion(db: Session, *, project_id: int) -> None:
     owner = db.get(User, workflow.bd_owner_user_id)
     if owner:
         recipients = [*recipients, owner]
-    is_management = db.get(ManagementProjectLink, project_id) is not None
+    is_management = workflow.status == "APPROVAL_PENDING"
     next_step = (
         "The original Management source must approve this delivery before Finance can invoice.\n"
         f"ERP: {settings.app_public_url.rstrip('/')}/management/client-register\n"

@@ -10,7 +10,7 @@ from app.models.entities import utc_now
 
 
 class ManagementClientIntake(Base):
-    """Isolated client register; not a FinanceProject or a BD-owned client."""
+    """Management registration and the current BD assignment."""
 
     __tablename__ = "management_client_intakes"
 
@@ -28,6 +28,9 @@ class ManagementClientIntake(Base):
     work_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_person_name: Mapped[str] = mapped_column(String(255), index=True)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    assigned_bd_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True,
+    )
     updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
@@ -57,7 +60,7 @@ class ManagementAdditionalProjectRequest(Base):
 
 
 class ManagementProjectClassification(Base):
-    """Permanent classification for a Finance-created Management project."""
+    """Permanent classification for a Management-origin project."""
 
     __tablename__ = "management_project_classifications"
 

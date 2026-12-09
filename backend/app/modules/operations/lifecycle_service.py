@@ -117,8 +117,8 @@ def _project(db: Session, project_id: int) -> FinanceProject:
     return project
 
 
-def _workflow(db: Session, project_id: int) -> ProjectWorkflow:
-    workflow = db.get(ProjectWorkflow, project_id)
+def _workflow(db: Session, project_id: int, *, for_update: bool = False) -> ProjectWorkflow:
+    workflow = db.get(ProjectWorkflow, project_id, with_for_update=for_update)
     if workflow is None:
         raise ValueError("Project workflow not found")
     return workflow
@@ -145,6 +145,11 @@ def management_source_approval_event(db: Session, project_id: int) -> ProjectWor
     return latest if latest is not None and latest.event_type == MANAGEMENT_SOURCE_APPROVED_EVENT else None
 
 
+def _legacy_management_link(db: Session, project_id: int) -> ManagementProjectLink | None:
+    link = db.get(ManagementProjectLink, project_id)
+    return link if link is not None and not link.bd_managed else None
+
+
 def management_billing_status(db: Session, workflow: ProjectWorkflow) -> str:
     """Display old Management deliveries as pending without rewriting historical rows.
 
@@ -156,7 +161,7 @@ def management_billing_status(db: Session, workflow: ProjectWorkflow) -> str:
         return workflow.status
     if workflow.operational_completed_at is None:
         return workflow.status
-    if db.get(ManagementProjectLink, workflow.project_id) is None:
+    if _legacy_management_link(db, workflow.project_id) is None:
         return workflow.status
     if management_source_approval_event(db, workflow.project_id) is not None:
         return workflow.status
@@ -265,6 +270,10 @@ def _notify(
     recipient_user_ids: list[int] | None = None,
     dedupe_key: str | None = None,
 ) -> None:
+    if target_url.startswith("/bd/feedback") and recipient_user_ids and len(recipient_user_ids) == 1:
+        recipient = db.get(User, recipient_user_ids[0])
+        if recipient is not None and recipient.role == "bd_employee":
+            target_url = target_url.replace("/bd/feedback", "/bd-employee/feedback", 1)
     # Only genuine Finance/Management approval requests become actionable.
     # Keep the historical BD/other-role behaviour unchanged.
     approval_request = event_type in {
@@ -310,7 +319,7 @@ def enter_feedback_lifecycle(
         title="PM Operational Completion",
         comments=workflow.completion_remarks,
     )
-    management_link = db.get(ManagementProjectLink, project.id)
+    management_link = _legacy_management_link(db, project.id)
     if management_link is not None:
         _transition(
             db, workflow=workflow, actor=actor, status=APPROVAL_PENDING,
@@ -385,7 +394,10 @@ def _employee_feedback_project_ids(db: Session, actor: User) -> set[int]:
     # Deferred import avoids a service/router import cycle at application startup.
     from app.modules.bd_employee.direct_router import _business_project_ids
 
-    return _business_project_ids(db, actor)
+    assigned = db.scalars(select(ManagementProjectLink.project_id).join(
+        ProjectWorkflow, ProjectWorkflow.project_id == ManagementProjectLink.project_id,
+    ).where(ManagementProjectLink.bd_managed.is_(True), ProjectWorkflow.bd_owner_user_id == actor.id))
+    return _business_project_ids(db, actor) | set(assigned)
 
 
 def _can_manage_feedback(db: Session, actor: User, workflow: ProjectWorkflow) -> bool:
@@ -395,6 +407,9 @@ def _can_manage_feedback(db: Session, actor: User, workflow: ProjectWorkflow) ->
     manager-created employee projects remain owned by their original BD manager
     for Finance/notification purposes; we never rewrite workflow attribution.
     """
+    link = db.get(ManagementProjectLink, workflow.project_id)
+    if link is not None and link.bd_managed:
+        return actor.is_active and actor.role in {"bd", "bd_employee"} and workflow.bd_owner_user_id == actor.id
     if (actor.role or "").strip().lower() == "bd_employee":
         return workflow.project_id in _employee_feedback_project_ids(db, actor)
     return workflow.bd_owner_user_id == actor.id or (actor.role or "").lower() == "admin"
@@ -408,8 +423,8 @@ def create_feedback_request(
     payload: FeedbackRequestCreate,
 ) -> tuple[ProjectFeedbackRequest, str, str]:
     project = _project(db, project_id)
-    workflow = _workflow(db, project_id)
-    if db.get(ManagementProjectLink, project_id) is not None:
+    workflow = _workflow(db, project_id, for_update=True)
+    if _legacy_management_link(db, project_id) is not None:
         raise ValueError("Management projects require original-source approval, not BD feedback")
     if not _can_manage_feedback(db, actor, workflow):
         raise PermissionError("Only the project BD owner can send client feedback requests")
@@ -571,12 +586,18 @@ def submit_feedback_response(
     db: Session, *, token: str, payload: FeedbackResponseCreate
 ) -> ProjectFeedbackResponse:
     request_row = _request_by_token(db, token)
+    workflow = _workflow(db, request_row.project_id, for_update=True)
+    db.refresh(request_row)
     if request_row.expires_at < utc_now():
         raise ValueError("This feedback link has expired; please contact Nakshatech for a new link")
     if request_row.responded_at is not None or request_row.status != "sent":
         raise ValueError("A response has already been submitted for this feedback request")
     project = _project(db, request_row.project_id)
-    workflow = _workflow(db, request_row.project_id)
+    link = db.get(ManagementProjectLink, request_row.project_id)
+    if link is not None and link.bd_managed and workflow.status not in {
+        FEEDBACK_REQUESTED, FEEDBACK_REMINDER_SENT, AWAITING_CLIENT_FEEDBACK,
+    }:
+        raise ValueError("This project is no longer accepting feedback for this delivery")
     actor = db.get(User, request_row.sent_by_id)
     if actor is None:
         raise ValueError("Feedback request owner no longer exists")
@@ -679,7 +700,7 @@ def record_manual_feedback_response(
     classify_feedback_response). No competing transition is introduced.
     """
     project = _project(db, project_id)
-    workflow = _workflow(db, project_id)
+    workflow = _workflow(db, project_id, for_update=True)
     if not _can_manage_feedback(db, actor, workflow):
         raise PermissionError("Only the project BD owner can record a manual client feedback response")
     allowed = {FEEDBACK_NOT_SENT, FEEDBACK_REQUESTED, FEEDBACK_REMINDER_SENT, AWAITING_CLIENT_FEEDBACK}
@@ -769,7 +790,8 @@ def confirm_client_acceptance(
     response = db.get(ProjectFeedbackResponse, response_id)
     if response is None:
         raise ValueError("Feedback response not found")
-    workflow = _workflow(db, response.project_id)
+    workflow = _workflow(db, response.project_id, for_update=True)
+    db.refresh(response)
     if not _can_manage_feedback(db, actor, workflow):
         raise PermissionError("Only the owning BD user can confirm client acceptance")
     if response.response_type != "accepted":
@@ -779,6 +801,7 @@ def confirm_client_acceptance(
     if response.classification_status != "pending_bd":
         raise ValueError("This client acceptance is not awaiting BD confirmation")
     project = _project(db, response.project_id)
+    free_pilot = is_non_billable_pilot(db, project.id)
     response.classification_status = "confirmed"
     response.classified_as = "accepted"
     response.classified_by_id = actor.id
@@ -806,8 +829,9 @@ def confirm_client_acceptance(
         project=project,
         event_type="lifecycle.client_accepted",
         title=f"Ready for billing: {project.project_code}",
-        message="BD confirmed positive client feedback. Finance can prepare the invoice using the approved commercial and PM billing basis.",
-        target_url=f"/finance/billing?project={project.id}",
+        message=("BD confirmed positive feedback. Finance can close this Free Pilot." if free_pilot else
+                 "BD confirmed positive client feedback. Finance can prepare the invoice using the approved commercial and PM billing basis."),
+        target_url=f"/finance?project={project.id}" if free_pilot else f"/finance/billing?project={project.id}",
         recipient_roles=["finance"],
         dedupe_key=f"lifecycle:client-accepted:{response.id}",
     )
@@ -824,7 +848,8 @@ def classify_feedback_response(
     response = db.get(ProjectFeedbackResponse, response_id)
     if response is None:
         raise ValueError("Feedback response not found")
-    workflow = _workflow(db, response.project_id)
+    workflow = _workflow(db, response.project_id, for_update=True)
+    db.refresh(response)
     if not _can_manage_feedback(db, actor, workflow):
         raise PermissionError("Only the project BD owner can confirm feedback classification")
     if response.classification_status == "confirmed":
@@ -1225,6 +1250,9 @@ def recommend_no_feedback_closure(
     row = db.get(ProjectFeedbackRequest, request_id)
     if row is None:
         raise ValueError("Feedback request not found")
+    link = db.get(ManagementProjectLink, row.project_id)
+    if link is not None and link.bd_managed:
+        raise ValueError("Client feedback is required for this project")
     workflow = _workflow(db, row.project_id)
     if not _can_manage_feedback(db, actor, workflow):
         raise PermissionError("Only the project BD owner can recommend no-feedback closure")
@@ -1266,6 +1294,9 @@ def authorize_deemed_acceptance(
     row = db.get(ProjectFeedbackRequest, request_id)
     if row is None:
         raise ValueError("Feedback request not found")
+    link = db.get(ManagementProjectLink, row.project_id)
+    if link is not None and link.bd_managed:
+        raise PermissionError("This workflow requires feedback from the assigned BD user")
     if row.status != "closure_recommended":
         raise ValueError("BD no-feedback closure recommendation is required")
     workflow = _workflow(db, row.project_id)
@@ -1517,7 +1548,9 @@ def create_invoice_draft(
 ) -> ProjectInvoice:
     project = _project(db, project_id)
     workflow = _workflow(db, project_id)
-    if (db.get(ManagementProjectLink, project_id) is not None
+    if is_non_billable_pilot(db, project_id):
+        raise ValueError("Free Pilots cannot be invoiced")
+    if (_legacy_management_link(db, project_id) is not None
             and management_source_approval_event(db, project_id) is None):
         raise ValueError("Original Management source approval is required before invoice drafting")
     if workflow.status not in {READY_FOR_BILLING, INVOICE_DRAFT}:
@@ -1608,7 +1641,9 @@ def raise_invoice(
         raise ValueError("Invoice not found")
     if invoice.status != INVOICE_DRAFT:
         raise ValueError("Only a draft invoice can be raised")
-    if db.get(ManagementProjectLink, invoice.project_id) is not None:
+    if is_non_billable_pilot(db, invoice.project_id):
+        raise ValueError("Free Pilots cannot be invoiced")
+    if _legacy_management_link(db, invoice.project_id) is not None:
         # Serialize against Management revocation; only management-linked projects are affected.
         management_workflow = db.scalar(select(ProjectWorkflow).where(
             ProjectWorkflow.project_id == invoice.project_id,
@@ -2570,7 +2605,7 @@ def assert_finance_closable(db: Session, *, workflow: ProjectWorkflow) -> None:
             raise ValueError("Finance Closure Pending is required before Finance Closure")
     # Management projects require original Management-source approval.
     # BD projects retain their existing client acceptance validation.
-    if db.get(ManagementProjectLink, workflow.project_id) is not None:
+    if _legacy_management_link(db, workflow.project_id) is not None:
         if management_source_approval_event(db, workflow.project_id) is None:
             raise ValueError("Original Management source approval is required before Finance Closure")
     else:
@@ -2802,6 +2837,7 @@ def _project_summary(db: Session, project: FinanceProject, workflow: ProjectWork
     client = project.client
     pm = project.master_profile.project_manager if project.master_profile else None
     displayed_status = management_billing_status(db, workflow)
+    management_link = db.get(ManagementProjectLink, project.id)
     tl_id = db.scalar(select(OrthoProjectMember.user_id).where(
         OrthoProjectMember.project_id == project.id,
         OrthoProjectMember.member_role == "team_leader",
@@ -2815,6 +2851,7 @@ def _project_summary(db: Session, project: FinanceProject, workflow: ProjectWork
         "client_id": client.client_code if client else None,
         "client_name": (client.client_name or "") if client else (project.client_name or ""),
         "workflow_status": displayed_status,
+        "bd_managed_management": bool(management_link and management_link.bd_managed),
         "project_manager_id": pm.id if pm else None,
         "project_manager_name": pm.full_name if pm else None,
         "team_leader_id": tl.id if tl else None,
@@ -2941,7 +2978,7 @@ def _pm_restricted_project_view(payload: dict) -> dict:
 def project_360(db: Session, *, actor: User, role: str, project_id: int) -> dict:
     project = _project(db, project_id)
     workflow = _workflow(db, project_id)
-    if role == "bd" and workflow.bd_owner_user_id != actor.id:
+    if role == "bd" and not _can_manage_feedback(db, actor, workflow):
         raise PermissionError("Project is not assigned to this BD user")
     if role == "bd_employee" and not _can_manage_feedback(db, actor, workflow):
         raise PermissionError("Project is not assigned to this BD Employee")

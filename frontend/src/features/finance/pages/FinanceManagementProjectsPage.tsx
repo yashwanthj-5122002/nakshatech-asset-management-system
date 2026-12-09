@@ -5,11 +5,14 @@ import {
   SlidersHorizontal, UsersRound, Wallet, X,
 } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { apiFetch } from '../../../lib/api'
 import { commercialFormProblems, commercialFormToPayload, emptyCommercialForm, type CommercialFormState } from '../../commercial/commercial-form'
 import { CommercialDetailsSection } from '../../commercial/components/CommercialDetailsSection'
+import { uploadRevisionDocuments, type PendingDocument } from '../../commercial/commercial-api'
+import { PendingDocumentsPicker } from '../../commercial/components/SupportingDocuments'
 import type { CurrencyPayload } from '../../commercial/types'
-import type { LifecycleDashboard } from '../../operations/lifecycle-types'
+import type { LifecycleDashboard, Project360 } from '../../operations/lifecycle-types'
 import { FinanceBillingPage } from './FinanceBillingPage'
 import { DepartmentChangeDialog } from '../../operations/components/DepartmentChangeDialog'
 import '../../operations/operations.css'
@@ -18,6 +21,9 @@ import './finance-management-prussian-theme.css'
 import './PilotProjectDetails.css'
 
 type ManagementClient = {
+  assigned_bd_user_id?: number | null
+  contact_person_email?: string | null
+  contact_person_phone?: string | null
   id: number; client_code: string; client_name: string; source_person_name: string
   contact_person_name: string; client_email: string | null; address: string | null
   gst_number: string | null; work_description: string | null; is_active: boolean
@@ -27,8 +33,9 @@ type ManagementProject = {
   source_person_name: string; department_code: string; department_label: string
   workflow_status: string; project_manager_id: number | null; project_manager_name: string | null
   start_date: string; end_date: string; created_at: string
-  project_value: number | null; currency: string; source_approved: boolean
+  project_value: number | null; currency: string; source_approved: boolean; bd_managed?: boolean
   project_type: 'regular' | 'pilot'; pilot_payment_type: 'free' | 'paid' | null
+  feedback_status?: string | null
 }
 type AdditionalProjectRequest = {
   id: number; management_client_id: number; client_code: string; client_name: string
@@ -199,7 +206,45 @@ function exportCsv(rows: ManagementProject[], clients: ManagementClient[], lifec
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function FinanceManagementProjectsPage() {
+function ReadOnlyProjectBilling({ detail, error }: { detail: Project360 | null; error: string }) {
+  if (error) return <p className="mp-tracking-error" role="alert">{error}</p>
+  if (!detail) return <p className="mp-loading" role="status">Loading invoices and payments…</p>
+  if (!detail.invoices.length) return <p className="mp-empty">Finance has yet to record an invoice for this project.</p>
+  return <div className="mp-table-scroll">
+    <table className="mp-table">
+      <thead><tr><th>Invoice</th><th>Status</th><th>Total</th><th>Received</th><th>Outstanding</th><th>Payments</th></tr></thead>
+      <tbody>{detail.invoices.map(invoice => <tr key={invoice.id}>
+        <td><strong>{invoice.invoice_number}</strong><small>{shortDate(invoice.invoice_date)}</small></td>
+        <td>{statusLabel(invoice.status)}</td>
+        <td>{projectMoney(invoice.total_amount, invoice.currency)}</td>
+        <td>{projectMoney(invoice.paid_amount, invoice.currency)}</td>
+        <td>{projectMoney(invoice.collectible_balance, invoice.currency)}</td>
+        <td>{invoice.payments.map(payment => <small key={payment.id}>
+          {shortDate(payment.payment_date)} · {projectMoney(payment.amount, payment.payment_currency)}
+        </small>)}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>
+}
+
+export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = false }: {
+  bdRole?: 'bd' | 'bd_employee'
+  legacyRequestsOnly?: boolean
+} = {}) {
+  const [searchParams] = useSearchParams()
+  const bdMode = Boolean(bdRole)
+  const displayStatus = (status: string, approved = false) => bdMode && status.toLowerCase() === 'finance_approved'
+    ? 'Ready for PM Assignment' : managementStatusLabel(status, approved)
+  const registerApi = bdMode ? '/management/client-register/assigned' : '/finance/management-projects'
+  const projectApi = bdRole === 'bd_employee' ? '/bd-employee/direct/projects' : '/operations/workflow/bd/projects'
+  const bdWorkspace = bdRole === 'bd_employee' ? '/bd-employee' : '/bd'
+  const [documents, setDocuments] = useState<PendingDocument[]>([])
+  const [billingDetail, setBillingDetail] = useState<Project360 | null>(null)
+  const [billingError, setBillingError] = useState('')
+  const [managerId, setManagerId] = useState('')
+  const workflowSteps = bdMode ? WORKFLOW_STEPS.map((step, index) => index === 0
+    ? { ...step, sub: 'Assigned BD' }
+    : index === 5 ? { ...step, label: 'Feedback & Billing', sub: 'BD feedback, then Finance' } : step) : WORKFLOW_STEPS
 
   const [selectedPilotRequest, setSelectedPilotRequest] = useState<AdditionalProjectRequest | null>(null)
   const pilotDialogRef = useRef<HTMLDialogElement>(null)
@@ -226,9 +271,11 @@ export function FinanceManagementProjectsPage() {
   const [pilotPaymentType, setPilotPaymentType] = useState<'free' | 'paid'>('free')
   const [projectTypeFilter, setProjectTypeFilter] = useState('')
   const [commercial, setCommercial] = useState<CommercialFormState>(emptyCommercialForm)
-  const [pmChoice, setPmChoice] = useState<Record<number, string>>({})
   const [departmentEdit, setDepartmentEdit] = useState<{ projectId:number; department:string; manager:string; reason:string } | null>(null)
-  const [activeTab, setActiveTab] = useState<MainTab>('projects')
+  const [activeTab, setActiveTab] = useState<MainTab>(legacyRequestsOnly ? (searchParams.get('type') === 'pilot' ? 'pilot' : 'requests') : 'projects')
+  useEffect(() => {
+    if (legacyRequestsOnly) setActiveTab(searchParams.get('type') === 'pilot' ? 'pilot' : 'requests')
+  }, [legacyRequestsOnly, searchParams])
   const [detailTab, setDetailTab] = useState<DetailTab>('overview')
   const [search, setSearch] = useState('')
   const [departmentFilter, setDepartmentFilter] = useState('')
@@ -246,10 +293,10 @@ export function FinanceManagementProjectsPage() {
     setError('')
     try {
       const [register, assignment, billing, financial] = await Promise.all([
-        apiFetch<Register>('/finance/management-projects'),
-        apiFetch<Options>('/finance/management-projects/assignment-options'),
+        apiFetch<Register>(registerApi),
+        apiFetch<Options>(registerApi + '/assignment-options'),
         apiFetch<LifecycleDashboard>('/operations/lifecycle/dashboard'),
-        apiFetch<Summary>('/finance/management-projects/summary'),
+        apiFetch<Summary>(registerApi + '/summary'),
       ])
       setData(register); setOptions(assignment); setLifecycle(billing); setSummary(financial)
     } catch (err) {
@@ -271,9 +318,9 @@ export function FinanceManagementProjectsPage() {
   useEffect(() => {
     const timer = window.setInterval(() => {
       void Promise.all([
-        apiFetch<Register>('/finance/management-projects'),
+        apiFetch<Register>(registerApi),
         apiFetch<LifecycleDashboard>('/operations/lifecycle/dashboard'),
-        apiFetch<Summary>('/finance/management-projects/summary'),
+        apiFetch<Summary>(registerApi + '/summary'),
       ]).then(([register, billing, financial]) => {
         setData(register); setLifecycle(billing); setSummary(financial)
       }).catch(() => undefined)
@@ -283,6 +330,7 @@ export function FinanceManagementProjectsPage() {
 
   // The independent Finance request queue refreshes even when the normal project tab is open.
   useEffect(() => {
+    if (bdMode) return
     let alive = true
     const refresh = () => {
       if (document.visibilityState === 'hidden') return
@@ -304,7 +352,7 @@ export function FinanceManagementProjectsPage() {
       if (pending || document.visibilityState === 'hidden') return
       pending = true
       try {
-        const result = await apiFetch<TrackingResponse>('/finance/management-projects/tracking')
+        const result = await apiFetch<TrackingResponse>(registerApi + '/tracking')
         if (alive) {
           setTracking(result)
           setTrackingError('')
@@ -330,7 +378,7 @@ export function FinanceManagementProjectsPage() {
       if (pending || document.visibilityState === 'hidden') return
       pending = true
       try {
-        const detail = await apiFetch<TrackingDetail>(`/finance/management-projects/${selectedProjectId}/tracking`)
+        const detail = await apiFetch<TrackingDetail>(registerApi + "/" + selectedProjectId + "/tracking")
         if (alive) { setTrackingDetail(detail); setDetailError('') }
       } catch (err) {
         if (alive) setDetailError(err instanceof Error ? err.message : 'File tracking unavailable')
@@ -343,6 +391,18 @@ export function FinanceManagementProjectsPage() {
     return () => { alive = false; window.clearInterval(timer); window.removeEventListener('focus', onFocus) }
   }, [selectedProjectId])
 
+  useEffect(() => {
+    setBillingDetail(null)
+    setBillingError('')
+    if (!bdMode || selectedProjectId === null || detailTab !== 'billing') return
+    let alive = true
+    void apiFetch<Project360>('/operations/lifecycle/projects/' + selectedProjectId)
+      .then(detail => { if (alive) setBillingDetail(detail) })
+      .catch(err => { if (alive) setBillingError(err instanceof Error ? err.message : 'Billing details unavailable') })
+    return () => { alive = false }
+  }, [bdMode, selectedProjectId, detailTab])
+
+  const eligibleClients = data.clients.filter(client => client.is_active && (bdMode || !client.assigned_bd_user_id))
   const selectedClient = data.clients.find(row => row.id === selectedClientId) ?? null
   const selectedProject = data.projects.find(row => row.id === selectedProjectId) ?? null
   const selectedLifecycle = lifecycle?.projects.find(row => row.id === selectedProjectId) ?? null
@@ -351,7 +411,7 @@ export function FinanceManagementProjectsPage() {
   const billingStatus = selectedLifecycle?.workflow_status ?? selectedProject?.workflow_status ?? ''
   const isFreePilot = selectedProject?.project_type === 'pilot' && selectedProject.pilot_payment_type === 'free'
   const canOpenInvoices = !isFreePilot && INVOICE_STATES.has(billingStatus.toUpperCase()) &&
-    (Boolean(selectedProject?.source_approved) || selectedFinancial.invoice_count > 0)
+    (Boolean(selectedProject?.bd_managed || selectedProject?.source_approved) || selectedFinancial.invoice_count > 0)
   const pmOptions = options.project_managers_by_department[project.performing_department_code] ?? []
   const clientById = useMemo(() => new Map(data.clients.map(row => [row.id, row])), [data.clients])
   const lifecycleById = useMemo(() => new Map((lifecycle?.projects ?? []).map(row => [row.id, row])), [lifecycle])
@@ -361,13 +421,15 @@ export function FinanceManagementProjectsPage() {
     const client = clientById.get(row.management_client_id)
     const status = lifecycleById.get(row.id)?.workflow_status ?? row.workflow_status
     const term = search.trim().toLowerCase()
+    if (bdMode && activeTab === 'pilot' && row.project_type !== 'pilot') return false
+    if (bdMode && activeTab === 'requests' && !['draft', 'finance_returned', 'pending_finance_approval', 'finance_approved'].includes(status)) return false
     return (!term || [row.project_code, row.project_name, client?.client_name, row.source_person_name, row.department_label]
       .some(value => (value ?? '').toLowerCase().includes(term))) &&
       (!departmentFilter || row.department_code === departmentFilter) &&
       (!statusFilter || status === statusFilter) &&
       (!sourceFilter || row.source_person_name === sourceFilter) &&
       (!projectTypeFilter || row.project_type === projectTypeFilter)
-  }), [data.projects, clientById, lifecycleById, search, departmentFilter, statusFilter, sourceFilter, projectTypeFilter])
+  }), [data.projects, clientById, lifecycleById, search, departmentFilter, statusFilter, sourceFilter, projectTypeFilter, activeTab, bdMode])
   const filteredClients = useMemo(() => data.clients.filter(row => {
     const term = search.trim().toLowerCase()
     return (!term || [row.client_code, row.client_name, row.source_person_name].some(value => value.toLowerCase().includes(term))) &&
@@ -396,7 +458,7 @@ export function FinanceManagementProjectsPage() {
   const total = summary?.totals ?? { ...EMPTY_FINANCIAL, collection_rate: 0 }
 
   function openCreate(client?: ManagementClient, requestRow?: AdditionalProjectRequest) {
-    const chosen = client ?? data.clients.find(item => item.is_active)
+    const chosen = requestRow ? eligibleClients.find(item => item.id === requestRow.management_client_id) : client ?? eligibleClients[0]
     if (!chosen) {
       setActiveTab('clients')
       setNotice('No active management clients yet. Vinod Sir or Chethan Sir must register a client first.')
@@ -413,20 +475,51 @@ export function FinanceManagementProjectsPage() {
       description: requestRow?.remarks ?? '',
     })
     setCommercial(emptyCommercialForm())
+    setDocuments([])
     setShowCreate(true)
     setError(''); setNotice('')
   }
 
   function openDetails(row: ManagementProject, tab: DetailTab = 'overview') {
     setSelectedProjectId(row.id)
+    setManagerId(row.project_manager_id ? String(row.project_manager_id) : '')
     setDetailTab(tab)
     setShowCreate(false)
   }
 
   
-  async function createProject(event: FormEvent) {
+  async function submitBdProject(projectId: number) {
+    await apiFetch(projectApi + '/' + projectId + '/submit-finance', { method: 'POST' })
+  }
+
+  async function runBdProjectAction(action: 'submit' | 'assign') {
+    if (!selectedProject || busy) return
+    const projectId = selectedProject.id
+    setBusy(true); setError(''); setNotice('')
+    try {
+      if (action === 'submit') {
+        await submitBdProject(projectId)
+        setNotice('Submitted for Finance review. You can now assign the Project Manager.')
+      } else {
+        await apiFetch(projectApi + '/' + projectId + '/assign-pm', {
+          method: 'POST', body: JSON.stringify({ project_manager_id: Number(managerId) }),
+        })
+        setNotice('Project Manager assigned.')
+      }
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update the project')
+    } finally { setBusy(false) }
+  }
+
+  async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selectedClient) return
+    if (!selectedClient || busy) return
+    if (legacyRequestsOnly && (selectedRequestId === null || !project.project_manager_id)) {
+      setError('Select the Project Manager before completing the legacy request.')
+      return
+    }
+    const submitNow = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'submit'
 
     if (!project.performing_department_code) {
       setError('Select the Performing Department.')
@@ -499,15 +592,23 @@ export function FinanceManagementProjectsPage() {
       const result = await apiFetch<{
         project_id: number
         project_code: string
-      }>('/finance/management-projects', {
+        commercial?: { baseline?: { id: number } | null }
+      }>(bdMode ? registerApi + '/projects' : registerApi, {
         method: 'POST',
         body: JSON.stringify({
-          management_client_id: selectedClient.id,
-          additional_request_id: selectedRequestId,
-
-          project_type: projectType,
-          pilot_payment_type:
-            projectType === 'pilot' ? pilotPaymentType : null,
+          ...(bdMode ? {
+            client_id: selectedClient.id,
+            project_type: projectType === 'regular' ? 'regular' : isFreePilot ? 'free_pilot' : 'paid_pilot',
+            commercial_value: commercialPayload.estimated_amount,
+            currency: commercialPayload.currency_code,
+            po_wo_number: commercialPayload.po_wo_reference,
+          } : {
+            management_client_id: selectedClient.id,
+            additional_request_id: selectedRequestId,
+            project_type: projectType,
+            pilot_payment_type: projectType === 'pilot' ? pilotPaymentType : null,
+            project_manager_id: project.project_manager_id ? Number(project.project_manager_id) : null,
+          }),
 
           project_code: project.project_code,
           project_name: project.project_name,
@@ -522,25 +623,43 @@ export function FinanceManagementProjectsPage() {
             : null,
           quantity_unit: project.quantity_unit || 'unit',
           description: project.description || null,
-          project_manager_id: project.project_manager_id
-            ? Number(project.project_manager_id)
-            : null,
-          commercial: commercialPayload,
+          commercial: bdMode && isFreePilot ? null : commercialPayload,
         }),
       })
 
       setShowCreate(false)
       setSelectedRequestId(null)
-      void apiFetch<AdditionalProjectRequest[]>(
+      if (!bdMode) void apiFetch<AdditionalProjectRequest[]>(
         '/finance/management-projects/additional-project-requests'
       ).then(setAdditionalRequests).catch(() => undefined)
+      setManagerId('')
 
       setSelectedProjectId(result.project_id)
       setDetailTab('overview')
-      setActiveTab('projects')
+      setActiveTab(legacyRequestsOnly ? (projectType === 'pilot' ? 'pilot' : 'requests') : 'projects')
+
+      if (bdMode) {
+        try {
+          const revisionId = result.commercial?.baseline?.id
+          if (documents.length && !isFreePilot) {
+            if (!revisionId) throw new Error('Commercial revision is unavailable for support documents.')
+            const failed = await uploadRevisionDocuments(result.project_id, revisionId, documents)
+            if (failed.length) throw new Error('Documents could not be uploaded: ' + failed.join(', '))
+          }
+          if (submitNow) await submitBdProject(result.project_id)
+          setNotice(result.project_code + (submitNow ? ' submitted for Finance review.' : ' saved as a draft.'))
+          await load()
+        } catch (err) {
+          await load()
+          setError(result.project_code + ' was saved as a draft. ' + (err instanceof Error ? err.message : 'Resume in Project Management.'))
+        }
+        return
+      }
 
       setNotice(
-        isFreePilot
+        legacyRequestsOnly
+          ? `${result.project_code} created and assigned to the Project Manager.`
+          : isFreePilot
           ? `${result.project_code} created as a Free Pilot. Customer invoicing is prohibited.`
           : `${result.project_code} created and Finance-approved.`
       )
@@ -577,21 +696,6 @@ export function FinanceManagementProjectsPage() {
     } finally { setBusy(false) }
   }
 
-  async function assignPm(row: ManagementProject) {
-    const id = Number(pmChoice[row.id] || 0)
-    if (!id) { setError('Select a Project Manager for the assigned department.'); return }
-    setBusy(true); setError(''); setNotice('')
-    try {
-      await apiFetch(`/finance/management-projects/${row.id}/assign-pm`, {
-        method: 'POST', body: JSON.stringify({ project_manager_id: id }),
-      })
-      setNotice(`${row.project_code}: Department Project Manager assigned.`)
-      await load()
-    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to assign Project Manager') }
-    finally { setBusy(false) }
-  }
-
-
   function pendingForTab(tab: MainTab) {
     return additionalRequests.filter(row =>
       row.status === 'PENDING' &&
@@ -617,7 +721,7 @@ export function FinanceManagementProjectsPage() {
     { id: 'invoices', label: 'Invoices', icon: FileText },
     { id: 'payments', label: 'Payments', icon: Wallet },
     { id: 'tracking', label: 'Tracking', icon: Activity },
-    { id: 'requests', label: 'Project Requests', icon: FilePlus2 },
+    { id: 'requests', label: bdMode ? 'Drafts & Submissions' : 'Project Requests', icon: FilePlus2 },
     { id: 'pilot', label: 'Pilot Projects', icon: Layers3 },
   ]
 
@@ -626,35 +730,36 @@ export function FinanceManagementProjectsPage() {
       <div className="mp-heading-title">
         <div className="mp-heading-icon"><Layers3 size={25}/></div>
         <div>
-          <span className="mp-eyebrow">FINANCE / MANAGEMENT PROJECTS</span>
-          <h1>Management Projects</h1>
-          <p>Projects created by Finance for Management Clients (Vinod Sir / Chethan Sir)</p>
+          <span className="mp-eyebrow">{bdMode ? "BUSINESS DEVELOPMENT / MANAGEMENT PROJECTS" : "FINANCE / MANAGEMENT PROJECTS"}</span>
+          <h1>{legacyRequestsOnly ? "Legacy Management Requests" : "Management Projects"}</h1>
+          <p>{legacyRequestsOnly ? "Review and complete outstanding requests for legacy Management clients." : bdMode ? "Your assigned Management clients and their projects" : "Management-origin projects and their financial status"}</p>
         </div>
       </div>
       <div className="mp-heading-actions">
+        {legacyRequestsOnly && <Link className="mp-button mp-button-muted" to="/finance/projects?source=management">Back to Project Register</Link>}
         <button className="mp-button mp-button-muted" type="button" disabled={loading} onClick={() => void load()}><RefreshCcw size={16}/> Refresh</button>
-        <button className="mp-button mp-button-primary" type="button" onClick={() => openCreate()}><Plus size={18}/> Create Management Project</button>
+        {!legacyRequestsOnly && <button className="mp-button mp-button-primary" type="button" disabled={!eligibleClients.length} onClick={() => openCreate()}><Plus size={18}/> Create Management Project</button>}
       </div>
     </header>
 
-    {error && <div className="operations-alert error" role="alert">{error}</div>}
+    {error && !(bdMode && selectedProject) && !((bdMode || legacyRequestsOnly) && showCreate) && <div className="operations-alert error" role="alert">{error}</div>}
     {notice && <div className="operations-alert success" role="status">{notice}</div>}
     {loading && <div className="mp-loading" role="status">Refreshing management clients, projects and financial totals…</div>}
 
-    <div className="mp-stats">
+    {!legacyRequestsOnly && <div className="mp-stats">
       <div className="mp-stat mp-stat-blue"><div className="mp-stat-label"><UsersRound size={19}/> Management Clients</div><strong>{data.clients.length}</strong><small>{sources.map(source => `${source}: ${data.clients.filter(c => c.source_person_name === source).length}`).join('  ·  ') || 'No clients registered'}</small></div>
       <div className="mp-stat mp-stat-green"><div className="mp-stat-label"><FolderKanban size={19}/> Total Projects</div><strong>{data.projects.length}</strong><small>Active: {activeProjects} · Closed: {data.projects.length - activeProjects}</small></div>
       <div className="mp-stat mp-stat-gold"><div className="mp-stat-label"><FileText size={19}/> Total Invoiced (INR)</div><strong>{money(total.invoiced_inr)}</strong><small>{total.invoice_count} invoice record(s), including drafts</small></div>
       <div className="mp-stat mp-stat-cyan"><div className="mp-stat-label"><Wallet size={19}/> Amount Received (INR)</div><strong>{money(total.received_inr)}</strong><small>Outstanding: {money(total.outstanding_inr)}</small></div>
       <div className="mp-stat mp-stat-purple"><div className="mp-stat-label"><BadgeIndianRupee size={19}/> Collection Rate</div><strong>{total.collection_rate.toFixed(1)}%</strong><div className="mp-progress mp-stat-progress"><span style={{ width: `${Math.max(0, Math.min(100, total.collection_rate))}%` }}/></div><small>Invoice-value settlement basis</small></div>
-    </div>
-    {total.missing_fx_rows > 0 && <p className="mp-fx-note">Some foreign-currency invoice/payment rows have no recorded INR FX value ({total.missing_fx_rows}). INR totals exclude those amounts; see the existing Finance ledger for reconciliation.</p>}
+    </div>}
+    {!legacyRequestsOnly && total.missing_fx_rows > 0 && <p className="mp-fx-note">Some foreign-currency invoice/payment rows have no recorded INR FX value ({total.missing_fx_rows}). INR totals exclude those amounts; see the existing Finance ledger for reconciliation.</p>}
 
-    <nav className="mp-tabs" aria-label="Management Projects sections">
-      {tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={activeTab === id ? 'mp-tab active' : 'mp-tab'} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSelectedProjectId(null) }}><Icon size={16}/>{label}{(id === 'requests' || id === 'pilot') && pendingForTab(id) > 0 && <span style={{ marginLeft: 4, background: '#fcebea', color: '#a23e3e', borderRadius: 9, padding: '2px 6px', fontSize: 11 }}>{pendingForTab(id)}</span>}</button>)}
+    <nav className="mp-tabs" aria-label={legacyRequestsOnly ? "Legacy request types" : "Management Projects sections"}>
+      {tabs.filter(tab => !legacyRequestsOnly || tab.id === "requests" || tab.id === "pilot").map(({ id, label, icon: Icon }) => <button key={id} type="button" className={activeTab === id ? 'mp-tab active' : 'mp-tab'} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSelectedProjectId(null) }}><Icon size={16}/>{label}{(id === 'requests' || id === 'pilot') && pendingForTab(id) > 0 && <span style={{ marginLeft: 4, background: '#fcebea', color: '#a23e3e', borderRadius: 9, padding: '2px 6px', fontSize: 11 }}>{pendingForTab(id)}</span>}</button>)}
     </nav>
 
-{activeTab === 'pilot' && (
+{!bdMode && activeTab === 'pilot' && (
   <section className="mp-panel naksha-pilot-requests">
     <div className="mp-panel-heading">
       <div>
@@ -719,7 +824,7 @@ export function FinanceManagementProjectsPage() {
                   type="button"
                   className="mp-button mp-button-primary mp-button-small"
                   disabled={
-                    !clientById.get(row.management_client_id)?.is_active
+                    !eligibleClients.some(client => client.id === row.management_client_id)
                   }
                   onClick={() =>
                     openCreate(
@@ -745,7 +850,7 @@ export function FinanceManagementProjectsPage() {
 )}
 
 
-    {activeTab === 'requests' && <section className="mp-panel" aria-label="Existing client project requests">
+    {!bdMode && activeTab === 'requests' && <section className="mp-panel" aria-label="Existing client project requests">
       <div className="mp-panel-heading"><h2>Regular Project Requests</h2><span>{requestsForActiveTab.filter(r => r.status === 'PENDING').length} awaiting Finance</span></div>
       <p style={{ margin: '8px 0 12px', color: '#46647c', fontSize: 13 }}>When Vinod Sir or Chethan Sir requests another project for an existing client, it appears here. Use the normal Create Project form to complete it.</p>
       {requestFetchError && <p role="alert" style={{ color: '#a23e3e' }}>{requestFetchError}</p>}
@@ -756,13 +861,13 @@ export function FinanceManagementProjectsPage() {
             <td><strong>{row.project_name || 'Project details pending Finance'}</strong>{row.project_type === 'pilot' && <small style={{ color: '#176d79', fontWeight: 700 }}>PILOT · {row.pilot_payment_type?.toUpperCase()}</small>}<small>{row.scope_text}</small>{row.remarks && <small>Notes: {row.remarks}</small>}</td>
             <td>{row.source_person_name}</td><td>{row.created_at ? new Date(row.created_at).toLocaleDateString('en-IN') : '—'}</td>
             <td><span style={{ display: 'inline-block', fontSize: 12, fontWeight: 500, borderRadius: 8, padding: '6px 9px', background: row.status === 'CREATED' ? '#e8f6eb' : '#fcebea', border: `1px solid ${row.status === 'CREATED' ? '#b9dec1' : '#efc9c6'}`, color: row.status === 'CREATED' ? '#166534' : '#a23e3e' }}>{row.status === 'CREATED' ? `Project Created: ${row.created_project_code || ''}` : 'Awaiting Finance'}</span></td>
-            <td>{row.status === 'PENDING' ? <button className="mp-button mp-button-primary mp-button-small" type="button" disabled={!clientById.get(row.management_client_id)?.is_active} onClick={() => openCreate(clientById.get(row.management_client_id), row)}><Plus size={14}/> Create Project</button> : row.created_project_code}</td></tr>
+            <td>{row.status === 'PENDING' ? <button className="mp-button mp-button-primary mp-button-small" type="button" disabled={!eligibleClients.some(client => client.id === row.management_client_id)} onClick={() => openCreate(clientById.get(row.management_client_id), row)}><Plus size={14}/> Create Project</button> : row.created_project_code}</td></tr>
         )}</tbody></table></div>
       {filteredRequests.length === 0 && !requestFetchError && <div className="mp-empty">No matching project requests.</div>}
     </section>}
 
     
-    {activeTab === 'pilot' && (
+    {!bdMode && !legacyRequestsOnly && activeTab === 'pilot' && (
       <section className="mp-panel">
         <div className="mp-panel-heading">
           <h2>Created Pilot Projects</h2>
@@ -814,11 +919,11 @@ export function FinanceManagementProjectsPage() {
       </section>
     )}
 
-{activeTab !== 'requests' && activeTab !== 'pilot' && <>
+{!legacyRequestsOnly && (bdMode || (activeTab !== 'requests' && activeTab !== 'pilot')) && <>
     <div className="mp-toolbar">
       <label className="mp-search"><Search size={17}/><input aria-label="Search management projects or clients" placeholder="Search by project, client or code…" value={search} onChange={e => setSearch(e.target.value)}/></label>
       {activeTab !== 'clients' && <select aria-label="Department filter" value={departmentFilter} onChange={e => setDepartmentFilter(e.target.value)}><option value="">All Departments</option>{options.departments.map(d => <option key={d.code} value={d.code}>{d.label}</option>)}</select>}
-      {activeTab !== 'clients' && <select aria-label="Status filter" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">All Statuses</option>{statuses.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}</select>}
+      {activeTab !== 'clients' && <select aria-label="Status filter" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">All Statuses</option>{statuses.map(s => <option key={s} value={s}>{displayStatus(s)}</option>)}</select>}
       <select aria-label="Management source filter" value={sourceFilter} onChange={e => setSourceFilter(e.target.value)}><option value="">All Sources</option>{sources.map(s => <option key={s} value={s}>{s}</option>)}</select>
       <select aria-label="Project type filter" value={projectTypeFilter} onChange={e => setProjectTypeFilter(e.target.value)}><option value="">All Project Types</option><option value="regular">Regular Projects</option><option value="pilot">Pilot Projects</option></select>
       <button type="button" className="mp-button mp-button-muted" onClick={() => { setSearch(''); setDepartmentFilter(''); setStatusFilter(''); setSourceFilter(''); setProjectTypeFilter('') }}><SlidersHorizontal size={15}/> Reset</button>
@@ -826,10 +931,10 @@ export function FinanceManagementProjectsPage() {
     </div>
 
     <section className="mp-panel" aria-label={`${activeTab} register`}>
-      <div className="mp-panel-heading"><h2>{({ projects: 'Management Project Register', clients: 'Registered Management Clients', invoices: 'Management Project Invoices', payments: 'Payments & Collections', tracking: 'Project Tracking', requests: 'Project Requests', pilot: 'Pilot Projects' })[activeTab]}</h2><span>{activeTab === 'clients' ? filteredClients.length : filteredProjects.length} records</span></div>
+      <div className="mp-panel-heading"><h2>{({ projects: 'Management Project Register', clients: 'Registered Management Clients', invoices: 'Management Project Invoices', payments: 'Payments & Collections', tracking: 'Project Tracking', requests: bdMode ? 'Drafts & Submissions' : 'Project Requests', pilot: 'Pilot Projects' })[activeTab]}</h2><span>{activeTab === 'clients' ? filteredClients.length : filteredProjects.length} records</span></div>
       <div className="mp-table-scroll">
         {activeTab === 'clients' ? <table className="mp-table"><thead><tr><th>Client Code</th><th>Client</th><th>Source</th><th>Projects</th><th>Action</th></tr></thead><tbody>
-          {paginatedClients.map(client => <tr key={client.id}><td className="mp-code">{client.client_code}</td><td><strong>{client.client_name}</strong><small>{client.contact_person_name}</small></td><td><span className="mp-source">{client.source_person_name}</span></td><td>{data.projects.filter(p => p.management_client_id === client.id).length}</td><td><button type="button" className="mp-button mp-button-primary mp-button-small" disabled={!client.is_active} onClick={() => openCreate(client)}><Plus size={14}/> Create Project</button></td></tr>)}
+          {paginatedClients.map(client => <tr key={client.id}><td className="mp-code">{client.client_code}</td><td><strong>{client.client_name}</strong><small>{client.contact_person_name}</small>{bdMode && <small>{[client.contact_person_email || client.client_email, client.contact_person_phone].filter(Boolean).join(" | ")}</small>}</td><td><span className="mp-source">{client.source_person_name}</span></td><td>{data.projects.filter(p => p.management_client_id === client.id).length}</td><td><button type="button" className="mp-button mp-button-primary mp-button-small" disabled={!eligibleClients.some(eligible => eligible.id === client.id)} onClick={() => openCreate(client)}><Plus size={14}/> Create Project</button></td></tr>)}
         </tbody></table> : <table className="mp-table"><thead><tr><th>Project Code</th><th>Client / Source</th><th>Project Name</th><th>Department</th>{activeTab === 'payments' || activeTab === 'invoices' ? <><th>Invoiced (INR)</th><th>Received (INR)</th><th>Outstanding (INR)</th></> : <><th>Project Value</th><th>Status</th><th>Progress</th></>}<th>Action</th></tr></thead><tbody>
           {(activeTab === 'projects' ? paginatedProjects : filteredProjects).filter(row => activeTab !== 'invoices' || (summary?.projects[String(row.id)]?.invoice_count ?? 0) > 0 || INVOICE_STATES.has((lifecycleById.get(row.id)?.workflow_status ?? row.workflow_status).toUpperCase())).map(row => {
             const client = clientById.get(row.management_client_id)
@@ -843,7 +948,7 @@ export function FinanceManagementProjectsPage() {
               <td><strong>{client?.client_name ?? 'Management Client'}</strong><small>{row.source_person_name}</small></td>
               <td><strong>{row.project_name}</strong>{row.project_type === 'pilot' && <small style={{ color: '#176d79', fontWeight: 700 }}>PILOT · {row.pilot_payment_type?.toUpperCase()}</small>}<small>PM: {row.project_manager_name || 'Awaiting assignment'}</small></td>
               <td><span className="mp-department">{row.department_label}</span></td>
-              {activeTab === 'payments' || activeTab === 'invoices' ? <><td>{money(financial.invoiced_inr)}</td><td>{money(financial.received_inr)}</td><td>{money(financial.outstanding_inr)}</td></> : <><td className="mp-project-value-visible">  {projectMoney(row.project_value, row.currency)}</td><td><span className="mp-status">{stageTracking?.operational_status ?? managementStatusLabel(status, row.source_approved)}</span>{stageTracking && <small>ERP: {managementStatusLabel(status, row.source_approved)}</small>}</td><td><div className="mp-progress-label"><div className="mp-progress"><span className={`mp-v8-${managementProgressTone(progress)}`} style={{ width: `${progress}%` }}/></div>{stageTracking ? `${progress.toFixed(0)}%` : '—'}</div></td></>}
+              {activeTab === 'payments' || activeTab === 'invoices' ? <><td>{money(financial.invoiced_inr)}</td><td>{money(financial.received_inr)}</td><td>{money(financial.outstanding_inr)}</td></> : <><td className="mp-project-value-visible">  {projectMoney(row.project_value, row.currency)}</td><td><span className="mp-status">{stageTracking?.operational_status ?? displayStatus(status, row.source_approved)}</span>{stageTracking && <small>ERP: {displayStatus(status, row.source_approved)}</small>}</td><td><div className="mp-progress-label"><div className="mp-progress"><span className={`mp-v8-${managementProgressTone(progress)}`} style={{ width: `${progress}%` }}/></div>{stageTracking ? `${progress.toFixed(0)}%` : '—'}</div></td></>}
               <td><button type="button" className="mp-icon-button" title="View project details" aria-label={`View ${row.project_code}`} onClick={() => openDetails(row, activeTab === 'payments' || activeTab === 'invoices' ? 'billing' : activeTab === 'tracking' ? 'workflow' : 'overview')}><Eye size={17}/></button><button type="button" className="mp-icon-button" title="Open invoice and payments" aria-label={`Open invoices for ${row.project_code}`} onClick={() => openDetails(row, 'billing')}><FileText size={17}/></button></td>
             </tr>
           })}
@@ -866,28 +971,43 @@ export function FinanceManagementProjectsPage() {
 
     {selectedProject && <div className="mp-finance-detail-overlay" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedProjectId(null) }}>
       <section className="mp-panel mp-project-detail" role="dialog" aria-modal="true" aria-label="Selected management project" onKeyDown={event => { if (event.key === 'Escape') setSelectedProjectId(null) }}>
-      <div className="mp-detail-heading"><div><span className="mp-eyebrow">MANAGEMENT PROJECT · {selectedProject.source_person_name}</span><h2>{selectedProject.project_code} — {selectedProject.project_name}</h2><p>{clientById.get(selectedProject.management_client_id)?.client_name} · {selectedProject.department_label} · {managementStatusLabel(billingStatus, Boolean(selectedProject?.source_approved))}</p></div><button type="button" className="mp-button mp-button-muted" onClick={() => setSelectedProjectId(null)}><X size={15}/> Close</button></div>
+      <div className="mp-detail-heading"><div><span className="mp-eyebrow">MANAGEMENT PROJECT · {selectedProject.source_person_name}</span><h2>{selectedProject.project_code} — {selectedProject.project_name}</h2><p>{clientById.get(selectedProject.management_client_id)?.client_name} · {selectedProject.department_label} · {displayStatus(billingStatus, Boolean(selectedProject?.source_approved))}</p></div><button type="button" className="mp-button mp-button-muted" onClick={() => setSelectedProjectId(null)}><X size={15}/> Close</button></div>
       <div className="mp-detail-tabs"><button className={detailTab === 'overview' ? 'active' : ''} type="button" onClick={() => setDetailTab('overview')}>Overview</button><button className={detailTab === 'workflow' ? 'active' : ''} type="button" onClick={() => setDetailTab('workflow')}>Workflow & Tracking</button><button className={detailTab === 'billing' ? 'active' : ''} type="button" onClick={() => setDetailTab('billing')}>Invoices & Payments</button></div>
       <div className="mp-finance-detail-scroll">
+      {bdMode && error && <div className="operations-alert error" role="alert">{error}</div>}
+      {bdMode && notice && <div className="operations-alert success" role="status">{notice}</div>}
       {detailTab === 'overview' && <div className="mp-detail-grid">
         <div className="mp-detail-card"><h3>Project Information</h3><dl><dt>Project Code</dt><dd>{selectedProject.project_code}</dd><dt>Client</dt><dd>{clientById.get(selectedProject.management_client_id)?.client_name ?? '—'}</dd><dt>Source</dt><dd>{selectedProject.source_person_name}</dd><dt>Department</dt><dd>{selectedProject.department_label}</dd><dt>Project Manager</dt><dd>{selectedProject.project_manager_name || 'Not assigned'}</dd><dt>Project Value</dt><dd>{projectMoney(selectedProject.project_value, selectedProject.currency)}</dd><dt>Start Date</dt><dd>{shortDate(selectedProject.start_date)}</dd><dt>Expected Delivery</dt><dd>{shortDate(selectedProject.end_date)}</dd></dl>
-          {['finance_approved','pm_assigned'].includes(selectedProject.workflow_status.toLowerCase()) && <button type="button" className="mp-button mp-button-muted" disabled={busy} onClick={()=>setDepartmentEdit({projectId:selectedProject.id,department:'',manager:'',reason:''})}>Change Department</button>}
+          {!bdMode && ['finance_approved','pm_assigned'].includes(selectedProject.workflow_status.toLowerCase()) && <button type="button" className="mp-button mp-button-muted" disabled={busy} onClick={()=>setDepartmentEdit({projectId:selectedProject.id,department:'',manager:'',reason:''})}>Change Department</button>}
         </div>
         <div className="mp-detail-card"><h3>Production & Quality Progress</h3>
           {selectedTracking ? <><div className="mp-large-progress"><strong>{selectedTracking.work_units ? `${selectedTracking.overall_percent.toFixed(0)}%` : '—'}</strong><div className="mp-progress"><span className={`mp-v8-${managementProgressTone(selectedTracking.overall_percent)}`} style={{ width: `${Math.min(100, Math.max(0, selectedTracking.overall_percent))}%` }}/></div></div><p><strong>{selectedTracking.operational_status}</strong></p><StageTrackingBars tracking={selectedTracking} compact/><p>{selectedTracking.work_units} tracked work units · {selectedTracking.active_files} active files{selectedTracking.rework_count > 0 ? ` · ${selectedTracking.rework_count} rework flags` : ''}</p></> : <p>{trackingError ? 'Tracking temporarily unavailable' : 'Loading file-level tracking…'}</p>}
-          <p>Administrative ERP status: <strong>{managementStatusLabel(billingStatus, Boolean(selectedProject?.source_approved))}</strong></p>
+          <p>Administrative ERP status: <strong>{displayStatus(billingStatus, Boolean(selectedProject?.source_approved))}</strong></p>
           {trackingError && <p className="mp-tracking-error" role="alert">Tracking refresh failed. Showing last successful data, if available.</p>}
           {trackingRefreshedAt && <p className="mp-tracking-refreshed">Last checked: {trackingRefreshedAt}</p>}
           <button type="button" className="mp-button mp-button-muted" onClick={() => setDetailTab('workflow')}>View Tracking <ChevronRight size={15}/></button></div>
-        <div className="mp-detail-card"><h3>Billing Summary</h3><dl><dt>Invoice Records</dt><dd>{selectedFinancial.invoice_count}</dd><dt>Total Invoiced (INR)</dt><dd>{money(selectedFinancial.invoiced_inr)}</dd><dt>Received (INR)</dt><dd>{money(selectedFinancial.received_inr)}</dd><dt>Outstanding (INR)</dt><dd>{money(selectedFinancial.outstanding_inr)}</dd></dl><button type="button" className="mp-button mp-button-primary" onClick={() => setDetailTab('billing')}><FileText size={15}/> {canOpenInvoices ? 'Open Invoice Generator' : 'View Billing Status'}</button></div>
+        <div className="mp-detail-card"><h3>Billing Summary</h3><dl><dt>Invoice Records</dt><dd>{selectedFinancial.invoice_count}</dd><dt>Total Invoiced (INR)</dt><dd>{money(selectedFinancial.invoiced_inr)}</dd><dt>Received (INR)</dt><dd>{money(selectedFinancial.received_inr)}</dd><dt>Outstanding (INR)</dt><dd>{money(selectedFinancial.outstanding_inr)}</dd></dl><button type="button" className="mp-button mp-button-primary" onClick={() => setDetailTab('billing')}><FileText size={15}/> {!bdMode && canOpenInvoices ? 'Open Invoice Generator' : 'View Billing Status'}</button></div>
       </div>}
-      {detailTab === 'workflow' && <div className="mp-tracking-detail"><div className="mp-tracking-header"><h3>Project Workflow & Live Tracking</h3><span>Administrative status: {managementStatusLabel(billingStatus, Boolean(selectedProject?.source_approved))}</span></div>
+      {bdMode && detailTab === "overview" && <div className="mp-assign-box">
+        <Link className="mp-button mp-button-muted" to={bdWorkspace + "/feedback?project=" + selectedProject.id}>Client Feedback{selectedProject.feedback_status ? " | " + statusLabel(selectedProject.feedback_status) : ""}</Link>
+        {["draft", "finance_returned"].includes(selectedProject.workflow_status) && <>
+          <Link className="mp-button mp-button-muted" to={bdWorkspace + "/projects?project=" + selectedProject.id}>Edit in Project Management</Link>
+          <button type="button" className="mp-button mp-button-primary" disabled={busy} onClick={() => void runBdProjectAction("submit")}>Submit to Finance</button>
+        </>}
+        {["finance_approved", "pm_assigned", "pending_finance_approval"].includes(selectedProject.workflow_status) && <>
+          <select aria-label="Department Project Manager" value={managerId} onChange={event => setManagerId(event.target.value)}>
+            <option value="">Select Project Manager</option>
+            {(options.project_managers_by_department[selectedProject.department_code] ?? []).map(pm => <option key={pm.id} value={pm.id}>{pm.full_name}</option>)}
+          </select>
+          <button type="button" className="mp-button mp-button-primary" disabled={busy || !managerId || Number(managerId) === selectedProject.project_manager_id} onClick={() => void runBdProjectAction("assign")}>Assign Project Manager</button>
+        </>}
+      </div>}
+      {detailTab === 'workflow' && <div className="mp-tracking-detail"><div className="mp-tracking-header"><h3>Project Workflow & Live Tracking</h3><span>Administrative status: {displayStatus(billingStatus, Boolean(selectedProject?.source_approved))}</span></div>
         {selectedTracking ? <><p className="mp-tracking-current">Operational status: <strong>{selectedTracking.operational_status}</strong> · Overall stage completion: <strong>{selectedTracking.work_units ? `${selectedTracking.overall_percent.toFixed(1)}%` : 'Not allocated'}</strong></p><StageTrackingBars tracking={selectedTracking}/></> : <p className="mp-tracking-note">{trackingError ? 'Tracking temporarily unavailable.' : 'Loading tracking…'}</p>}
         {detailError && <p className="mp-tracking-error" role="alert">File tracking refresh failed. Showing last successful details, if available.</p>}
         {trackingDetail ? <FileTrackingTable detail={trackingDetail}/> : <p className="mp-tracking-note">Loading file-wise status…</p>}
-        <h3 className="mp-tracking-milestones">Administrative workflow</h3><div className="mp-workflow-steps">{WORKFLOW_STEPS.map(({ label, sub, icon: Icon }, index) => <div className={index === currentWorkflowStep(billingStatus) ? 'mp-workflow-step current' : 'mp-workflow-step'} key={label}><div className="mp-workflow-icon"><Icon size={19}/></div><strong>{label}</strong><small>{sub}</small></div>)}</div><p className="mp-tracking-note">Operational stage percentages are calculated from active file completion records, with legacy area-level fallback. Rework remains visible. Administrative status and billing readiness remain separate; department, QC/QA and delivery actions stay in their original ERP modules.</p></div>}
-      {detailTab === 'billing' && <div className="mp-billing-container">{isFreePilot ? <div className="mp-billing-locked"><ShieldCheck size={27}/><h3>Free Pilot — No Customer Invoice</h3><p>Finance may track legitimate project costs. Customer invoicing is prohibited for free pilots.</p></div> : canOpenInvoices ? <FinanceBillingPage key={selectedProject.id} embeddedProjectId={selectedProject.id}/> : <div className="mp-billing-locked"><ShieldCheck size={27}/><h3>Invoice generation is not available yet</h3><p>Management projects require approval from their original Management source after Delivery, followed by <strong>Ready For Billing</strong>. Finance can then use the existing invoice, PDF, signing and payment controls.</p><p>Current status: <strong>{managementStatusLabel(billingStatus, Boolean(selectedProject?.source_approved))}</strong></p></div>}</div>}
-      {!selectedProject.project_manager_id && ['finance_approved', 'pm_assigned'].includes(selectedProject.workflow_status.toLowerCase()) && <div className="mp-assign-box"><div><strong>Department Project Manager not assigned</strong><small>Select a manager from the existing BD department mapping.</small></div><select aria-label={`Project Manager for ${selectedProject.project_code}`} value={pmChoice[selectedProject.id] || ''} onChange={e => setPmChoice(prev => ({ ...prev, [selectedProject.id]: e.target.value }))}><option value="">Select Project Manager</option>{(options.project_managers_by_department[selectedProject.department_code] ?? []).map(pm => <option key={pm.id} value={pm.id}>{pm.full_name}</option>)}</select><button className="mp-button mp-button-primary" type="button" disabled={busy || !pmChoice[selectedProject.id]} onClick={() => void assignPm(selectedProject)}>Assign Manager <ArrowRight size={15}/></button></div>}
+        <h3 className="mp-tracking-milestones">Administrative workflow</h3><div className="mp-workflow-steps">{workflowSteps.map(({ label, sub, icon: Icon }, index) => <div className={index === currentWorkflowStep(billingStatus) ? 'mp-workflow-step current' : 'mp-workflow-step'} key={label}><div className="mp-workflow-icon"><Icon size={19}/></div><strong>{label}</strong><small>{sub}</small></div>)}</div><p className="mp-tracking-note">Operational stage percentages are calculated from active file completion records, with legacy area-level fallback. Rework remains visible. Administrative status and billing readiness remain separate; department, QC/QA and delivery actions stay in their original ERP modules.</p></div>}
+      {detailTab === 'billing' && <div className="mp-billing-container">{isFreePilot ? <div className="mp-billing-locked"><ShieldCheck size={27}/><h3>Free Pilot — No Customer Invoice</h3><p>Finance may track legitimate project costs. Customer invoicing is prohibited for free pilots.</p></div> : bdMode ? <ReadOnlyProjectBilling detail={billingDetail?.id === selectedProject.id ? billingDetail : null} error={billingError} /> : canOpenInvoices ? <FinanceBillingPage key={selectedProject.id} embeddedProjectId={selectedProject.id}/> : <div className="mp-billing-locked"><ShieldCheck size={27}/><h3>Invoice generation is not available yet</h3><p>{selectedProject.bd_managed ? "The assigned BD owner confirms positive client feedback after Delivery." : "Legacy Management projects require original-source approval after Delivery."} Finance can then use the existing invoice, PDF, signing and payment controls.</p><p>Current status: <strong>{displayStatus(billingStatus, Boolean(selectedProject?.source_approved))}</strong></p></div>}</div>}
       </div>
       </section></div>}
 
@@ -903,11 +1023,11 @@ export function FinanceManagementProjectsPage() {
       </form>
     </DepartmentChangeDialog>}
 
-    <section className="mp-panel mp-workflow-panel">
-      <div className="mp-panel-heading"><div><h2>Management Project Workflow</h2><p>End-to-end flow from Finance project creation to invoice settlement and closure</p></div><span><FileCheck2 size={17}/> Existing ERP lifecycle</span></div>
-      <div className="mp-workflow-steps">{WORKFLOW_STEPS.map(({ label, sub, icon: Icon }, index) => <div className="mp-workflow-step" key={label}><div className="mp-workflow-icon"><Icon size={20}/></div><strong>{label}</strong><small>{sub}</small>{index < WORKFLOW_STEPS.length - 1 && <ArrowRight className="mp-workflow-arrow" size={15}/>}</div>)}</div>
-      <p className="mp-workflow-disclaimer">Management projects require original-source approval after Delivery before the existing Finance Billing engine can draft an invoice. Finance owns management-project creation; BD cannot view these management-sourced records.</p>
-    </section>
+    {!legacyRequestsOnly && <section className="mp-panel mp-workflow-panel">
+      <div className="mp-panel-heading"><div><h2>Management Project Workflow</h2><p>{bdMode ? "Project creation, delivery, client feedback, and financial closure" : "End-to-end flow from Finance project creation to invoice settlement and closure"}</p></div><span><FileCheck2 size={17}/> Existing ERP lifecycle</span></div>
+      <div className="mp-workflow-steps">{workflowSteps.map(({ label, sub, icon: Icon }, index) => <div className="mp-workflow-step" key={label}><div className="mp-workflow-icon"><Icon size={20}/></div><strong>{label}</strong><small>{sub}</small>{index < WORKFLOW_STEPS.length - 1 && <ArrowRight className="mp-workflow-arrow" size={15}/>}</div>)}</div>
+      <p className="mp-workflow-disclaimer">Projects created by the assigned BD owner enter the Finance review queue, then return to BD for feedback after delivery.</p>
+    </section>}
 
     {selectedPilotRequest && <dialog ref={pilotDialogRef} className="naksha-pilot-modal" aria-labelledby="pilot-request-title" onCancel={() => setSelectedPilotRequest(null)}>
       <div className="naksha-pilot-modal-header">
@@ -930,9 +1050,10 @@ export function FinanceManagementProjectsPage() {
     </dialog>}
 
     {showCreate && selectedClient && <div className="mp-overlay" role="presentation"><aside className="mp-create-dialog" role="dialog" aria-modal="true" aria-label="Create Management Project">
-      <div className="mp-dialog-heading"><div><span className="mp-eyebrow">FINANCE DEPARTMENT</span><h2>Create Management Project</h2><p>Choose a management client, assign department, then save.</p></div><button type="button" className="mp-icon-button" aria-label="Close project form" disabled={busy} onClick={() => setShowCreate(false)}><X size={19}/></button></div>
+      <div className="mp-dialog-heading"><div><span className="mp-eyebrow">{bdMode ? "BUSINESS DEVELOPMENT" : "FINANCE DEPARTMENT"}</span><h2>Create Management Project</h2><p>Choose a management client, assign department, then save.</p></div><button type="button" className="mp-icon-button" aria-label="Close project form" disabled={busy} onClick={() => setShowCreate(false)}><X size={19}/></button></div>
       <form className="mp-dialog-body" onSubmit={event => void createProject(event)}>
-        <div className="mp-form-section"><h3>1. Client Information</h3><label className="mp-field"><span>Management Client *</span><select value={selectedClientId ?? ''} disabled={selectedRequestId !== null} onChange={e => { const id = Number(e.target.value); const chosen = data.clients.find(c => c.id === id); setSelectedClientId(id); if (chosen) setProject(prev => ({ ...prev, scope_text: chosen.work_description || prev.scope_text })) }}>{data.clients.filter(c => c.is_active).map(c => <option key={c.id} value={c.id}>{c.client_name}</option>)}</select></label><div className="mp-readonly-pair"><div><span>Client Source</span><strong>{selectedClient.source_person_name}</strong></div><div><span>Client Code</span><strong>{selectedClient.client_code}</strong></div></div></div>
+        {(bdMode || legacyRequestsOnly) && error && <div className="operations-alert error" role="alert">{error}</div>}
+        <div className="mp-form-section"><h3>1. Client Information</h3><label className="mp-field"><span>Management Client *</span><select value={selectedClientId ?? ''} disabled={selectedRequestId !== null} onChange={e => { const id = Number(e.target.value); const chosen = data.clients.find(c => c.id === id); setSelectedClientId(id); if (chosen) setProject(prev => ({ ...prev, scope_text: chosen.work_description || prev.scope_text })) }}>{eligibleClients.map(c => <option key={c.id} value={c.id}>{c.client_name}</option>)}</select></label><div className="mp-readonly-pair"><div><span>Client Source</span><strong>{selectedClient.source_person_name}</strong></div><div><span>Client Code</span><strong>{selectedClient.client_code}</strong></div></div></div>
         <div className="mp-form-section"><h3>Project Classification</h3>
           <div className="mp-form-grid">
             <label className="mp-field"><span>Project Type *</span>
@@ -944,19 +1065,20 @@ export function FinanceManagementProjectsPage() {
             {projectType === 'pilot' && <label className="mp-field"><span>Pilot Financial Type *</span>
               <select value={pilotPaymentType} disabled={selectedRequestId !== null} onChange={e => setPilotPaymentType(e.target.value as 'free' | 'paid')}>
                 <option value="free">Free Pilot</option>
+                {(bdMode || (selectedRequestId !== null && pilotPaymentType === "paid")) && <option value="paid">Paid Pilot</option>}
                 
               </select>
             </label>}
           </div>
           {projectType === 'pilot' && <p className="mp-form-help">{pilotPaymentType === 'free' ? 'Set estimated commercial value to zero. Finance tracks costs, but no customer invoice may be raised.' : 'Enter a positive commercial value. The existing Finance billing process applies.'}</p>}
         </div>
-        <div className="mp-form-section"><h3>2. Project Details</h3><div className="mp-form-grid"><label className="mp-field"><span>Project Code *</span><input required minLength={2} value={project.project_code} onChange={e => setProject({ ...project, project_code: e.target.value.toUpperCase() })} placeholder="MGT-PRJ-001"/></label><label className="mp-field"><span>Project Name *</span><input required minLength={2} value={project.project_name} onChange={e => setProject({ ...project, project_name: e.target.value })} placeholder="Enter project name"/></label><label className="mp-field mp-full"><span>Project Description / Scope of Work *</span><textarea required minLength={2} value={project.scope_text} onChange={e => setProject({ ...project, scope_text: e.target.value })} placeholder="Describe deliverables"/></label><label className="mp-field"><span>Start Date *</span><input required type="date" value={project.start_date} onChange={e => setProject({ ...project, start_date: e.target.value, priority: automaticProjectPriority(e.target.value, project.end_date) })}/></label><label className="mp-field"><span>Expected Delivery *</span><input required type="date" min={project.start_date || undefined} value={project.end_date} onChange={e => setProject({ ...project, end_date: e.target.value, priority: automaticProjectPriority(project.start_date, e.target.value) })}/></label><label className="mp-field mp-full"><span>Finance Notes</span><textarea value={project.description} onChange={e => setProject({ ...project, description: e.target.value })}/></label></div></div>
-        <div className="mp-form-section"><h3>3. Department Assignment · Same as BD</h3><div className="mp-form-grid"><label className="mp-field"><span>Assign Department *</span><select required value={project.performing_department_code} onChange={e => setProject({ ...project, performing_department_code: e.target.value, project_manager_id: '' })}><option value="">Select Department</option>{options.departments.map(dept => <option key={dept.code} value={dept.code}>{dept.label}</option>)}</select></label><label className="mp-field"><span>Department Project Manager</span><select value={project.project_manager_id} onChange={e => setProject({ ...project, project_manager_id: e.target.value })} disabled={!project.performing_department_code}><option value="">Assign after creation</option>{pmOptions.map(pm => <option key={pm.id} value={pm.id}>{pm.employee_id ? `${pm.employee_id} · ` : ''}{pm.full_name}</option>)}</select></label><label className="mp-field"><span>Priority</span><select className={`mp-auto-priority mp-auto-priority--${project.priority || "unset"}`} value={project.priority} disabled style={{
+        <div className="mp-form-section"><h3>2. Project Details</h3><div className="mp-form-grid"><label className="mp-field"><span>Project Code *</span><input required minLength={2} value={project.project_code} onChange={e => setProject({ ...project, project_code: e.target.value.toUpperCase() })} placeholder="MGT-PRJ-001"/></label><label className="mp-field"><span>Project Name *</span><input required minLength={2} value={project.project_name} onChange={e => setProject({ ...project, project_name: e.target.value })} placeholder="Enter project name"/></label><label className="mp-field mp-full"><span>Project Description / Scope of Work *</span><textarea required minLength={2} value={project.scope_text} onChange={e => setProject({ ...project, scope_text: e.target.value })} placeholder="Describe deliverables"/></label><label className="mp-field"><span>Start Date *</span><input required type="date" value={project.start_date} onChange={e => setProject({ ...project, start_date: e.target.value, priority: automaticProjectPriority(e.target.value, project.end_date) })}/></label><label className="mp-field"><span>Expected Delivery *</span><input required type="date" min={project.start_date || undefined} value={project.end_date} onChange={e => setProject({ ...project, end_date: e.target.value, priority: automaticProjectPriority(project.start_date, e.target.value) })}/></label><label className="mp-field mp-full"><span>{bdMode ? "Project Notes" : "Finance Notes"}</span><textarea value={project.description} onChange={e => setProject({ ...project, description: e.target.value })}/></label></div></div>
+        <div className="mp-form-section"><h3>3. Department Assignment · Same as BD</h3><div className="mp-form-grid"><label className="mp-field"><span>Assign Department *</span><select required value={project.performing_department_code} onChange={e => setProject({ ...project, performing_department_code: e.target.value, project_manager_id: '' })}><option value="">Select Department</option>{options.departments.map(dept => <option key={dept.code} value={dept.code}>{dept.label}</option>)}</select></label>{!bdMode && <label className="mp-field"><span>Department Project Manager{legacyRequestsOnly ? " *" : ""}</span><select required={legacyRequestsOnly} value={project.project_manager_id} onChange={e => setProject({ ...project, project_manager_id: e.target.value })} disabled={!project.performing_department_code}><option value="">Assign after creation</option>{pmOptions.map(pm => <option key={pm.id} value={pm.id}>{pm.employee_id ? `${pm.employee_id} · ` : ''}{pm.full_name}</option>)}</select></label>}<label className="mp-field"><span>Priority</span><select className={`mp-auto-priority mp-auto-priority--${project.priority || "unset"}`} value={project.priority} disabled style={{
   backgroundColor: project.priority === 'high' ? '#FFF1F2' : project.priority === 'medium' ? '#FFFBEB' : project.priority === 'low' ? '#F0FDF4' : undefined,
   borderColor: project.priority === 'high' ? '#FECACA' : project.priority === 'medium' ? '#FDE68A' : project.priority === 'low' ? '#BBF7D0' : undefined,
   opacity: 1,
   WebkitTextFillColor: '#334155'
-}}><option value="">Select dates first</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label className="mp-field"><span>Planned Quantity</span><input type="number" min="0" step="0.001" value={project.quantity} onChange={e => setProject({ ...project, quantity: e.target.value })}/></label><label className="mp-field"><span>Quantity Unit</span><input value={project.quantity_unit} onChange={e => setProject({ ...project, quantity_unit: e.target.value })}/></label></div><p className="mp-form-help">The existing BD department/PM assignment and notification mechanism is reused. Finance approves the project on creation.</p></div>
+}}><option value="">Select dates first</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label className="mp-field"><span>Planned Quantity</span><input type="number" min="0" step="0.001" value={project.quantity} onChange={e => setProject({ ...project, quantity: e.target.value })}/></label><label className="mp-field"><span>Quantity Unit</span><input value={project.quantity_unit} onChange={e => setProject({ ...project, quantity_unit: e.target.value })}/></label></div><p className="mp-form-help">{bdMode ? "Submit the project, then assign its Project Manager." : "The existing BD department/PM assignment and notification mechanism is reused. Finance approves the project on creation."}</p></div>
         <div className="mp-form-section">
   
 
@@ -974,6 +1096,7 @@ export function FinanceManagementProjectsPage() {
   </div>
 )}
 
+  {bdMode && !(projectType === 'pilot' && pilotPaymentType === 'free') && <section className="mp-form-section"><h3>Supporting Documents</h3><PendingDocumentsPicker docs={documents} onChange={setDocuments} disabled={busy} /></section>}
   <h3>5. Finance Policy</h3>
   <p className="mp-form-help">
     {projectType === 'pilot' && pilotPaymentType === 'free'
@@ -981,7 +1104,7 @@ export function FinanceManagementProjectsPage() {
       : 'Invoices and payments follow the existing Finance workflow after Ready For Billing.'}
   </p>
 </div>
-        <div className="mp-dialog-actions"><button type="button" className="mp-button mp-button-muted" disabled={busy} onClick={() => setShowCreate(false)}>Cancel</button><button type="submit" className="mp-button mp-button-primary" disabled={busy}>{busy ? 'Creating Project…' : 'Create & Assign Project'} <ChevronRight size={17}/></button></div>
+        <div className="mp-dialog-actions"><button type="button" className="mp-button mp-button-muted" disabled={busy} onClick={() => setShowCreate(false)}>Cancel</button>{bdMode && <button type="submit" value="draft" className="mp-button mp-button-muted" disabled={busy}>Save Draft</button>}<button type="submit" value="submit" className="mp-button mp-button-primary" disabled={busy}>{bdMode ? (busy ? "Saving..." : "Submit to Finance") : busy ? 'Creating Project…' : 'Create & Assign Project'} <ChevronRight size={17}/></button></div>
       </form>
     </aside></div>}
   </div>

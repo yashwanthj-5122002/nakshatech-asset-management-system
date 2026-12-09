@@ -91,6 +91,8 @@ type WorkflowProject = {
   workflow_status: string
   normalized_status: string
   finance_review_only?: boolean
+  project_source_team?: string
+  management_free_pilot?: boolean
   finance_closable?: boolean
   finance_closure_blocker?: string | null
   finance_feedback?: string | null
@@ -267,8 +269,6 @@ export function FinanceDashboardPage() {
 
   // Review Drawer state
   const [reviewId, setReviewId] = useState<number | null>(null)
-  const [returnFeedback, setReturnFeedback] = useState('')
-  const [approveNote, setApproveNote] = useState('')
 
   function load() {
     setLoading(true)
@@ -299,37 +299,7 @@ export function FinanceDashboardPage() {
 
   function openReview(row: WorkflowProject) {
     setReviewId(row.id)
-    setReturnFeedback('')
-    setApproveNote('')
     setError('')
-  }
-
-  async function review(row: WorkflowProject, decision: 'approve' | 'return') {
-    const feedback = decision === 'return' ? returnFeedback.trim() : approveNote.trim()
-    if (decision === 'return' && !feedback) {
-      setError('Finance feedback is mandatory when returning a project.')
-      return
-    }
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      await apiFetch(`/operations/workflow/finance/projects/${row.id}/review`, {
-        method: 'POST',
-        body: JSON.stringify({ decision, feedback: feedback || null }),
-      })
-      setNotice(
-        decision === 'approve'
-          ? `${row.project_code} approved. Commercial baseline locked and BD notified.`
-          : `${row.project_code} returned to BD with mandatory feedback.`
-      )
-      setReviewId(null)
-      load()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to review project')
-    } finally {
-      setBusy(false)
-    }
   }
 
   async function closeProject(row: WorkflowProject) {
@@ -384,7 +354,7 @@ export function FinanceDashboardPage() {
       if (filter === 'pending') return s === 'pending_finance_approval'
       if (filter === 'returned') return s === 'finance_returned'
       if (filter === 'approved') return ['finance_approved', 'pm_assigned', 'team_assigned', 'in_progress'].includes(s)
-      if (filter === 'closure_pending') return s === 'finance_closure_pending'
+      if (filter === 'closure_pending') return s === 'finance_closure_pending' || Boolean(row.management_free_pilot && row.finance_closable)
       if (filter === 'closed') return s === 'closed'
       return true
     })
@@ -543,7 +513,7 @@ export function FinanceDashboardPage() {
           className={`fin-tab-button ${activeTab === 'queue' ? 'active' : ''}`}
           onClick={() => setActiveTab('queue')}
         >
-          <FolderKanban size={16} /> Project Approvals & Workflow Queue
+          <FolderKanban size={16} /> Project Review & Workflow Queue
           {workflow && <span className="fin-tab-badge">{workflow.projects.length}</span>}
         </button>
 
@@ -714,6 +684,7 @@ export function FinanceDashboardPage() {
                       {/* 2. Department */}
                       <td>
                         <span className="fin-cell-dept">{row.performing_department_label || 'Ortho'}</span>
+                        {row.project_source_team === "management" && <small>Management origin</small>}
                         {row.project_manager_name && (
                           <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: 3 }}>
                             PM: {row.project_manager_name}
@@ -780,7 +751,7 @@ export function FinanceDashboardPage() {
                       {/* 6. Status */}
                       <td>
                         <span className={`fin-status-pill ${statusTone}`}>
-                          {row.finance_review_only && row.normalized_status === 'pending_finance_approval' ? 'Under Finance Review' : row.finance_review_only && row.normalized_status === 'finance_approved' ? 'Ready for PM Assignment' : label(row.workflow_status)}
+                          {row.finance_review_only && row.normalized_status === 'pending_finance_approval' ? 'Submitted (Legacy)' : row.finance_review_only && row.normalized_status === 'finance_approved' ? 'Ready for PM Assignment' : label(row.workflow_status)}
                         </span>
                         {row.finance_feedback && (
                           <div style={{ fontSize: '0.68rem', color: '#b91c1c', marginTop: 3, maxWidth: 140 }}>
@@ -797,7 +768,7 @@ export function FinanceDashboardPage() {
                             disabled={busy}
                             onClick={() => openReview(row)}
                           >
-                            Review Project
+                            View Details
                           </button>
                         ) : user?.role === 'finance' && isClosurePending ? (
                           <button
@@ -813,7 +784,7 @@ export function FinanceDashboardPage() {
                             className="fin-btn-secondary"
                             onClick={() => openReview(row)}
                           >
-                            {isClosed ? 'View' : 'Details'}
+                            {isClosed ? 'View Details' : 'View Details'}
                           </button>
                         )}
                       </td>
@@ -968,7 +939,7 @@ export function FinanceDashboardPage() {
               <span className="fin-kpi-sub">{formatInr(data.pending_admin_amount)} awaiting verification</span>
             </div>
             <div className="fin-hero-kpi-card">
-              <span className="fin-kpi-label">Pending Finance Approval</span>
+              <span className="fin-kpi-label">Legacy Submission</span>
               <span className="fin-kpi-value" style={{ color: '#6d28d9' }}>{data.pending_finance_count}</span>
               <span className="fin-kpi-sub">{formatInr(data.pending_finance_amount)} Admin-verified</span>
             </div>
@@ -1054,7 +1025,7 @@ export function FinanceDashboardPage() {
             <div className="fin-drawer-header">
               <div className="fin-drawer-title-group">
                 <span className="fin-status-pill info">
-                  {reviewProject.finance_review_only ? 'Finance Review Only' : reviewProject.normalized_status === 'pending_finance_approval' ? 'Pending Finance Approval' : label(reviewProject.workflow_status)}
+                  {reviewProject.finance_review_only ? 'Finance Review Only' : reviewProject.normalized_status === 'pending_finance_approval' ? 'Legacy Submission' : label(reviewProject.workflow_status)}
                 </span>
                 <h2 id="review-drawer-title">{reviewProject.project_code} — {reviewProject.project_name}</h2>
               </div>
@@ -1132,7 +1103,7 @@ export function FinanceDashboardPage() {
 
             {/* Audit Trail */}
             <div>
-              <span className="fin-kpi-label">Submission & Review History</span>
+              <span className="fin-kpi-label">Submission History</span>
               <div className="fin-facts-grid" style={{ marginTop: 8 }}>
                 <div className="fin-fact-item">
                   <span className="fin-fact-label">Created By</span>
@@ -1142,16 +1113,6 @@ export function FinanceDashboardPage() {
                   <span className="fin-fact-label">Submitted By</span>
                   <span className="fin-fact-value">{reviewProject.submitted_by_name || '—'}</span>
                 </div>
-                <div className="fin-fact-item">
-                  <span className="fin-fact-label">Finance Reviewer</span>
-                  <span className="fin-fact-value">{reviewProject.finance_reviewer_name || 'Not reviewed'}</span>
-                </div>
-                <div className="fin-fact-item">
-                  <span className="fin-fact-label">Reviewed At</span>
-                  <span className="fin-fact-value">
-                    {reviewProject.finance_reviewed_at ? new Date(reviewProject.finance_reviewed_at).toLocaleString('en-IN') : '—'}
-                  </span>
-                </div>
               </div>
               {reviewProject.finance_feedback && (
                 <div className="finance-error" style={{ marginTop: 10 }}>
@@ -1160,51 +1121,9 @@ export function FinanceDashboardPage() {
               )}
             </div>
 
-            {reviewProject.finance_review_only && (
-              <p style={{ color: '#475569', borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
-                BD-origin project: Finance can view and review these details. No approval or rejection is required before Project Manager assignment.
-              </p>
-            )}
-
-            {/* Decision Controls */}
-            {user?.role === 'finance' && !reviewProject.finance_review_only && reviewProject.normalized_status === 'pending_finance_approval' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, borderTop: '2px solid #eef4fa', paddingTop: 16 }}>
-                <label className="finance-field">
-                  <span>Mandatory Feedback if Returning to BD</span>
-                  <textarea
-                    value={returnFeedback}
-                    onChange={e => setReturnFeedback(e.target.value)}
-                    placeholder="Explain what the BD team must correct before resubmission..."
-                    rows={2}
-                  />
-                </label>
-                <label className="finance-field">
-                  <span>Approval Note (Optional)</span>
-                  <textarea
-                    value={approveNote}
-                    onChange={e => setApproveNote(e.target.value)}
-                    placeholder="Optional internal remarks for baseline lock..."
-                    rows={2}
-                  />
-                </label>
-                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
-                  <button
-                    className="fin-btn-secondary"
-                    disabled={busy}
-                    onClick={() => review(reviewProject, 'return')}
-                  >
-                    Return to BD
-                  </button>
-                  <button
-                    className="fin-btn-primary"
-                    disabled={busy}
-                    onClick={() => review(reviewProject, 'approve')}
-                  >
-                    Approve Project & Lock Baseline
-                  </button>
-                </div>
-              </div>
-            )}
+            <p style={{ color: '#475569', borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>
+              Finance has read-only access to project details. No project approval or rejection is required.
+            </p>
 
             {user?.role === 'finance' && (reviewProject.normalized_status === 'finance_closure_pending'
               || (reviewProject.normalized_status === 'ready_for_billing' && (reviewProject.finance_closable || !!reviewProject.finance_closure_blocker))) && (

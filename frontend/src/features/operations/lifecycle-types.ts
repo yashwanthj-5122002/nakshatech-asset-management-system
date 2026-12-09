@@ -3,6 +3,7 @@
 // Mirrors backend/app/modules/operations/lifecycle_service.py payload shapes.
 
 export type LifecycleProjectSummary = {
+  bd_managed_management?: boolean
   id: number
   project_code: string
   project_name: string
