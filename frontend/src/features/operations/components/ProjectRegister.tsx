@@ -24,7 +24,7 @@ export type RegisterProject = ProjectFilterFields & {
   submission_count?: number; finance_reviewer_name?: string | null; finance_reviewed_at?: string | null; events?: RegisterProjectEvent[]
 }
 
-export function ProjectRegisterFilters({ query, onQueryChange, financeFilter, onFinanceFilterChange, operationalFilter, onOperationalFilterChange, financeOptions = FINANCE_STATUS_OPTIONS }: {
+export function ProjectRegisterFilters({ query, onQueryChange, financeFilter, onFinanceFilterChange, operationalFilter, onOperationalFilterChange, financeOptions = FINANCE_STATUS_OPTIONS, additionalFilter }: {
   query: string
   onQueryChange: (value: string) => void
   financeFilter: string
@@ -32,8 +32,9 @@ export function ProjectRegisterFilters({ query, onQueryChange, financeFilter, on
   operationalFilter: string
   onOperationalFilterChange: (value: string) => void
   financeOptions?: StatusOption[]
+  additionalFilter?: ReactNode
 }) {
-  return <div className="operations-filter-grid"><label className="operations-search"><Search size={16} /><input value={query} onChange={e => onQueryChange(e.target.value)} placeholder="Search Project ID / Client ID" aria-label="Search projects" />{query !== '' && <button type="button" className="operations-search-clear" aria-label="Clear search" onClick={() => onQueryChange('')}><X size={15} /></button>}</label><label className="operations-field"><span>Finance Status</span><select value={financeFilter} onChange={e => onFinanceFilterChange(e.target.value)}><option value="all">All</option>{financeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="operations-field"><span>Operational Status</span><select value={operationalFilter} onChange={e => onOperationalFilterChange(e.target.value)}><option value="all">All</option>{OPERATIONAL_STATUS_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label></div>
+  return <div className={additionalFilter ? "operations-filter-grid operations-filter-grid-four" : "operations-filter-grid"}><label className="operations-search"><Search size={16} /><input value={query} onChange={e => onQueryChange(e.target.value)} placeholder="Search Project ID / Client ID" aria-label="Search projects" />{query !== '' && <button type="button" className="operations-search-clear" aria-label="Clear search" onClick={() => onQueryChange('')}><X size={15} /></button>}</label><label className="operations-field"><span>Finance Status</span><select value={financeFilter} onChange={e => onFinanceFilterChange(e.target.value)}><option value="all">All</option>{financeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="operations-field"><span>Operational Status</span><select value={operationalFilter} onChange={e => onOperationalFilterChange(e.target.value)}><option value="all">All</option>{OPERATIONAL_STATUS_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>{additionalFilter}</div>
 }
 
 export function ProjectRegisterTable<T extends RegisterProject>({ rows, readOnly = false, onDetails, renderProjectManager, renderActions, renderFinanceStatusLabel }: {

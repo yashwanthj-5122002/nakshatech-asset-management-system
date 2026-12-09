@@ -221,6 +221,7 @@ export default function App() {
       <Route path="/bd-employee/*" element={<StrictProtectedRoute roles={['bd_employee']}><BDEmployeeWorkspace /></StrictProtectedRoute>} />
       <Route path="/bd" element={<StrictProtectedRoute roles={['bd', 'management', 'admin']}><WithLayout><BDDashboardPage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/bd/my-team" element={<StrictProtectedRoute roles={['bd']}><WithLayout><BDMyTeamPage /></WithLayout></StrictProtectedRoute>} />
+      <Route path="/bd/management-clients" element={<StrictProtectedRoute roles={["bd"]}><WithLayout><FinanceManagementProjectsPage bdRole="bd" /></WithLayout></StrictProtectedRoute>} />
       <Route path="/bd/clients" element={<StrictProtectedRoute roles={['bd', 'management', 'admin']}><WithLayout><BDClientManagementPage /></WithLayout></StrictProtectedRoute>} />
       {/* BD AI - Client Requirements Assistant */}
 {/* BD AI - Client Requirements Assistant */}
@@ -252,6 +253,7 @@ export default function App() {
       <Route path="/finance/reports" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceReportsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/clients" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClientRegisterPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/projects" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceProjectRegisterPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/finance/projects/legacy-requests" element={<StrictProtectedRoute roles={['finance']}><WithLayout><FinanceManagementProjectsPage legacyRequestsOnly /></WithLayout></StrictProtectedRoute>} />
       <Route path="/finance/management-projects" element={<StrictProtectedRoute roles={['finance']}><WithLayout><FinanceManagementProjectsPage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/finance/billing" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceBillingPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/generate-invoice" element={<ProtectedRoute roles={['finance']}><WithLayout><GenerateInvoicePage /></WithLayout></ProtectedRoute>} />

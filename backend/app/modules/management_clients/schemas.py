@@ -63,6 +63,8 @@ class ManagementClientResponse(ManagementClientInput):
 
     id: int
     source_person_name: str
+    assigned_bd_user_id: int | None = None
+    assigned_bd_name: str | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

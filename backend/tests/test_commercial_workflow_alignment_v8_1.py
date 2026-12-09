@@ -15,7 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.api.dependencies import CurrentAuth, get_current_auth
 from app.core.database import SessionLocal
@@ -55,18 +55,24 @@ from app.modules.commercial.service import (
     upsert_baseline_estimate,
 )
 from app.modules.finance.models import FinanceClient, FinanceProject, FinanceProjectMasterProfile
-from app.modules.operations.lifecycle_models import ProjectInvoice
+from app.modules.operations.lifecycle_models import ProjectInvoice, ProjectTimelineEvent
 from app.modules.operations.lifecycle_schemas import InvoiceDraftCreate, InvoiceRaise
-from app.modules.operations.lifecycle_service import READY_FOR_BILLING, create_invoice_draft, raise_invoice
+from app.modules.operations.lifecycle_service import (
+    READY_FOR_BILLING,
+    assert_finance_closable,
+    create_invoice_draft,
+    raise_invoice,
+)
 from app.modules.operations.models import (
     OrthoProjectProfile,
     OrthoWorkPackage,
     ProjectWorkflow,
     ProjectWorkflowEvent,
 )
-from app.modules.operations.schemas import WorkflowFinanceReview, WorkflowProjectCreate
+from app.modules.operations.schemas import WorkflowFinanceClosure, WorkflowFinanceReview, WorkflowProjectCreate
 from app.modules.operations.workflow_service import (
     create_bd_project,
+    finance_close_project,
     finance_review_project,
     submit_project_to_finance,
     update_bd_project,
@@ -698,3 +704,31 @@ def test_http_create_project_with_revision1_is_atomic_and_maps_fx_outage_to_503(
     with SessionLocal() as db:
         assert db.scalar(select(func.count(FinanceProject.id)).where(FinanceProject.project_code == "P-HTTP-2")) == 0
         assert db.scalar(select(func.count(FinanceProject.id)).where(FinanceProject.project_code == "P-HTTP-1")) == 1
+
+
+def test_free_pilot_closes_financially_without_invoice_or_billing():
+    """Free pilots skip billing: READY_FOR_BILLING alone allows direct Finance Closure."""
+    with SessionLocal() as db:
+        bd = make_user(db, "bd.freepilot@nakshatech.com", "bd")
+        finance = make_user(db, "fin.freepilot@nakshatech.com", "finance")
+        project, workflow = make_project(db, owner=bd, code="PILOT-FREE-1", status=READY_FOR_BILLING)
+        db.execute(text("CREATE TABLE IF NOT EXISTS ops_pilot_projects (project_id BIGINT PRIMARY KEY)"))
+        db.execute(text("INSERT INTO ops_pilot_projects (project_id) VALUES (:pid)"), {"pid": project.id})
+        for status in ("CLIENT_ACCEPTED", "READY_FOR_BILLING"):
+            db.add(ProjectTimelineEvent(
+                project_id=project.id, event_key=f"test:{status}", event_type=status.lower(),
+                title=status, status=status, actor_user_id=bd.id,
+            ))
+        db.flush()
+        # No invoice exists and none is required for a free pilot.
+        assert db.scalar(select(func.count(ProjectInvoice.id)).where(ProjectInvoice.project_id == project.id)) == 0
+        assert_finance_closable(db, workflow=workflow)
+        finance_close_project(
+            db, actor=finance, project_id=project.id,
+            payload=WorkflowFinanceClosure(remarks="Free pilot closed without billing"),
+        )
+        db.flush()
+        assert workflow.status in {"CLOSED", "closed"} and workflow.finance_closed_at is not None
+        assert db.scalar(select(func.count(ProjectInvoice.id)).where(ProjectInvoice.project_id == project.id)) == 0
+        db.execute(text("DROP TABLE IF EXISTS ops_pilot_projects"))
+        db.commit()

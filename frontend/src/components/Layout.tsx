@@ -147,6 +147,7 @@ const navItems: NavItem[] = [
   { to: '/bd-employee', label: 'BD Employee Workspace', icon: Building2, roles: ['bd_employee'], group: 'business' },
   { to: '/bd', label: 'BD Dashboard', icon: Building2, roles: ['bd', 'admin', 'management'], group: 'business' },
   { to: '/bd/my-team', label: 'My Team', icon: Users, roles: ['bd'], group: 'business' },
+  { to: '/bd/management-clients', label: 'Management Client Project', icon: Building2, roles: ['bd'], group: 'business' },
   { to: '/bd/clients', label: 'Client Management', icon: Building2, roles: ['bd', 'admin', 'management'], group: 'business' },
   // NAKSHA_BD_AI_NAV
 // NAKSHA_BD_AI_NAV
@@ -170,7 +171,6 @@ const navItems: NavItem[] = [
   { to: '/finance/claims', label: 'Expense Claims & Approvals', icon: FileCheck2, roles: ['finance', 'admin', 'management'], group: 'finance' },
   { to: '/finance/clients', label: 'Client Register', icon: Building2, roles: ['finance', 'admin', 'management'], group: 'finance' },
   { to: '/finance/projects', label: 'Project Register', icon: FolderKanban, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Project Register' },
-  { to: '/finance/management-projects', label: 'Management Projects', icon: FolderKanban, roles: ['finance'], group: 'finance' },
   { to: '/finance/billing', label: 'Billing & Invoices', icon: FileCheck2, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Billing & Invoices' },
   { to: '/finance/generate-invoice', label: 'Generate Invoice', icon: FilePlus2, roles: ['finance'], group: 'finance' },
   { to: '/finance/commercial', label: 'Commercial Control', icon: BarChart3, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Commercial Control' },

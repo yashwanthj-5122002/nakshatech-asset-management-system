@@ -530,8 +530,8 @@ def finalize_bd_baseline_without_finance_approval(
     from app.modules.finance.models import FinanceProject
 
     project = db.get(FinanceProject, project_id)
-    if project is None or project.project_source_team != "bd_team":
-        raise PermissionError("Review-only baseline finalization is for BD-origin projects only")
+    if project is None or project.project_source_team not in {"bd_team", "management"}:
+        raise PermissionError("Unsupported project source for review-only baseline finalization")
     row = db.scalar(select(ProjectCommercialEstimateRevision).where(
         ProjectCommercialEstimateRevision.project_id == project_id,
         ProjectCommercialEstimateRevision.revision_no == 1,

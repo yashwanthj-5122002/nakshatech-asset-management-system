@@ -3,6 +3,7 @@
 // Mirrors backend/app/modules/operations/lifecycle_service.py payload shapes.
 
 export type LifecycleProjectSummary = {
+  bd_managed_management?: boolean
   id: number
   project_code: string
   project_name: string
@@ -22,6 +23,8 @@ export type LifecycleProjectSummary = {
   invoice_count: number
   invoice_balance: number
   has_overdue_invoice: boolean
+  /** Free pilot: non-billable, excluded from the Billing Pipeline; closes directly. */
+  non_billable?: boolean
 }
 
 export type LifecycleDashboardSummary = {

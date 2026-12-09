@@ -1,4 +1,4 @@
-"""Additional CLD-import TL/PM bulk Ready for Delivery workflow.
+"""Additional CLD-import Team Lead bulk Ready for Delivery workflow.
 
 One source-scoped click delegates to the EXISTING single-package delivery
 readiness operation. The router owns the transaction; no package is committed
@@ -11,7 +11,35 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import User
 from app.modules.operations import production_items
-from app.modules.operations.models import OrthoWorkPackage, WorkPackageItem
+from app.modules.finance.models import FinanceProject
+from app.modules.operations.lifecycle_models import ProjectReworkCycle
+from app.modules.operations.models import OrthoProjectMember, OrthoWorkPackage, WorkPackageItem
+
+
+def _require_bulk_team_lead(
+    db: Session, *, actor: User, role: str, project_id: int,
+    rework_cycle_id: int | None,
+) -> None:
+    """Bulk delivery belongs to the active project/cycle Team Lead, not the PM."""
+    if role != production_items.EMPLOYEE_ROLE or not actor.is_active:
+        raise PermissionError("Only the assigned Team Lead can perform bulk delivery")
+    project = db.get(FinanceProject, project_id)
+    if project is None:
+        raise PermissionError("Only the assigned Team Lead can perform bulk delivery")
+    if project.master_profile is not None and project.master_profile.project_manager_id == actor.id:
+        raise PermissionError("Project Managers cannot perform bulk delivery")
+    member = db.scalar(select(OrthoProjectMember.id).where(
+        OrthoProjectMember.project_id == project_id,
+        OrthoProjectMember.user_id == actor.id,
+        OrthoProjectMember.member_role == "team_leader",
+        OrthoProjectMember.is_active.is_(True),
+    ).limit(1))
+    if member is None:
+        raise PermissionError("Only the assigned Team Lead can perform bulk delivery")
+    if rework_cycle_id is not None:
+        cycle = db.get(ProjectReworkCycle, rework_cycle_id)
+        if cycle is None or cycle.project_id != project_id or cycle.team_leader_user_id != actor.id:
+            raise PermissionError("Only the Team Lead assigned to this rework cycle can perform bulk delivery")
 
 
 def _scope_packages(db: Session, project_id: int, rework_cycle_id: int | None) -> list[OrthoWorkPackage]:
@@ -44,9 +72,10 @@ def mark_cld_group_ready(
     """Mark ALL currently eligible files for one import source ready, atomically.
 
     Each CLD import file is a separate package. Server-side scope is based on
-    authoritative project, package, source and TL/PM authorization, not a
+    authoritative project, package, source and Team Lead authorization, not a
     client-supplied package list or trusted UI count.
     """
+    _require_bulk_team_lead(db, actor=actor, role=role, project_id=project_id, rework_cycle_id=rework_cycle_id)
     if not item_ids or len(item_ids) > 512 or len(set(item_ids)) != len(item_ids):
         raise ValueError("Select between 1 and 512 distinct CLD files")
 
@@ -76,7 +105,7 @@ def mark_cld_group_ready(
     for item in same_source:
         package = by_package[item.work_package_id]
         ctx = production_items.actor_context(db, package, actor, role)
-        if ctx["read_only_role"] or not (ctx["is_tl"] or ctx["is_pm"]):
+        if ctx["read_only_role"] or ctx["is_pm"] or not ctx["is_tl"]:
             continue
         if _is_eligible(db, package, item):
             candidate_by_package.setdefault(package.id, []).append(item)
@@ -92,7 +121,7 @@ def mark_cld_group_ready(
 
     confirmed_packages = []
     for package_id in sorted(candidate_by_package):
-        # Reuse all original stage checks, TL/PM authorization, timestamps and
+        # Reuse all original stage checks, timestamps and
         # PM notifications; any exception rolls back every package in router.
         result = production_items.mark_ready_for_delivery(
             db, actor=actor, role=role, work_package_id=package_id
@@ -109,7 +138,7 @@ def mark_cld_group_ready(
     }
 
 
-# One authenticated TL/PM operation for *final* delivery of a CLD import source.
+# One authenticated Team Lead operation for *final* delivery of a CLD import source.
 # Reuses the original per-work-package mark_delivered() for identical checks,
 # delivery activities, timestamps, notifications and rework-cycle synchronization.
 def mark_cld_group_delivered(
@@ -121,6 +150,7 @@ def mark_cld_group_delivered(
     The router commits once, after every package has been processed. Invalid,
     stale, cross-project, mixed-source and unauthorized selections change nothing.
     """
+    _require_bulk_team_lead(db, actor=actor, role=role, project_id=project_id, rework_cycle_id=rework_cycle_id)
     if not item_ids or len(item_ids) > 512 or len(set(item_ids)) != len(item_ids):
         raise ValueError("Select between 1 and 512 distinct CLD files")
 
@@ -137,6 +167,8 @@ def mark_cld_group_delivered(
     selected = [by_id.get(item_id) for item_id in item_ids]
     if any(item is None for item in selected):
         raise PermissionError("One or more files are outside the CLD project assignment")
+    if any(by_package[item.work_package_id].team_leader_user_id != actor.id for item in selected):
+        raise PermissionError("Only the Team Lead assigned to each package can perform bulk final delivery")
     source = selected[0].import_source
     if rework_cycle_id is None:
         if not source or any(item.import_source != source for item in selected):
@@ -159,7 +191,7 @@ def mark_cld_group_delivered(
         package = by_package[package_id]
         ctx = production_items.actor_context(db, package, actor, role)
         # Match the existing final-delivery permission, not merely project-wide TL membership.
-        if ctx["read_only_role"] or not (ctx["is_pm"] or package.team_leader_user_id == actor.id):
+        if ctx["read_only_role"] or ctx["is_pm"] or package.team_leader_user_id != actor.id:
             continue
         if package.ready_for_delivery_at is None or package.delivered_at is not None or package.current_stage == "delivered":
             continue
@@ -180,7 +212,7 @@ def mark_cld_group_delivered(
     if set(item_ids) != eligible_ids:
         raise ValueError(
             "The eligible delivery list changed or contains unauthorized/unready files. "
-            "Refresh the TL/PM page and retry."
+            "Refresh the Team Lead page and retry."
         )
 
     from app.modules.operations.schemas import WorkflowDeliveryRequest

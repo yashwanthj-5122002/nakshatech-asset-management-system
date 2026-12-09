@@ -1,8 +1,8 @@
 """Small, repeatable, non-destructive ERP schema migrations.
 
 The FastAPI and cPanel/Passenger startup paths both use initialize_application().
-This runner executes only the verified quantity precision migration, before the
-production compatibility assertion. Never remove or re-create application data.
+This runner applies compatible schema upgrades before the production checks.
+Existing ownership and workflow history are preserved.
 """
 
 from __future__ import annotations
@@ -48,6 +48,12 @@ def run_startup_schema_migrations(engine: Engine) -> None:
         connection.execute(text("SET LOCAL lock_timeout = '15s'"))
         connection.execute(text("SET LOCAL statement_timeout = '120s'"))
         connection.execute(text("SELECT pg_advisory_xact_lock(20261125, 209)"))
+
+        if connection.execute(text("SELECT to_regclass('management_client_intakes')")).scalar_one() is not None:
+            connection.execute(text("ALTER TABLE management_client_intakes ADD COLUMN IF NOT EXISTS assigned_bd_user_id INTEGER REFERENCES users(id) ON DELETE RESTRICT"))
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_management_client_intakes_assigned_bd_user_id ON management_client_intakes (assigned_bd_user_id)"))
+        if connection.execute(text("SELECT to_regclass('management_project_links')")).scalar_one() is not None:
+            connection.execute(text("ALTER TABLE management_project_links ADD COLUMN IF NOT EXISTS bd_managed BOOLEAN NOT NULL DEFAULT FALSE"))
 
         column = connection.execute(
             text(

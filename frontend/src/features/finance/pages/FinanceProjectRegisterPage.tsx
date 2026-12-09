@@ -1,6 +1,8 @@
-import { FolderOpen, RefreshCcw, Search, X } from 'lucide-react'
+import { FilePlus2, FolderOpen, RefreshCcw, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
+import { useAuth } from '../../../context/AuthContext'
 import { apiFetch } from '../../../lib/api'
 import type { FinanceProject } from '../../../types'
 import { ProjectDetailsPanel, ProjectRegisterFilters, ProjectRegisterTable, type RegisterProject } from '../../operations/components/ProjectRegister'
@@ -8,7 +10,20 @@ import { FINANCE_STATUS_OPTIONS, filterProjects } from '../../operations/compone
 import { Project360, formatMoney, lifecycleStatusLabel, lifecycleStatusTone } from '../../operations/lifecycle-types'
 import '../../operations/operations.css'
 
-type WorkflowDashboard = { projects: RegisterProject[] }
+type FinanceRegisterProject = RegisterProject & {
+  project_source_team?: FinanceProject['project_source_team']
+  project_source_person_name?: FinanceProject['project_source_person_name']
+}
+type WorkflowDashboard = { projects: FinanceRegisterProject[] }
+const SOURCE_LABELS: Record<NonNullable<FinanceProject['project_source_team']>, string> = {
+  management: 'Management',
+  bd_team: 'Business Development',
+  software_team: 'Software Team',
+  team_manager: 'Team Manager',
+  manager: 'Manager',
+  department_head: 'Department Head',
+  other: 'Other',
+}
 
 // Finance can also find Project Master records that never entered the BD workflow.
 const FINANCE_FILTER_OPTIONS = [...FINANCE_STATUS_OPTIONS, { value: 'legacy', label: 'Legacy (No Workflow)' }]
@@ -29,7 +44,10 @@ function legacyProject(row: FinanceProject): RegisterProject {
  * Billing actions live in the separate Finance Billing workflow.
  */
 export function FinanceProjectRegisterPage() {
-  const [projects, setProjects] = useState<RegisterProject[]>([])
+  const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const source = searchParams.get('source')
+  const [projects, setProjects] = useState<FinanceRegisterProject[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [lifecycle, setLifecycle] = useState<Project360 | null>(null)
   const [lifecycleError, setLifecycleError] = useState('')
@@ -48,13 +66,23 @@ export function FinanceProjectRegisterPage() {
     ])
       .then(([master, workflow]) => {
         const byId = new Map(workflow.projects.map(row => [row.id, row]))
-        setProjects(master.map(row => byId.get(row.id) ?? legacyProject(row)))
+        setProjects(master.map(row => {
+          const project = byId.get(row.id) ?? legacyProject(row)
+          return {
+            ...project,
+            project_source_team: row.project_source_team ?? byId.get(row.id)?.project_source_team,
+            project_source_person_name: row.project_source_person_name,
+          }
+        }))
       })
       .catch(err => setError(err instanceof Error ? err.message : 'Unable to load the Project Register'))
   }
   useEffect(load, [])
 
-  const rows = useMemo(() => filterProjects(projects, query, financeFilter, operationalFilter), [projects, query, financeFilter, operationalFilter])
+  const rows = useMemo(() => filterProjects(
+    source ? projects.filter(project => project.project_source_team === source) : projects,
+    query, financeFilter, operationalFilter,
+  ), [projects, query, financeFilter, operationalFilter, source])
   const selected = projects.find(row => row.id === selectedId) ?? null
 
   useEffect(() => {
@@ -92,11 +120,26 @@ export function FinanceProjectRegisterPage() {
       title="Project Register"
       description="Search the complete project portfolio and inspect finance status, operational status plus the client feedback, rework and billing lifecycle. View-only register — billing actions are handled in Finance Billing."
       meta={<><span className="nk-meta-chip"><FolderOpen size={14} /> {projects.length} projects</span><span className="nk-meta-chip"><Search size={14} /> {rows.length} matching filters</span></>}
-      actions={<button className="operations-button secondary" onClick={load}><RefreshCcw size={16} /> Refresh</button>}
+      actions={<>
+        {user?.role === 'finance' && <Link className="operations-button secondary" to="/finance/projects/legacy-requests"><FilePlus2 size={16} /> Legacy Management Requests</Link>}
+        <button className="operations-button secondary" onClick={load}><RefreshCcw size={16} /> Refresh</button>
+      </>}
     />
     {error && <div className="operations-alert error">{error}</div>}
     <section className="operations-panel">
-      <ProjectRegisterFilters query={query} onQueryChange={setQuery} financeFilter={financeFilter} onFinanceFilterChange={setFinanceFilter} operationalFilter={operationalFilter} onOperationalFilterChange={setOperationalFilter} financeOptions={FINANCE_FILTER_OPTIONS} />
+      <ProjectRegisterFilters query={query} onQueryChange={setQuery} financeFilter={financeFilter} onFinanceFilterChange={setFinanceFilter} operationalFilter={operationalFilter} onOperationalFilterChange={setOperationalFilter} financeOptions={FINANCE_FILTER_OPTIONS}
+        additionalFilter={<label className="operations-field">
+          <span>Source</span>
+          <select value={source ?? ''} onChange={event => {
+            const next = new URLSearchParams(searchParams)
+            if (event.target.value) next.set('source', event.target.value)
+            else next.delete('source')
+            setSearchParams(next, { replace: true })
+          }}>
+            <option value="">All Sources</option>
+            {Object.entries(SOURCE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>} />
       <ProjectRegisterTable readOnly rows={rows} onDetails={row => setSelectedId(row.id)} />
     </section>
 
@@ -125,6 +168,9 @@ export function FinanceProjectRegisterPage() {
             </button>
           </div>
           <div className="finance-project-details-modal-body">
+            {selected.project_source_team && <p className="operations-note">
+              Source: {SOURCE_LABELS[selected.project_source_team]}{selected.project_source_person_name && ' · ' + selected.project_source_person_name}
+            </p>}
             <ProjectDetailsPanel project={selected} />
 
     {selected && <section className="operations-panel">

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
@@ -9,15 +11,20 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import CurrentAuth, get_current_auth
 from app.core.database import get_db
 from app.modules.employee_portal.service import record_audit
-from app.models.entities import utc_now
+from app.models.entities import User, utc_now
 from app.modules.finance.models import FinanceClient, FinanceProject
+from app.modules.finance.visibility import hidden_project_ids
 from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.management_projects.router import (
-    _legacy_stage_counts, _project_packages, _project_payload, _tracking_rollup,
+    _legacy_stage_counts, _management_assignment_options, _management_financial_summary,
+    _management_tracking, _management_tracking_detail, _project_packages, _project_payload, _tracking_rollup,
 )
 from app.modules.operations.models import ProjectWorkflow, WorkPackageItemActivity
-from app.modules.operations.schemas import WorkflowDepartmentChange
-from app.modules.operations.workflow_service import change_project_department_before_work, department_change_allowed, project_manager_options
+from app.modules.operations.schemas import WorkflowDepartmentChange, WorkflowProjectCreate
+from app.modules.commercial.service import commercial_summary
+from app.modules.operations.workflow_service import (
+    change_project_department_before_work, create_bd_project, department_change_allowed, project_manager_options,
+)
 from app.core.departments import SUPPORTED_DEPARTMENTS, department_label
 from app.modules.operations.lifecycle_models import ProjectInvoice
 from app.modules.operations.lifecycle_service import (
@@ -73,14 +80,31 @@ def list_management_clients(
             ManagementClientIntake.created_at.desc(), ManagementClientIntake.id.desc()
         )
     ).all()
-    return [ManagementClientResponse.model_validate(row).model_copy(
-        update={"can_request_project": row.is_active},
-    ) for row in rows]
+    owner_ids = {row.assigned_bd_user_id for row in rows if row.assigned_bd_user_id is not None}
+    owners = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(owner_ids))).all())
+    return [ManagementClientResponse.model_validate(row).model_copy(update={
+        "can_request_project": row.is_active and row.assigned_bd_user_id is None,
+        "assigned_bd_name": owners.get(row.assigned_bd_user_id),
+    }) for row in rows]
 
+
+
+def _eligible_bd_users():
+    return select(User).where(
+        User.role.in_(("bd", "bd_employee")), User.is_active.is_(True),
+        User.account_status == "active",
+    )
+
+
+@router.get("/bd-assignees")
+def list_bd_assignees(db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+    _management_only(auth)
+    return [{"id": user.id, "name": user.full_name, "role": user.role}
+            for user in db.scalars(_eligible_bd_users().order_by(User.full_name, User.id))]
 
 
 class ManagementClientRegistrationInput(ManagementClientInput):
-    project_type: str = Field(pattern="^(regular|pilot)$")
+    assigned_bd_user_id: int = Field(gt=0)
 
 
 @router.post("", response_model=ManagementClientResponse, status_code=status.HTTP_201_CREATED)
@@ -90,95 +114,129 @@ def create_management_client(
 ):
     _management_only(auth)
     _check_code(db, payload.client_code)
+    assignee = db.scalar(_eligible_bd_users().where(User.id == payload.assigned_bd_user_id))
+    if assignee is None:
+        raise HTTPException(status_code=422, detail="Select an active BD Employee or BD Manager")
     row = ManagementClientIntake(
-        **payload.model_dump(exclude={"project_type"}),
-        source_person_name=auth.user.full_name,
-        created_by_id=auth.user.id,
-        updated_by_id=auth.user.id,
-        is_active=True,
+        **payload.model_dump(), source_person_name=auth.user.full_name,
+        created_by_id=auth.user.id, updated_by_id=auth.user.id, is_active=True,
     )
     try:
         db.add(row)
         db.flush()
-
-        initial_request = ManagementAdditionalProjectRequest(
-            management_client_id=row.id,
-            requested_by_id=auth.user.id,
-            project_name=None,
-            scope_text=payload.work_description,
-            project_type=payload.project_type,
-            pilot_payment_type=(
-                "free" if payload.project_type == "pilot" else None
-            ),
-            status="PENDING",
-        )
-        db.add(initial_request)
-        db.flush()
-
-        record_audit(
-            db,
-            event_type="MANAGEMENT_INITIAL_PROJECT_REQUESTED",
-            request=request,
-            user=auth.user,
-            module="management",
-            target_type="management_additional_project_request",
-            target_id=str(initial_request.id),
-            details={
-                "management_client_id": row.id,
-                "project_type": payload.project_type,
-            },
-        )
-
-        create_global_notification(
-            db,
-            event_type="management.additional_project.requested",
-            category="approval",
-            title=(
-                "New Free Pilot Request"
-                if payload.project_type == "pilot"
-                else "New Regular Project Request"
-            ),
-            message=(
-                f"{row.client_code} - {row.client_name}: "
-                f"{payload.project_type.title()} project request "
-                f"from {auth.user.full_name}."
-            ),
-            target_url="/finance/management-projects",
-            recipient_roles=["finance"],
-            dedupe_key=f"mgmt_add_project_request_{initial_request.id}",
-            severity="info",
-            requires_action=True,
-            metadata={
-                "request_id": initial_request.id,
-                "client_id": row.id,
-                "project_type": payload.project_type,
-            },
-        )
         record_audit(
             db, event_type="MANAGEMENT_CLIENT_REGISTERED", request=request, user=auth.user,
             module="management", target_type="management_client_intake", target_id=str(row.id),
-            details={"client_code": row.client_code, "source_person_name": row.source_person_name},
+            details={"client_code": row.client_code, "assigned_bd_user_id": assignee.id},
         )
-        
         db.commit()
-
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "Client registration failed due to a database "
-                "constraint violation. Check backend logs."
-            ),
-        ) from exc
+        raise HTTPException(status_code=409, detail="Client registration conflicts with an existing record") from exc
+    return ManagementClientResponse.model_validate(row).model_copy(update={"assigned_bd_name": assignee.full_name})
 
-    except Exception:
+
+def _assigned_bd(auth: CurrentAuth = Depends(get_current_auth)) -> User:
+    if auth.user.role not in {"bd", "bd_employee"} or auth.effective_role != auth.user.role or not auth.user.is_active:
+        raise HTTPException(status_code=403, detail="Active BD account required")
+    return auth.user
+
+
+def _assigned_project_links(db: Session, actor: User):
+    return select(ManagementProjectLink).join(
+        ProjectWorkflow, ProjectWorkflow.project_id == ManagementProjectLink.project_id,
+    ).join(
+        ManagementClientIntake, ManagementClientIntake.id == ManagementProjectLink.management_client_id,
+    ).where(
+        ManagementClientIntake.assigned_bd_user_id == actor.id,
+        ManagementProjectLink.bd_managed.is_(True),
+        ProjectWorkflow.bd_owner_user_id == actor.id,
+        ManagementProjectLink.project_id.not_in(hidden_project_ids(db)),
+    )
+
+
+@router.get("/assigned/assignment-options")
+def assigned_management_options(db: Session = Depends(get_db), actor: User = Depends(_assigned_bd)):
+    return _management_assignment_options(db)
+
+
+@router.get("/assigned/summary")
+def assigned_management_summary(db: Session = Depends(get_db), actor: User = Depends(_assigned_bd)):
+    ids = list(db.scalars(_assigned_project_links(db, actor).with_only_columns(ManagementProjectLink.project_id)))
+    return _management_financial_summary(db, ids)
+
+
+@router.get("/assigned/tracking")
+def assigned_management_tracking(db: Session = Depends(get_db), actor: User = Depends(_assigned_bd)):
+    ids = list(db.scalars(_assigned_project_links(db, actor).with_only_columns(ManagementProjectLink.project_id)))
+    return _management_tracking(db, ids)
+
+
+@router.get("/assigned/{project_id}/tracking")
+def assigned_management_tracking_detail(
+    project_id: int, db: Session = Depends(get_db), actor: User = Depends(_assigned_bd),
+):
+    if db.scalar(_assigned_project_links(db, actor).where(ManagementProjectLink.project_id == project_id)) is None:
+        raise HTTPException(status_code=404, detail="Assigned Management project not found")
+    return _management_tracking_detail(db, project_id)
+
+
+@router.get("/assigned")
+def assigned_management_clients(db: Session = Depends(get_db), actor: User = Depends(_assigned_bd)):
+    clients = db.scalars(select(ManagementClientIntake).where(
+        ManagementClientIntake.assigned_bd_user_id == actor.id,
+    ).order_by(ManagementClientIntake.client_name)).all()
+    links = db.scalars(_assigned_project_links(db, actor).order_by(
+        ManagementProjectLink.created_at.desc(), ManagementProjectLink.project_id.desc(),
+    )).all()
+    packages = _project_packages(db, [link.project_id for link in links])
+    aggregates = file_aggregates_for_packages(db, [package.id for rows in packages.values() for package in rows])
+    projects = []
+    counts: dict[int, int] = {}
+    for link in links:
+        summary = _tracking_rollup(packages[link.project_id], aggregates)
+        project = _project_payload(db, link)
+        projects.append({**project, "client_id": link.management_client_id, "tracking": summary})
+        counts[link.management_client_id] = counts.get(link.management_client_id, 0) + 1
+    return {"clients": [{
+        **ManagementClientResponse.model_validate(client).model_dump(),
+        "assigned_bd_name": actor.full_name, "bd_name": actor.full_name,
+        "created_by_name": client.source_person_name,
+        "updated_by_name": (updater.full_name if (updater := db.get(User, client.updated_by_id)) else None)
+        if client.updated_by_id is not None else None,
+        "project_count": counts.get(client.id, 0),
+    } for client in clients], "projects": projects}
+
+
+class AssignedManagementProjectCreate(WorkflowProjectCreate):
+    project_type: Literal["regular", "free_pilot", "paid_pilot"]
+
+
+@router.post("/assigned/projects", status_code=status.HTTP_201_CREATED)
+def create_assigned_management_project(
+    payload: AssignedManagementProjectCreate, request: Request,
+    db: Session = Depends(get_db), actor: User = Depends(_assigned_bd),
+):
+    intake = db.scalar(select(ManagementClientIntake).where(
+        ManagementClientIntake.id == payload.client_id, ManagementClientIntake.is_active.is_(True),
+        ManagementClientIntake.assigned_bd_user_id == actor.id,
+    ).with_for_update())
+    if intake is None:
+        raise HTTPException(status_code=404, detail="Assigned Management client not found")
+    try:
+        project, workflow = create_bd_project(db, actor=actor, payload=payload, management_intake=intake,
+                                              management_project_type=payload.project_type)
+        record_audit(db, event_type="MANAGEMENT_PROJECT_CREATED_BY_BD", request=request, user=actor,
+                     module="management", target_type="finance_project", target_id=str(project.id),
+                     details={"management_client_id": intake.id, "registered_by_id": intake.created_by_id})
+        db.commit()
+    except (ValueError, PermissionError, IntegrityError) as exc:
         db.rollback()
-        raise
-
-    db.refresh(row)
-    return row
-
+        if isinstance(exc, IntegrityError):
+            raise HTTPException(status_code=409, detail="Project ID or client record already exists") from exc
+        raise HTTPException(status_code=403 if isinstance(exc, PermissionError) else 422, detail=str(exc)) from exc
+    return {"project_id": project.id, "project_code": project.project_code, "workflow_status": workflow.status,
+            "commercial": commercial_summary(db, project_id=project.id)}
 
 
 @router.put("/{client_id}", response_model=ManagementClientResponse)
@@ -250,16 +308,16 @@ def _approval_flags(
     return {
         "source_approved": approved,
         "can_change_department": bool(
-            intake is not None and intake.created_by_id == viewer_user_id
+            not link.bd_managed and intake is not None and intake.created_by_id == viewer_user_id
             and workflow is not None and department_change_allowed(db, workflow)
         ),
         "can_revoke": bool(
-            intake is not None and intake.created_by_id == viewer_user_id
+            not link.bd_managed and intake is not None and intake.created_by_id == viewer_user_id
             and workflow is not None and workflow.status in {READY_FOR_BILLING, INVOICE_DRAFT}
             and approved and not invoice_issued
         ),
         "can_approve": bool(
-            intake is not None and intake.created_by_id == viewer_user_id
+            not link.bd_managed and intake is not None and intake.created_by_id == viewer_user_id
             and workflow is not None and workflow.operational_completed_at is not None
             and workflow_status in {APPROVAL_PENDING, FEEDBACK_NOT_SENT, READY_FOR_BILLING, INVOICE_DRAFT}
             and fully_delivered and not approved and not invoice_issued
@@ -289,6 +347,8 @@ def management_change_project_department(
     link = db.get(ManagementProjectLink, project_id)
     if link is None:
         raise HTTPException(status_code=404, detail="Management project not found")
+    if link.bd_managed:
+        raise HTTPException(status_code=403, detail="This project is managed by its assigned BD owner and Finance")
     intake = db.get(ManagementClientIntake, link.management_client_id)
     if intake is None or intake.created_by_id != auth.user.id:
         raise HTTPException(status_code=403, detail="Only the original Management source can change the department")
@@ -325,6 +385,8 @@ def approve_management_project(
     link = db.get(ManagementProjectLink, project_id)
     if link is None:
         raise HTTPException(status_code=404, detail="Management project not found")
+    if link.bd_managed:
+        raise HTTPException(status_code=403, detail="This project is managed by its assigned BD owner and Finance")
     intake = db.get(ManagementClientIntake, link.management_client_id)
     if intake is None or intake.created_by_id != auth.user.id:
         raise HTTPException(status_code=403, detail="Only the original Management source may approve this project")
@@ -396,6 +458,8 @@ def revoke_management_project_approval(
     link = db.get(ManagementProjectLink, project_id)
     if link is None:
         raise HTTPException(status_code=404, detail="Management project not found")
+    if link.bd_managed:
+        raise HTTPException(status_code=403, detail="This project is managed by its assigned BD owner and Finance")
     intake = db.get(ManagementClientIntake, link.management_client_id)
     if intake is None or intake.created_by_id != auth.user.id:
         raise HTTPException(status_code=403, detail="Only the original Management source may revoke approval")
@@ -702,6 +766,7 @@ def submit_additional_project_request(
         # Lock the client so two clicks cannot create competing pending requests.
         client = db.scalar(select(ManagementClientIntake).where(
             ManagementClientIntake.id == payload.management_client_id,
+            ManagementClientIntake.assigned_bd_user_id.is_(None),
         ).with_for_update())
         if client is None or not client.is_active:
             raise HTTPException(status_code=404, detail="Active Management client not found")
@@ -738,7 +803,8 @@ def submit_additional_project_request(
             event_type="management.additional_project.requested", category="approval",
             title="Existing Management client needs another project",
             message=f"{client.client_code} - {client.client_name}: {row.project_name} requested by {auth.user.full_name}.",
-            target_url="/finance/management-projects", recipient_roles=["finance"],
+            target_url="/finance/projects/legacy-requests" + ("?type=pilot" if row.project_type == "pilot" else ""),
+            recipient_roles=["finance"],
             dedupe_key=f"mgmt_add_project_request_{row.id}", severity="info", requires_action=True,
             metadata={"request_id": row.id, "client_id": client.id})
         db.commit()

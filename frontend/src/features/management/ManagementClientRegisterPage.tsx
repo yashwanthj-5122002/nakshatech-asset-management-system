@@ -2,6 +2,7 @@ import './naksha-management-tracking-light-v4.css';
 import { Activity, ArrowLeft, Building2, CheckCircle2, ChevronDown, ChevronRight, Eye, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import { DashboardHeader } from '../../components/DashboardHeader'
 import { DepartmentChangeDialog } from '../operations/components/DepartmentChangeDialog'
 import { apiFetch } from '../../lib/api'
@@ -26,6 +27,7 @@ type Client = {
   created_at: string
   updated_at: string
   can_request_project: boolean
+  assigned_bd_name?: string | null
 }
 
 type ClientForm = {
@@ -92,6 +94,7 @@ type ManagementProject = {
   source_person_name: string; department_code: string; department_label: string; workflow_status: string
   project_manager_name: string | null; start_date: string; end_date: string
   project_value: number | null; currency: string; tracking: TrackingSummary
+  assigned_bd_name?: string | null; project_creator_name?: string | null; bd_managed?: boolean
   can_approve: boolean; can_revoke: boolean; can_change_department: boolean; source_approved: boolean
   project_type: 'regular' | 'pilot'; pilot_payment_type: 'free' | 'paid' | null
 }
@@ -202,7 +205,10 @@ function ManagementTrackingDialog({ project, client, onClose }: {
           })}</div>
         </div>
         <div className="mct-dark-card mct-project-details"><h3>Project Details</h3>
+          <Link to={"/management/project-360/" + project.id}>View project lifecycle</Link>
           <dl><dt>Client Source</dt><dd>{project.source_person_name}</dd>
+          <dt>Assigned BD</dt><dd>{project.assigned_bd_name || "—"}</dd>
+          <dt>Project Creator</dt><dd>{project.project_creator_name || "—"}</dd>
             <dt>Project Manager</dt><dd>{projectInfo.project_manager_name || 'Not assigned'}</dd>
             <dt>Administrative Status</dt><dd>{readable(projectInfo.workflow_status)}</dd>
             <dt>Active Files</dt><dd>{summary.active_files}</dd>
@@ -275,8 +281,8 @@ export function ManagementClientRegisterPage() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [form, setForm] = useState<ClientForm>(emptyForm)
-  const [registrationProjectType, setRegistrationProjectType] =
-    useState<'regular' | 'pilot'>('regular')
+  const [assignedBdId, setAssignedBdId] = useState('')
+  const [bdAssignees, setBdAssignees] = useState<{id: number; name: string; role: string}[]>([])
   const [tracking, setTracking] = useState<TrackingRegister | null>(null)
   const [trackingError, setTrackingError] = useState('')
   const [additionalRequests, setAdditionalRequests] = useState<AdditionalProjectRequest[]>([])
@@ -467,7 +473,9 @@ export function ManagementClientRegisterPage() {
 
   function openCreate() {
     setForm({ ...emptyForm })
-    setRegistrationProjectType('regular')
+    setAssignedBdId('')
+    void apiFetch<typeof bdAssignees>(endpoint + '/bd-assignees').then(setBdAssignees)
+      .catch(err => setError(err instanceof Error ? err.message : 'Unable to load BD users'))
     setEditingId(null)
     setShowForm(true)
     setSelectedId(null)
@@ -502,7 +510,7 @@ export function ManagementClientRegisterPage() {
         client_code: form.client_code.trim().toUpperCase(),
         gst_number: form.gst_number.trim().toUpperCase(),
         ...(editingId === null
-          ? { project_type: registrationProjectType }
+          ? { assigned_bd_user_id: Number(assignedBdId) }
           : {}),
       }
       const saved = await apiFetch<Client>(editingId === null ? endpoint : `${endpoint}/${editingId}`, {
@@ -586,18 +594,10 @@ export function ManagementClientRegisterPage() {
 </label>
         {editingId === null && (
           <label className="operations-field">
-            <span>Project Type *</span>
-            <select
-              required
-              value={registrationProjectType}
-              onChange={event =>
-                setRegistrationProjectType(
-                  event.target.value as 'regular' | 'pilot'
-                )
-              }
-            >
-              <option value="regular">Regular Project</option>
-              <option value="pilot">Pilot Project</option>
+            <span>Assign To BD *</span>
+            <select required value={assignedBdId} onChange={event => setAssignedBdId(event.target.value)}>
+              <option value="">Select a BD user</option>
+              {bdAssignees.map(user => <option key={user.id} value={user.id}>{user.name} ({user.role === "bd" ? "BD Manager" : "BD Employee"})</option>)}
             </select>
           </label>
         )}
@@ -609,7 +609,7 @@ export function ManagementClientRegisterPage() {
         <label className="operations-field"><span>Contact Person Email ID</span><input type="email" value={form.contact_person_email} onChange={event => updateField('contact_person_email', event.target.value)} /></label>
         <label className="operations-field"><span>Contact Person Phone</span><input type="tel" maxLength={40} value={form.contact_person_phone} onChange={event => updateField('contact_person_phone', event.target.value)} /></label>
         <label className="operations-field operations-span-2"><span>Client Work / Initial Requirement</span><textarea rows={4} maxLength={5000} value={form.work_description} onChange={event => updateField('work_description', event.target.value)} placeholder="Describe the work requested by the client. Project creation is handled separately." /></label>
-        <div className="operations-note operations-span-2">The client source is automatically recorded as the logged-in Management user. A pending project request is sent to Finance automatically. No actual project is created at registration.</div>
+        <div className="operations-note operations-span-2">The client source is automatically recorded as the logged-in Management user. The assigned BD user can create and submit projects for this client.</div>
         <div className="operations-actions operations-span-2">
           <button className="operations-button" type="submit" disabled={busy}>{busy ? 'Saving…' : editingId === null ? 'Create Client' : 'Save Changes'}</button>
           <button className="operations-button secondary" type="button" disabled={busy} onClick={() => setShowForm(false)}>Cancel</button>
@@ -637,7 +637,7 @@ export function ManagementClientRegisterPage() {
     </section>}
 
     {!showForm && selected && <section className="operations-panel">
-      <header><div><span className="operations-kicker">CLIENT DETAILS · {selected.client_code}</span><h2>{selected.client_name}</h2><p>Registered by {selected.source_person_name} · {formatDate(selected.created_at)}</p></div></header>
+      <header><div><span className="operations-kicker">CLIENT DETAILS · {selected.client_code}</span><h2>{selected.client_name}</h2><p>Registered by {selected.source_person_name} · {formatDate(selected.created_at)}{selected.assigned_bd_name && " | Assigned BD: " + selected.assigned_bd_name}</p></div></header>
       <div className="operations-form-grid">
         <div className="operations-field"><span>Contact Person</span><strong>{selected.contact_person_name}</strong></div>
         <div className="operations-field"><span>Contact Phone</span><strong>{selected.contact_person_phone || '—'}</strong></div>
@@ -689,7 +689,7 @@ export function ManagementClientRegisterPage() {
             <tr><td><button className="mct-expand" type="button" onClick={() => setExpandedClientId(expanded ? null : client.id)} aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} projects for ${client.client_name}`}>
               {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <strong>{client.client_code}</strong></button></td>
-              <td>{client.client_name}</td><td>{client.contact_person_name}</td><td>{client.source_person_name}</td><td>{formatDate(client.created_at)}</td>
+              <td>{client.client_name}</td><td>{client.contact_person_name}</td><td>{client.source_person_name}{client.assigned_bd_name && <small>Assigned BD: {client.assigned_bd_name}</small>}</td><td>{formatDate(client.created_at)}</td>
               <td><button type="button" className="mct-count" onClick={() => setExpandedClientId(expanded ? null : client.id)}>{clientTracking ? `${clientTracking.project_count} ${clientTracking.project_count === 1 ? 'Project' : 'Projects'}` : '—'}</button></td>
               <td>{clientTracking && clientTracking.project_count ? <div className="mct-progress-cell"><div className={'mct-management-progress-tone mct-v8-' + managementProgressTone(clientTracking.overall_percent)}><ProgressMeter value={clientTracking.overall_percent} label={`${client.client_name} stage completion`} /></div><span>{percentText(clientTracking.overall_percent)}</span></div> : '—'}</td>
               <td><div className="operations-actions"><button type="button" className="operations-button secondary" onClick={() => { setSelectedId(client.id); setShowForm(false) }}>View</button><button type="button" className="operations-button secondary" onClick={() => openEdit(client)}><Pencil size={14} /> Edit</button>

@@ -57,6 +57,7 @@ type ProjectRow = {
   project_status: string
   opportunity_id?: number | null
   opportunity_code?: string | null
+  non_billable?: boolean
   readiness: {
     ready: boolean
     total_workstreams: number
@@ -333,7 +334,8 @@ export function ProjectCompletionPage() {
                 <div><span className="operations-kicker">FINANCE OWNERSHIP</span><h3>Billing / Settlement / Financial Closure</h3><p>Technical delivery is already locked and saved. Finance controls only the financial follow-up state below.</p></div>
                 <label><span>Finance Note</span><textarea value={finance.note} onChange={event => setFinanceDrafts(current => ({ ...current, [project.project_id]: { note: event.target.value } }))} placeholder="Invoice, payment follow-up, settlement or closure note"/></label>
                 <div className="operations-actions">
-                  {project.completion.finance_status === 'pending_billing' && <button className="operations-button secondary" type="button" disabled={busy.startsWith(`finance-${project.project_id}`)} onClick={() => void updateFinance(project, 'billing_in_progress')}><CircleDollarSign size={15}/> Start Billing / Closure</button>}
+                  {project.completion.finance_status === 'pending_billing' && !project.non_billable && <button className="operations-button secondary" type="button" disabled={busy.startsWith(`finance-${project.project_id}`)} onClick={() => void updateFinance(project, 'billing_in_progress')}><CircleDollarSign size={15}/> Start Billing / Closure</button>}
+                  {project.completion.finance_status === 'pending_billing' && project.non_billable && <button className="operations-button" type="button" disabled={busy.startsWith(`finance-${project.project_id}`)} onClick={() => void updateFinance(project, 'financially_closed')}><CheckCircle2 size={15}/> Mark Financially Closed · Free Pilot</button>}
                   {project.completion.finance_status === 'billing_in_progress' && <button className="operations-button" type="button" disabled={busy.startsWith(`finance-${project.project_id}`)} onClick={() => void updateFinance(project, 'financially_closed')}><CheckCircle2 size={15}/> Mark Financially Closed</button>}
                 </div>
                 {project.completion.finance_acknowledged_at && <small>Finance acknowledged: {dateTime(project.completion.finance_acknowledged_at)} · {project.completion.finance_acknowledged_by_name || 'Finance'}</small>}
