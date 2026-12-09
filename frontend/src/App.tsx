@@ -98,6 +98,7 @@ import { BDCommercialPage } from './features/commercial/pages/BDCommercialPage'
 import { EmployeeProjectCostsPage } from './features/commercial/pages/EmployeeProjectCostsPage'
 import { FinanceCommercialPage } from './features/commercial/pages/FinanceCommercialPage'
 import { ManagementCommercialPage } from './features/commercial/pages/ManagementCommercialPage'
+import { ProjectionsPage } from './features/projections/ProjectionsPage' // NAKSHA_PROJECTIONS
 
 function WithLayout({ children }: { children: ReactNode }) {
   return <Layout>{children}</Layout>
@@ -262,6 +263,8 @@ export default function App() {
       <Route path="/finance/commercial" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceCommercialPage /></WithLayout></ProtectedRoute>} />
       <Route path="/admin/client-master" element={<ProtectedRoute roles={['admin']}><WithLayout><ClientManagementPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/claims/:id" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><ExpenseClaimDetailPage /></WithLayout></ProtectedRoute>} />
+      {/* NAKSHA_PROJECTIONS_ROUTE */}
+      <Route path="/projections" element={<ProtectedRoute roles={['management', 'admin', 'software_team', 'finance', 'bd', 'bd_employee', ...TECHNICAL_PM_ROLES]}><WithLayout><ProjectionsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/management" element={<ProtectedRoute roles={['management', 'admin']}><WithLayout><ManagementDashboard /></WithLayout></ProtectedRoute>} />
       <Route path="/management/approvals" element={<ProtectedRoute roles={['management', 'admin']}><WithLayout><ManagementApprovalCenter /></WithLayout></ProtectedRoute>} />
       <Route path="/management/project-management" element={<StrictProtectedRoute roles={['management']}><WithLayout><ManagementClientRegisterPage /></WithLayout></StrictProtectedRoute>} />

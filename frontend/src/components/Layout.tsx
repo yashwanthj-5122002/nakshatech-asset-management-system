@@ -176,6 +176,8 @@ const navItems: NavItem[] = [
   { to: '/finance/commercial', label: 'Commercial Control', icon: BarChart3, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Commercial Control' },
   { to: '/finance/reports', label: 'Finance Reports & Excel', icon: FileDown, roles: ['finance', 'admin', 'management'], group: 'finance' },
   { to: '/business', label: 'Business & Total Sell', icon: TrendingUp, roles: ['finance', 'bd', 'management', 'admin', 'software_team', 'bim', ...TECHNICAL_PM_ROLES], group: 'business', managementGroup: 'executive', managementLabel: 'Business & Total Sell' },
+  // NAKSHA_PROJECTIONS_NAV — pipeline, financial, manpower and project forecasts.
+  { to: '/projections', label: 'Projections', icon: TrendingUp, roles: ['management', 'admin', 'software_team', 'finance', 'bd', 'bd_employee', ...TECHNICAL_PM_ROLES], group: 'business', managementGroup: 'executive', managementLabel: 'Projections' },
   { to: '/finance/sales', label: 'Sales', icon: TrendingUp, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Sales Pipeline' },
   { to: '/finance/revenue', label: 'Revenue', icon: BarChart3, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Revenue' },
   { to: '/finance/command-center', label: 'Finance Command Center', icon: BarChart3, roles: ['finance', 'admin', 'management', 'bd', ...TECHNICAL_PM_ROLES], group: 'finance', managementGroup: 'finance', managementLabel: 'Finance Command Center' },
@@ -310,6 +312,7 @@ function deptAccentForWorkspace(pathname: string, role: Role): string {
   if (pathname === '/software-team' || pathname.startsWith('/software-team/')) return 'software_team'
   // Management-owned intelligence pages keep the executive theme
   if (pathname === '/reporting' || pathname.startsWith('/reporting/') || pathname === '/business' || pathname.startsWith('/business/')) return 'management'
+  if (pathname === '/projections' || pathname.startsWith('/projections/')) return 'management'
   // People / process theme for HR travel workspaces and the employee portal
   if (pathname === '/travel-km' || pathname.startsWith('/travel-km/') || pathname.startsWith('/portal/') || pathname.startsWith('/agent-monitor')) return 'hr'
   if (pathname.startsWith('/commercial') || pathname.endsWith('/commercial')) return 'commercial'

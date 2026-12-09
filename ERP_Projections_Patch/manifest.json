@@ -1,0 +1,120 @@
+{
+  "module": "projections",
+  "created_at": "2026-12-09T08:33:30+00:00",
+  "file_count": 18,
+  "files": [
+    {
+      "path": "backend/app/main.py",
+      "action": "modify",
+      "pre_sha256": "213481804b67b50b5c34d6424fa748c72b1efbe70cfc35d9a0557c8e64939c3b",
+      "post_sha256": "13a450b0b04a7f1ec9f3b8d37b16f25785766da2e7342a2e7f5552277ab49394"
+    },
+    {
+      "path": "backend/app/modules/projections/__init__.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "6b9ac085744b815cbf928f3e3e2484bcf931b789bb7e9f7b5190c961d4d183da"
+    },
+    {
+      "path": "backend/app/modules/projections/analytics.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "a4c2c82326592d38cdd8b59a6338d7571d386e51e1bbe173d2ec89fe2d696673"
+    },
+    {
+      "path": "backend/app/modules/projections/calculations.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "6d3296d769ecfc15c94d1ac0d5e2008ca1ead25a8f37460b7e73eac2351186cc"
+    },
+    {
+      "path": "backend/app/modules/projections/models.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "5d9bb25996cef7bd681f9c32d5aafa87ddb986ec1b54cf9306df342f2aeeed98"
+    },
+    {
+      "path": "backend/app/modules/projections/reporting.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "80477c37d0a088336403c58d34d6f466b527df63c72bf2ddab2bfbb854b99551"
+    },
+    {
+      "path": "backend/app/modules/projections/router.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "7ef6baed0a79f697417ac0c2872749e93a436f9d380e1b9e1f5fce57ca788a9c"
+    },
+    {
+      "path": "backend/app/modules/projections/schemas.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "a84122fc6107ee602d195c278fe8d953bdddcdef39143aea0331f34928e754f0"
+    },
+    {
+      "path": "backend/app/modules/projections/service.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "bded4fcb4115386674d790f859d51564ddae471f8dfedba899f1c55c79ad8972"
+    },
+    {
+      "path": "backend/migrations/20261209_projections_module.sql",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "5017e83bf5adecd4e45dbd1e33aad545f8a4661ef8ace9fcefbc944af5aeb16a"
+    },
+    {
+      "path": "backend/migrations/20261209_projections_module_rollback.sql",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "29a4c7f78958220992fa62aacf7d1948f308d00f1e75d59dd63f5a181a681d36"
+    },
+    {
+      "path": "backend/tests/test_projections_module.py",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "863d41da716b0fb48ba617e89804e211f1dd8799b60e092090edc4100677447c"
+    },
+    {
+      "path": "docs/PROJECTIONS_MODULE.md",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "a287e4904b3ed524f70ab82b72059300f4408902a58032ffe649bd18ed74dea1"
+    },
+    {
+      "path": "frontend/src/App.tsx",
+      "action": "modify",
+      "pre_sha256": "a971c84e4515254efe391f87df860d6c782474f8424e816935f85b83d4edb888",
+      "post_sha256": "6e8417fe1686b9479098be3291ac0e9114323c963908098b68d22d4709a2010c"
+    },
+    {
+      "path": "frontend/src/components/Layout.tsx",
+      "action": "modify",
+      "pre_sha256": "258656cfa048a518e0d563f073b216b72a4f4aacbe368205601b2300be914c44",
+      "post_sha256": "319d81d9cac9da5ad9c122acdce0eb75fbb41593c603b631cc0130bdd983215a"
+    },
+    {
+      "path": "frontend/src/features/projections/ProjectionsPage.tsx",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "4b4ada9f23ad40d8122ad61875851c590bde5334c9c97df5a14bebb076effee7"
+    },
+    {
+      "path": "frontend/src/features/projections/api.ts",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "7e4563f98f96a40929f05344fbcb9c8f070a0b96ca080757bcce4f2878d0b96f"
+    },
+    {
+      "path": "frontend/src/features/projections/projections.css",
+      "action": "add",
+      "pre_sha256": null,
+      "post_sha256": "8824ec587f689dd3022c6edefab263e59476b744fdfb570a91acb33813d4cfa6"
+    }
+  ],
+  "database": {
+    "migration": "backend/migrations/20261209_projections_module.sql",
+    "rollback": "backend/migrations/20261209_projections_module_rollback.sql",
+    "destructive": "rollback drops only the six prj_* tables; export data first"
+  }
+}
