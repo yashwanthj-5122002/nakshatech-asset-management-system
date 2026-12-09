@@ -85,6 +85,7 @@ const nav = [
   { to:'/bd-employee/commercial', label:'Commercial Estimates', icon:BarChart3 },
   { to:'/bd-employee/notifications', label:'Notifications', icon:Bell },
   { to:'/bd-employee/business', label:'Business & Total Sell', icon:TrendingUp },
+  { to:'/projections', label:'Projections', icon:TrendingUp },
   { to:'/expenses/new', label:'New Project Expense', icon:FileCheck2 },
   { to:'/expenses', label:'My Expense Claims', icon:ShoppingCart },
   { to:'/travel-km/new', label:'Start Travel / KM Claim', icon:MapPinned },
