@@ -78,6 +78,30 @@ export function getToken(): string | null {
 // The backend must continue enforcing 401. Only the frontend session is reset.
 export const AUTH_EXPIRED_EVENT = 'naksha:auth-expired'
 
+// Session expiry: the login page shows this message after the token lifetime ends.
+export const SESSION_EXPIRED_NOTICE_KEY = 'asset_session_expired'
+export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Sign in again.'
+
+/** Expiry time of a JWT in milliseconds, or null when it cannot be read. */
+export function tokenExpiresAt(token: string | null): number | null {
+  if (!token) return null
+  const payloadPart = token.split('.')[1]
+  if (!payloadPart) return null
+  try {
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown }
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null
+  } catch {
+    return null
+  }
+}
+
+export function isSessionExpired(token: string | null): boolean {
+  const expiresAt = tokenExpiresAt(token)
+  return expiresAt !== null && expiresAt <= Date.now()
+}
+
 function notifyExpiredSession(status: number, requestToken: string | null, path: string): void {
   // Wrong credentials on login/setup pages are not an expired ERP session.
   // Ignore stale 401 responses from a previous account after a new login.

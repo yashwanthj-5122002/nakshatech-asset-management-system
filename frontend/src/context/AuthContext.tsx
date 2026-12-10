@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
-import { AUTH_EXPIRED_EVENT, apiFetch, getToken } from '../lib/api'
+import { AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, SESSION_EXPIRED_NOTICE_KEY, apiFetch, getToken, isSessionExpired, tokenExpiresAt } from '../lib/api'
 import type { AuthLoginResponse, AuthUser, Branch, Role } from '../types'
 
 interface PendingAuthenticatorSetup {
@@ -30,8 +30,14 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 function readStoredUser(): AuthUser | null {
-  // A cached user alone is not a valid login session.
-  if (!getToken()) return null
+  // A cached user alone is not a valid login session. An expired token is removed here.
+  const token = getToken()
+  if (!token) return null
+  if (isSessionExpired(token)) {
+    clearAuthStorage()
+    sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE)
+    return null
+  }
   const raw = localStorage.getItem('asset_user') ?? sessionStorage.getItem('asset_user')
   if (!raw) return null
   try { return JSON.parse(raw) as AuthUser } catch { return null }
@@ -82,6 +88,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('storage', handleStorage)
     }
   }, [])
+
+  // Session expiry: sign out at the token expiry time, not only on the next API call.
+  useEffect(() => {
+    if (!user) return
+    const expiresAt = tokenExpiresAt(getToken())
+    if (expiresAt === null) return
+    const expireAtTokenEnd = () => {
+      sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE)
+      clearAuthStorage()
+      sessionStorage.removeItem('asset_pending_authenticator_setup')
+      setUser(null)
+      setNeedsBranchSelection(false)
+      setPendingAuthenticatorSetup(null)
+    }
+    const remaining = expiresAt - Date.now()
+    if (remaining <= 0) {
+      expireAtTokenEnd()
+      return
+    }
+    const timer = window.setTimeout(expireAtTokenEnd, remaining)
+    return () => window.clearTimeout(timer)
+  }, [user])
 
   function savePendingAuthenticatorSetup(pending: PendingAuthenticatorSetup | null) {
     setPendingAuthenticatorSetup(pending)

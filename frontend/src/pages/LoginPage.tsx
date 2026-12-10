@@ -9,6 +9,7 @@ import {
 import { Component, lazy, Suspense, type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { ApiError, SESSION_EXPIRED_NOTICE_KEY } from '../lib/api'
 import { roleHomePath } from '../lib/roles'
 import '../management-auth.css'
 import '../login-interactive.css'
@@ -78,6 +79,9 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
+  // Seconds left on a temporary account lock after too many wrong passwords.
+  const [lockRemaining, setLockRemaining] = useState(0)
+  const locked = lockRemaining > 0
   const [showGeoTour, setShowGeoTour] = useState(true)
   const [geoTourRun, setGeoTourRun] = useState(0)
   const shellRef = useRef<HTMLDivElement | null>(null)
@@ -166,9 +170,23 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
   }, [employeeMode])
 
   useEffect(() => {
+    if (!locked) return
+    const timer = window.setInterval(() => {
+      setLockRemaining(value => (value <= 1 ? 0 : value - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [locked])
+
+  useEffect(() => {
     const routeNotice = (location.state as { notice?: string } | null)?.notice
     if (routeNotice) {
       setNotice(routeNotice)
+      return
+    }
+    const expiredNotice = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)
+    if (expiredNotice) {
+      setNotice(expiredNotice)
+      sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY)
       return
     }
     const message = sessionStorage.getItem('management_password_changed')
@@ -199,7 +217,13 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
         navigate(safeRequestedPath || roleHomePath(result.user.role))
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed')
+      const message = err instanceof Error ? err.message : 'Login failed'
+      setError(message)
+      // 423 means the account is locked after too many wrong passwords.
+      if (err instanceof ApiError && err.status === 423) {
+        const seconds = Number(message.match(/(\d+)\s*second/i)?.[1] ?? 0)
+        setLockRemaining(seconds > 0 ? seconds : 90)
+      }
     } finally {
       setLoading(false)
     }
@@ -308,8 +332,8 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
             {notice && <div className="final-login-notice management-success-notice" role="status">{notice}</div>}
             {error && <div className="error-message" role="alert">{error}</div>}
 
-            <button className="final-login-submit" type="submit" disabled={loading}>
-              <span>{loading ? 'Signing in...' : 'Login'}</span>
+            <button className="final-login-submit" type="submit" disabled={loading || locked}>
+              <span>{locked ? `Locked, wait ${lockRemaining}s` : loading ? 'Signing in...' : 'Login'}</span>
               <i aria-hidden="true">→</i>
             </button>
 

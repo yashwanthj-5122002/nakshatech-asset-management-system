@@ -22,12 +22,13 @@ from app.core.management_access import (
     management_account_payload,
     privileged_account_payload,
 )
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_temporary_token, hash_password, verify_password
 from app.lib.reporting_month import normalize_reporting_month
 from app.models.entities import (
     Asset, AssetHistory, ComponentReplacement, Drone, DroneLocation, MonthlySnapshotRun,
-    ReplacementRecord, User, WorkRecord,
+    ReplacementRecord, User, WorkRecord, utc_now,
 )
 from app.schemas.asset import (
     AssetAssignment, AssetCreate, AssetResponse, AssetReturn, AssetStatusUpdate, AssetUpdate,
@@ -499,7 +500,67 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
 
     user = db.scalar(select(User).where(func.lower(User.email) == email))
+    now = utc_now()
+
+    # Brute-force protection: a locked account rejects every password until the lock expires.
+    if user is not None and user.locked_until is not None:
+        if user.locked_until > now:
+            remaining = max(1, int((user.locked_until - now).total_seconds()) + 1)
+            record_audit(
+                db,
+                event_type="LOGIN_FAILED",
+                request=request,
+                user=user,
+                result="failed",
+                module="authentication",
+                details={"reason": "account_locked", "remaining_seconds": remaining},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=423,
+                detail=f"Too many wrong passwords. This account is locked for {remaining} more second(s).",
+            )
+        # The lock time has passed, so clear it and apply the normal checks to this attempt.
+        user.locked_until = None
+        user.failed_login_attempts = 0
+
     if not user or not verify_password(payload.password, user.password_hash):
+        if user is not None:
+            user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
+            max_attempts = max(1, int(settings.login_max_failed_attempts))
+            if user.failed_login_attempts >= max_attempts:
+                lock_seconds = max(1, int(settings.login_lockout_seconds))
+                user.locked_until = now + timedelta(seconds=lock_seconds)
+                user.failed_login_attempts = 0
+                record_audit(
+                    db,
+                    event_type="LOGIN_FAILED",
+                    request=request,
+                    user=user,
+                    result="failed",
+                    module="authentication",
+                    details={"reason": "account_locked", "lock_seconds": lock_seconds},
+                )
+                db.commit()
+                raise HTTPException(
+                    status_code=423,
+                    detail=f"Too many wrong passwords. This account is locked for {lock_seconds} seconds.",
+                )
+            attempts_left = max_attempts - user.failed_login_attempts
+            record_audit(
+                db,
+                event_type="LOGIN_FAILED",
+                request=request,
+                user=user,
+                result="failed",
+                module="authentication",
+                details={"reason": "invalid_credentials", "attempts_left": attempts_left},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=401,
+                detail=f"Invalid email or password. {attempts_left} attempt(s) left before a temporary lock.",
+            )
         record_audit(
             db,
             event_type="LOGIN_FAILED",
@@ -511,6 +572,12 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    # A correct password clears the wrong-password counter for this account.
+    if user.failed_login_attempts or user.locked_until is not None:
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        db.commit()
 
     if user.role in FIRST_LOGIN_PRIVILEGED_ROLES and not is_authorized_privileged_email(user.role, user.email):
         record_audit(

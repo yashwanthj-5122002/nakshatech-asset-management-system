@@ -95,7 +95,12 @@ class Settings(BaseSettings):
 
     jwt_secret: str = "change-this-secret-before-production"
     jwt_algorithm: str = "HS256"
-    access_token_minutes: int = 480
+    # Session expiry: lifetime of a sign-in token (env: SESSION_EXPIRY_MINUTES).
+    # The browser also signs the user out at this time, not only on the next API call.
+    session_expiry_minutes: int = 480
+    # Brute-force protection: lock the account for a short time after wrong passwords.
+    login_max_failed_attempts: int = 5
+    login_lockout_seconds: int = 90
     cors_origins: str = "http://localhost:3100,http://localhost:8088"
     trusted_hosts: str = "localhost,127.0.0.1"
 

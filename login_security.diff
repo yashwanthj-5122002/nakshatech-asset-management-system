@@ -1,0 +1,478 @@
+diff --git a/backend/app/api/router.py b/backend/app/api/router.py
+index 601ee75..e3bf287 100644
+--- a/backend/app/api/router.py
++++ b/backend/app/api/router.py
+@@ -22,12 +22,13 @@ from app.core.management_access import (
+     management_account_payload,
+     privileged_account_payload,
+ )
++from app.core.config import settings
+ from app.core.database import get_db
+ from app.core.security import create_temporary_token, hash_password, verify_password
+ from app.lib.reporting_month import normalize_reporting_month
+ from app.models.entities import (
+     Asset, AssetHistory, ComponentReplacement, Drone, DroneLocation, MonthlySnapshotRun,
+-    ReplacementRecord, User, WorkRecord,
++    ReplacementRecord, User, WorkRecord, utc_now,
+ )
+ from app.schemas.asset import (
+     AssetAssignment, AssetCreate, AssetResponse, AssetReturn, AssetStatusUpdate, AssetUpdate,
+@@ -499,7 +500,67 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
+         )
+ 
+     user = db.scalar(select(User).where(func.lower(User.email) == email))
++    now = utc_now()
++
++    # Brute-force protection: a locked account rejects every password until the lock expires.
++    if user is not None and user.locked_until is not None:
++        if user.locked_until > now:
++            remaining = max(1, int((user.locked_until - now).total_seconds()) + 1)
++            record_audit(
++                db,
++                event_type="LOGIN_FAILED",
++                request=request,
++                user=user,
++                result="failed",
++                module="authentication",
++                details={"reason": "account_locked", "remaining_seconds": remaining},
++            )
++            db.commit()
++            raise HTTPException(
++                status_code=423,
++                detail=f"Too many wrong passwords. This account is locked for {remaining} more second(s).",
++            )
++        # The lock time has passed, so clear it and apply the normal checks to this attempt.
++        user.locked_until = None
++        user.failed_login_attempts = 0
++
+     if not user or not verify_password(payload.password, user.password_hash):
++        if user is not None:
++            user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
++            max_attempts = max(1, int(settings.login_max_failed_attempts))
++            if user.failed_login_attempts >= max_attempts:
++                lock_seconds = max(1, int(settings.login_lockout_seconds))
++                user.locked_until = now + timedelta(seconds=lock_seconds)
++                user.failed_login_attempts = 0
++                record_audit(
++                    db,
++                    event_type="LOGIN_FAILED",
++                    request=request,
++                    user=user,
++                    result="failed",
++                    module="authentication",
++                    details={"reason": "account_locked", "lock_seconds": lock_seconds},
++                )
++                db.commit()
++                raise HTTPException(
++                    status_code=423,
++                    detail=f"Too many wrong passwords. This account is locked for {lock_seconds} seconds.",
++                )
++            attempts_left = max_attempts - user.failed_login_attempts
++            record_audit(
++                db,
++                event_type="LOGIN_FAILED",
++                request=request,
++                user=user,
++                result="failed",
++                module="authentication",
++                details={"reason": "invalid_credentials", "attempts_left": attempts_left},
++            )
++            db.commit()
++            raise HTTPException(
++                status_code=401,
++                detail=f"Invalid email or password. {attempts_left} attempt(s) left before a temporary lock.",
++            )
+         record_audit(
+             db,
+             event_type="LOGIN_FAILED",
+@@ -512,6 +573,12 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
+         db.commit()
+         raise HTTPException(status_code=401, detail="Invalid email or password")
+ 
++    # A correct password clears the wrong-password counter for this account.
++    if user.failed_login_attempts or user.locked_until is not None:
++        user.failed_login_attempts = 0
++        user.locked_until = None
++        db.commit()
++
+     if user.role in FIRST_LOGIN_PRIVILEGED_ROLES and not is_authorized_privileged_email(user.role, user.email):
+         record_audit(
+             db,
+diff --git a/backend/app/core/config.py b/backend/app/core/config.py
+index 382d9a2..09ee0a8 100644
+--- a/backend/app/core/config.py
++++ b/backend/app/core/config.py
+@@ -95,7 +95,12 @@ class Settings(BaseSettings):
+ 
+     jwt_secret: str = "change-this-secret-before-production"
+     jwt_algorithm: str = "HS256"
+-    access_token_minutes: int = 480
++    # Session expiry: lifetime of a sign-in token (env: SESSION_EXPIRY_MINUTES).
++    # The browser also signs the user out at this time, not only on the next API call.
++    session_expiry_minutes: int = 480
++    # Brute-force protection: lock the account for a short time after wrong passwords.
++    login_max_failed_attempts: int = 5
++    login_lockout_seconds: int = 90
+     cors_origins: str = "http://localhost:3100,http://localhost:8088"
+     trusted_hosts: str = "localhost,127.0.0.1"
+ 
+diff --git a/backend/app/core/security.py b/backend/app/core/security.py
+index e43ecc3..915b42a 100644
+--- a/backend/app/core/security.py
++++ b/backend/app/core/security.py
+@@ -61,7 +61,7 @@ def create_access_token(
+     return create_signed_token(
+         subject,
+         token_type="access",
+-        minutes=settings.access_token_minutes,
++        minutes=settings.session_expiry_minutes,
+         role=role,
+         extra=extra,
+     )
+diff --git a/backend/app/models/entities.py b/backend/app/models/entities.py
+index d38e160..3c44ba6 100644
+--- a/backend/app/models/entities.py
++++ b/backend/app/models/entities.py
+@@ -33,6 +33,9 @@ class User(Base):
+     mfa_required: Mapped[bool] = mapped_column(Boolean, default=False)
+     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+     token_version: Mapped[int] = mapped_column(Integer, default=0)
++    # Wrong-password counter and temporary lockout (90 s after 5 wrong passwords by default).
++    failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0)
++    locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+     last_logout_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+diff --git a/backend/migrations/20261210_login_lockout.sql b/backend/migrations/20261210_login_lockout.sql
+new file mode 100644
+index 0000000..26d81fa
+--- /dev/null
++++ b/backend/migrations/20261210_login_lockout.sql
+@@ -0,0 +1,9 @@
++-- Login brute-force protection (additive, safe to re-run).
++-- A user gets a temporary lock after LOGIN_MAX_FAILED_ATTEMPTS wrong passwords.
++BEGIN;
++
++ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
++
++ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP NULL;
++
++COMMIT;
+diff --git a/backend/migrations/20261210_login_lockout_rollback.sql b/backend/migrations/20261210_login_lockout_rollback.sql
+new file mode 100644
+index 0000000..831ae30
+--- /dev/null
++++ b/backend/migrations/20261210_login_lockout_rollback.sql
+@@ -0,0 +1,9 @@
++-- Rollback for 20261210_login_lockout.sql.
++-- This drops the two lockout columns and their values. No user row is deleted.
++BEGIN;
++
++ALTER TABLE users DROP COLUMN IF EXISTS locked_until;
++
++ALTER TABLE users DROP COLUMN IF EXISTS failed_login_attempts;
++
++COMMIT;
+diff --git a/backend/tests/test_login_lockout_and_session.py b/backend/tests/test_login_lockout_and_session.py
+new file mode 100644
+index 0000000..4075581
+--- /dev/null
++++ b/backend/tests/test_login_lockout_and_session.py
+@@ -0,0 +1,130 @@
++"""Login security: temporary lockout after wrong passwords, and session expiry.
++
++Both checks run against the shared test schema from ``conftest.py`` (fresh for
++every test), so no local database data is touched.
++"""
++
++from __future__ import annotations
++
++from datetime import datetime, timedelta, timezone
++
++from fastapi.testclient import TestClient
++from sqlalchemy import select
++
++from app.core.config import settings
++from app.core.database import SessionLocal
++from app.core.security import create_access_token, create_signed_token, decode_access_token, hash_password
++from app.main import app
++from app.models.entities import User
++
++EMAIL = "login.security.test@nakshatech.com"
++PASSWORD = "CorrectHorse#2026"
++
++
++def _now() -> datetime:
++    return datetime.now(timezone.utc).replace(tzinfo=None)
++
++
++def _create_user() -> None:
++    with SessionLocal() as db:
++        db.add(User(
++            email=EMAIL,
++            full_name="Login Security Test",
++            password_hash=hash_password(PASSWORD),
++            role="employee",
++            branch="Head Office",
++            is_active=True,
++            account_status="active",
++            email_verified=True,
++            failed_login_attempts=0,
++            locked_until=None,
++        ))
++        db.commit()
++
++
++def _login(client: TestClient, password: str):
++    return client.post("/api/auth/login", json={"email": EMAIL, "password": password})
++
++
++def test_five_wrong_passwords_lock_the_account():
++    with TestClient(app) as client:
++        _create_user()
++        for _ in range(settings.login_max_failed_attempts - 1):
++            response = _login(client, "wrong-password")
++            assert response.status_code == 401
++
++        response = _login(client, "wrong-password")
++        assert response.status_code == 423
++        detail = response.json()["detail"].lower()
++        assert "locked" in detail
++        assert str(settings.login_lockout_seconds) in detail
++
++        # The correct password must not work while the account is locked.
++        response = _login(client, PASSWORD)
++        assert response.status_code == 423
++        assert "second" in response.json()["detail"].lower()
++
++        with SessionLocal() as db:
++            user = db.scalar(select(User).where(User.email == EMAIL))
++            assert user.locked_until is not None
++            remaining = (user.locked_until - _now()).total_seconds()
++            assert 0 < remaining <= settings.login_lockout_seconds + 1
++
++
++def test_login_works_after_the_lock_expires():
++    with TestClient(app) as client:
++        _create_user()
++        for _ in range(settings.login_max_failed_attempts):
++            _login(client, "wrong-password")
++
++        with SessionLocal() as db:
++            user = db.scalar(select(User).where(User.email == EMAIL))
++            user.locked_until = _now() - timedelta(seconds=1)
++            db.commit()
++
++        response = _login(client, PASSWORD)
++        assert response.status_code == 200
++        assert response.json()["access_token"]
++
++        with SessionLocal() as db:
++            user = db.scalar(select(User).where(User.email == EMAIL))
++            assert int(user.failed_login_attempts or 0) == 0
++            assert user.locked_until is None
++
++
++def test_correct_password_resets_the_failure_counter():
++    with TestClient(app) as client:
++        _create_user()
++        _login(client, "wrong-password")
++        _login(client, "wrong-password")
++        assert _login(client, PASSWORD).status_code == 200
++
++        with SessionLocal() as db:
++            user = db.scalar(select(User).where(User.email == EMAIL))
++            assert int(user.failed_login_attempts or 0) == 0
++
++        # The counter starts again from zero, so four more wrong passwords must not lock it.
++        for _ in range(settings.login_max_failed_attempts - 1):
++            assert _login(client, "wrong-password").status_code == 401
++
++
++def _as_timestamp(value) -> float:
++    """PyJWT can return either a datetime or a numeric timestamp for exp/iat."""
++    return value.timestamp() if hasattr(value, "timestamp") else float(value)
++
++
++def test_session_token_expires_after_the_configured_minutes():
++    assert settings.session_expiry_minutes > 0
++    token = create_access_token(EMAIL, "employee")
++    payload = decode_access_token(token)
++    lifetime_seconds = int(_as_timestamp(payload["exp"]) - _as_timestamp(payload["iat"]))
++    assert lifetime_seconds == settings.session_expiry_minutes * 60
++
++
++def test_expired_session_token_is_rejected():
++    with TestClient(app) as client:
++        _create_user()
++        expired = create_signed_token(EMAIL, token_type="access", minutes=-1, role="employee", extra={"ver": 0})
++        response = client.get("/api/auth/me", headers={"Authorization": f"Bearer {expired}"})
++        assert response.status_code == 401
++        assert "expired" in response.json()["detail"].lower()
+diff --git a/frontend/src/context/AuthContext.tsx b/frontend/src/context/AuthContext.tsx
+index f27b37f..5227940 100644
+--- a/frontend/src/context/AuthContext.tsx
++++ b/frontend/src/context/AuthContext.tsx
+@@ -1,5 +1,5 @@
+ import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
+-import { AUTH_EXPIRED_EVENT, apiFetch, getToken } from '../lib/api'
++import { AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, SESSION_EXPIRED_NOTICE_KEY, apiFetch, getToken, isSessionExpired, tokenExpiresAt } from '../lib/api'
+ import type { AuthLoginResponse, AuthUser, Branch, Role } from '../types'
+ 
+ interface PendingAuthenticatorSetup {
+@@ -30,8 +30,14 @@ interface AuthContextValue {
+ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
+ 
+ function readStoredUser(): AuthUser | null {
+-  // A cached user alone is not a valid login session.
+-  if (!getToken()) return null
++  // A cached user alone is not a valid login session. An expired token is removed here.
++  const token = getToken()
++  if (!token) return null
++  if (isSessionExpired(token)) {
++    clearAuthStorage()
++    sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE)
++    return null
++  }
+   const raw = localStorage.getItem('asset_user') ?? sessionStorage.getItem('asset_user')
+   if (!raw) return null
+   try { return JSON.parse(raw) as AuthUser } catch { return null }
+@@ -83,6 +89,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
+     }
+   }, [])
+ 
++  // Session expiry: sign out at the token expiry time, not only on the next API call.
++  useEffect(() => {
++    if (!user) return
++    const expiresAt = tokenExpiresAt(getToken())
++    if (expiresAt === null) return
++    const expireAtTokenEnd = () => {
++      sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE)
++      clearAuthStorage()
++      sessionStorage.removeItem('asset_pending_authenticator_setup')
++      setUser(null)
++      setNeedsBranchSelection(false)
++      setPendingAuthenticatorSetup(null)
++    }
++    const remaining = expiresAt - Date.now()
++    if (remaining <= 0) {
++      expireAtTokenEnd()
++      return
++    }
++    const timer = window.setTimeout(expireAtTokenEnd, remaining)
++    return () => window.clearTimeout(timer)
++  }, [user])
++
+   function savePendingAuthenticatorSetup(pending: PendingAuthenticatorSetup | null) {
+     setPendingAuthenticatorSetup(pending)
+     if (pending) sessionStorage.setItem('asset_pending_authenticator_setup', JSON.stringify(pending))
+diff --git a/frontend/src/lib/api.ts b/frontend/src/lib/api.ts
+index 57bfd92..3ae1925 100644
+--- a/frontend/src/lib/api.ts
++++ b/frontend/src/lib/api.ts
+@@ -78,6 +78,30 @@ export function getToken(): string | null {
+ // The backend must continue enforcing 401. Only the frontend session is reset.
+ export const AUTH_EXPIRED_EVENT = 'naksha:auth-expired'
+ 
++// Session expiry: the login page shows this message after the token lifetime ends.
++export const SESSION_EXPIRED_NOTICE_KEY = 'asset_session_expired'
++export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Sign in again.'
++
++/** Expiry time of a JWT in milliseconds, or null when it cannot be read. */
++export function tokenExpiresAt(token: string | null): number | null {
++  if (!token) return null
++  const payloadPart = token.split('.')[1]
++  if (!payloadPart) return null
++  try {
++    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/')
++    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
++    const payload = JSON.parse(atob(padded)) as { exp?: unknown }
++    return typeof payload.exp === 'number' ? payload.exp * 1000 : null
++  } catch {
++    return null
++  }
++}
++
++export function isSessionExpired(token: string | null): boolean {
++  const expiresAt = tokenExpiresAt(token)
++  return expiresAt !== null && expiresAt <= Date.now()
++}
++
+ function notifyExpiredSession(status: number, requestToken: string | null, path: string): void {
+   // Wrong credentials on login/setup pages are not an expired ERP session.
+   // Ignore stale 401 responses from a previous account after a new login.
+diff --git a/frontend/src/pages/LoginPage.tsx b/frontend/src/pages/LoginPage.tsx
+index 4d87851..6649a87 100644
+--- a/frontend/src/pages/LoginPage.tsx
++++ b/frontend/src/pages/LoginPage.tsx
+@@ -9,6 +9,7 @@ import {
+ import { Component, lazy, Suspense, type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+ import { Link, useLocation, useNavigate } from 'react-router-dom'
+ import { useAuth } from '../context/AuthContext'
++import { ApiError, SESSION_EXPIRED_NOTICE_KEY } from '../lib/api'
+ import { roleHomePath } from '../lib/roles'
+ import '../management-auth.css'
+ import '../login-interactive.css'
+@@ -78,6 +79,9 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
+   const [error, setError] = useState('')
+   const [notice, setNotice] = useState('')
+   const [loading, setLoading] = useState(false)
++  // Seconds left on a temporary account lock after too many wrong passwords.
++  const [lockRemaining, setLockRemaining] = useState(0)
++  const locked = lockRemaining > 0
+   const [showGeoTour, setShowGeoTour] = useState(true)
+   const [geoTourRun, setGeoTourRun] = useState(0)
+   const shellRef = useRef<HTMLDivElement | null>(null)
+@@ -165,12 +169,26 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
+     setError('')
+   }, [employeeMode])
+ 
++  useEffect(() => {
++    if (!locked) return
++    const timer = window.setInterval(() => {
++      setLockRemaining(value => (value <= 1 ? 0 : value - 1))
++    }, 1000)
++    return () => window.clearInterval(timer)
++  }, [locked])
++
+   useEffect(() => {
+     const routeNotice = (location.state as { notice?: string } | null)?.notice
+     if (routeNotice) {
+       setNotice(routeNotice)
+       return
+     }
++    const expiredNotice = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)
++    if (expiredNotice) {
++      setNotice(expiredNotice)
++      sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY)
++      return
++    }
+     const message = sessionStorage.getItem('management_password_changed')
+     if (message) {
+       setNotice(message)
+@@ -199,7 +217,13 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
+         navigate(safeRequestedPath || roleHomePath(result.user.role))
+       }
+     } catch (err) {
+-      setError(err instanceof Error ? err.message : 'Login failed')
++      const message = err instanceof Error ? err.message : 'Login failed'
++      setError(message)
++      // 423 means the account is locked after too many wrong passwords.
++      if (err instanceof ApiError && err.status === 423) {
++        const seconds = Number(message.match(/(\d+)\s*second/i)?.[1] ?? 0)
++        setLockRemaining(seconds > 0 ? seconds : 90)
++      }
+     } finally {
+       setLoading(false)
+     }
+@@ -308,8 +332,8 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
+             {notice && <div className="final-login-notice management-success-notice" role="status">{notice}</div>}
+             {error && <div className="error-message" role="alert">{error}</div>}
+ 
+-            <button className="final-login-submit" type="submit" disabled={loading}>
+-              <span>{loading ? 'Signing in...' : 'Login'}</span>
++            <button className="final-login-submit" type="submit" disabled={loading || locked}>
++              <span>{locked ? `Locked, wait ${lockRemaining}s` : loading ? 'Signing in...' : 'Login'}</span>
+               <i aria-hidden="true">→</i>
+             </button>
+ 
