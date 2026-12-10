@@ -37,7 +37,7 @@ export function ProjectRegisterFilters({ query, onQueryChange, financeFilter, on
   return <div className={additionalFilter ? "operations-filter-grid operations-filter-grid-four" : "operations-filter-grid"}><label className="operations-search"><Search size={16} /><input value={query} onChange={e => onQueryChange(e.target.value)} placeholder="Search Project ID / Client ID" aria-label="Search projects" />{query !== '' && <button type="button" className="operations-search-clear" aria-label="Clear search" onClick={() => onQueryChange('')}><X size={15} /></button>}</label><label className="operations-field"><span>Finance Status</span><select value={financeFilter} onChange={e => onFinanceFilterChange(e.target.value)}><option value="all">All</option>{financeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label className="operations-field"><span>Operational Status</span><select value={operationalFilter} onChange={e => onOperationalFilterChange(e.target.value)}><option value="all">All</option>{OPERATIONAL_STATUS_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>{additionalFilter}</div>
 }
 
-export function ProjectRegisterTable<T extends RegisterProject>({ rows, readOnly = false, onDetails, renderProjectManager, renderActions, renderFinanceStatusLabel }: {
+export function ProjectRegisterTable<T extends RegisterProject>({ rows, readOnly = false, onDetails, renderProjectManager, renderActions, renderFinanceStatusLabel, renderProjectType }:  {
   rows: T[]
   readOnly?: boolean
   onDetails: (row: T) => void
@@ -46,12 +46,13 @@ export function ProjectRegisterTable<T extends RegisterProject>({ rows, readOnly
   /** Extra row actions shown after Details. Ignored when readOnly. */
   renderActions?: (row: T) => ReactNode
   renderFinanceStatusLabel?: (row: T) => string
+  renderProjectType?: (row: T) => string
 }) {
-  return <div className="operations-table-wrap"><table className="operations-table"><thead><tr><th>Project / Client</th><th>Department</th><th>Finance Status</th><th>Operational Status</th><th>Project Manager</th><th>Actions</th></tr></thead><tbody>{rows.map(row => {
+  return <div className="operations-table-wrap"><table className="operations-table"><thead><tr><th>Project / Client</th>{renderProjectType && <th>Project Type</th>}<th>Department</th><th>Finance Status</th><th>Operational Status</th><th>Project Manager</th><th>Actions</th></tr></thead><tbody>{rows.map(row => {
     const editableManager = readOnly ? null : renderProjectManager?.(row) ?? null
     const tone = statusKey(row) === 'finance_returned' ? ' danger' : statusKey(row) ? ' warning' : ''
-    return <tr key={row.id}><td><button className="operations-row-link" onClick={() => onDetails(row)}><strong>{row.project_code}</strong><small>{row.client_code} · {row.project_name}</small></button></td><td>{row.performing_department_label || 'Ortho'}</td><td><span className={`operations-status${tone}`}>{renderFinanceStatusLabel ? renderFinanceStatusLabel(row) : financeLabel(row)}</span></td><td>{operationalLabel(row)}</td><td>{editableManager ?? (row.project_manager_name || 'Not assigned')}</td><td><div className="operations-actions"><button className="operations-button secondary" onClick={() => onDetails(row)}><ChevronDown size={14} /> Details</button>{!readOnly && renderActions?.(row)}</div></td></tr>
-  })}{!rows.length && <tr><td colSpan={6}><div className="nk-empty"><span className="nk-empty-icon"><Search size={22} /></span><h3>No matching projects</h3><p>Adjust the Finance or Operational status filters, or clear the search to see the full portfolio.</p></div></td></tr>}</tbody></table></div>
+    return <tr key={row.id}><td><button className="operations-row-link" onClick={() => onDetails(row)}><strong>{row.project_code}</strong><small>{row.client_code} · {row.project_name}</small></button></td>{renderProjectType && <td>{renderProjectType(row)}</td>}<td>{row.performing_department_label || 'Ortho'}</td><td><span className={`operations-status${tone}`}>{renderFinanceStatusLabel ? renderFinanceStatusLabel(row) : financeLabel(row)}</span></td><td>{operationalLabel(row)}</td><td>{editableManager ?? (row.project_manager_name || 'Not assigned')}</td><td><div className="operations-actions"><button className="operations-button secondary" onClick={() => onDetails(row)}><ChevronDown size={14} /> Details</button>{!readOnly && renderActions?.(row)}</div></td></tr>
+  })}{!rows.length && <tr><td colSpan={renderProjectType ? 7 : 6}><div className="nk-empty"><span className="nk-empty-icon"><Search size={22} /></span><h3>No matching projects</h3><p>Adjust the Finance or Operational status filters, or clear the search to see the full portfolio.</p></div></td></tr>}</tbody></table></div>
 }
 
 export function ProjectDetailsPanel({ project, financeStatusLabel }: { project: RegisterProject; financeStatusLabel?: string }) {

@@ -14,7 +14,7 @@ import '../client-register.css'
  */
 
 export type RegisterClient = {
-  id: number; client_code: string; client_name: string; client_email?: string | null; organization_email?: string | null
+  id: number; client_source?: 'bd'|'management'; assigned_bd_name?:string|null; client_code: string; client_name: string; client_email?: string | null; organization_email?: string | null
   location?: string | null; country?: string | null; gst_number?: string | null; contact_person_name: string
   contact_person_email?: string | null; contact_person_phone?: string | null; bd_name?: string | null; source_person_name?: string | null
   project_count: number; created_by_name?: string | null; updated_by_name?: string | null
@@ -85,7 +85,7 @@ export function ClientRegisterToolbar({ register, loading = false }: { register:
 type ClientViewProps = { rows: RegisterClient[]; onView: (clientId: number) => void; onCreateProject?: (clientId: number) => void; onCreatePilot?: (clientId: number) => void }
 
 export function ClientCardView({ rows, onView, onCreateProject, onCreatePilot }: ClientViewProps) {
-  return <div className="operations-client-grid">{rows.map(row => <article key={row.id} className="operations-client-card"><div><Building2 size={22} /><span className="operations-status">{row.client_code}</span></div><h3>{row.client_name}</h3><p><MapPin size={14} />{row.location || row.country || 'Location not recorded'}</p><p><UserRound size={14} />{row.contact_person_name || 'Contact not recorded'}</p><strong>{row.project_count} Project{row.project_count === 1 ? '' : 's'}</strong><div className="operations-actions"><button className="operations-button secondary" onClick={() => onView(row.id)}>View Client</button>{onCreateProject && <button className="operations-button" onClick={() => onCreateProject(row.id)}><FolderPlus size={15} /> Create Project</button>}{onCreatePilot && <button className="operations-button secondary" onClick={() => onCreatePilot(row.id)}><FolderPlus size={15} /> Create Pilot</button>}</div></article>)}</div>
+  return <div className="operations-client-grid">{rows.map(row => <article key={row.id} className="operations-client-card"><div><Building2 size={22} /><span className="operations-status">{row.client_code}</span></div><h3>{row.client_name}</h3>{row.client_source && <><span className="operations-status">{row.client_source==='management'?'Management Client':'BD Client'}</span><p>Registered by: {row.created_by_name || row.source_person_name || 'Not recorded'}</p>{row.assigned_bd_name && <p>Assigned to: {row.assigned_bd_name}</p>}</>}<p><MapPin size={14} />{row.location || row.country || 'Location not recorded'}</p><p><UserRound size={14} />{row.contact_person_name || 'Contact not recorded'}</p><strong>{row.project_count} Project{row.project_count === 1 ? '' : 's'}</strong><div className="operations-actions"><button className="operations-button secondary" onClick={() => onView(row.id)}>View Client</button>{onCreateProject && <button className="operations-button" onClick={() => onCreateProject(row.id)}><FolderPlus size={15} /> Create Project</button>}{onCreatePilot && <button className="operations-button secondary" onClick={() => onCreatePilot(row.id)}><FolderPlus size={15} /> Create Pilot</button>}</div></article>)}</div>
 }
 
 function formatCreated(value?: string | null) {
@@ -103,7 +103,7 @@ export function ClientExcelView({ rows, onView, onCreateProject, onCreatePilot }
     <thead><tr><th>Client ID</th><th>Client Name</th><th>Country</th><th>Country</th><th>Contact Person</th><th>Phone</th><th>Email</th><th className="client-excel-num">Projects</th><th>Created</th><th>Action</th></tr></thead>
     <tbody>{rows.map(row => <tr key={row.id}>
       <td className="client-excel-id">{row.client_code}</td>
-      <td className="client-excel-name">{cell(row.client_name)}</td>
+      <td className="client-excel-name">{cell(row.client_name)}{row.client_source && <small>{row.client_source==='management'?'Management Client':'BD Client'} · Registered by: {row.created_by_name || row.source_person_name || 'Not recorded'}{row.assigned_bd_name ? ` · Assigned to: ${row.assigned_bd_name}` : ''}</small>}</td>
       <td>{cell(row.country)}</td>
       <td className="client-excel-wide">{cell(row.location || row.address)}</td>
       <td>{cell(row.contact_person_name)}</td>

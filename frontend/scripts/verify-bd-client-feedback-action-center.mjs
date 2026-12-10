@@ -194,7 +194,9 @@ for (const endpoint of ['feedback-responses/manual', 'confirm-acceptance', 'no-f
   assert(router.includes(endpoint), `the lifecycle router must expose ${endpoint}`)
 }
 assert(
-  lifecycle.includes('bd_owner_user_id != actor.id'),
+  lifecycle.includes('def _can_manage_feedback')
+    && lifecycle.includes('workflow.bd_owner_user_id == actor.id')
+    && lifecycle.includes('if not _can_manage_feedback(db, actor, workflow):'),
   'manual feedback and recommendations must be restricted to the BD owner (or admin)',
 )
 

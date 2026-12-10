@@ -1167,3 +1167,6 @@
   min-height: 0;
   overflow-y: auto;
 }
+
+/* Unified client source filters */
+.unified-client-tabs { display:flex; flex-wrap:wrap; gap:10px; margin: 0 0 16px; }

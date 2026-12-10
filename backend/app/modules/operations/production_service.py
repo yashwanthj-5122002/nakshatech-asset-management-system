@@ -25,7 +25,7 @@ from app.core.departments import (
     normalize_department_code_or_default,
 )
 from app.models.entities import User, utc_now
-from app.modules.finance.models import FinanceProject, FinanceProjectMasterProfile
+from app.modules.finance.models import FinanceClient, FinanceProject, FinanceProjectMasterProfile
 from app.modules.finance.visibility import filter_visible_project_ids
 from app.modules.operations.models import (
     OrthoDailyUpdate,
@@ -494,6 +494,11 @@ def tracking_summary(db: Session, *, actor: User, role: str, project_id: int | N
 def _build_tracking_rows(db: Session, actor: User, role: str, project_ids, projects, workflows, packages_by_project, pm_by_project, member_rows, people) -> dict:
     viewer_is_employee = role == EMPLOYEE_ROLE
     rows: list[dict] = []
+    client_sources = {}
+    if role == "bd":
+        client_ids = {p.client_id for p in projects.values() if p.client_id is not None}
+        if client_ids:
+            client_sources = dict(db.execute(select(FinanceClient.id, FinanceClient.source_team).where(FinanceClient.id.in_(client_ids))).all())
     for pid in sorted(project_ids):
         project = projects.get(pid)
         workflow = workflows.get(pid)
@@ -508,7 +513,10 @@ def _build_tracking_rows(db: Session, actor: User, role: str, project_ids, proje
             ]
         if not project_packages and viewer_is_employee:
             continue
-        rows.append(_project_tracking_row(db, pid, project, workflow, project_packages, department, pm_by_project, member_rows, people))
+        row = _project_tracking_row(db, pid, project, workflow, project_packages, department, pm_by_project, member_rows, people)
+        if role == "bd":
+            row["client_source_team"] = client_sources.get(project.client_id)
+        rows.append(row)
     return {
         "projects": rows,
         "units": known_units(),

@@ -181,6 +181,21 @@ def assigned_management_tracking_detail(
     return _management_tracking_detail(db, project_id)
 
 
+@router.get("/assigned/pending-count")
+def assigned_management_pending_count(db: Session = Depends(get_db), actor: User = Depends(_assigned_bd)):
+    # Count clients, not projects or unread notification messages. A saved project
+    # (including a draft or pilot) satisfies the initial client assignment.
+    has_project = select(ManagementProjectLink.project_id).where(
+        ManagementProjectLink.management_client_id == ManagementClientIntake.id,
+    ).exists()
+    count = db.scalar(select(func.count(ManagementClientIntake.id)).where(
+        ManagementClientIntake.assigned_bd_user_id == actor.id,
+        ManagementClientIntake.is_active.is_(True),
+        ~has_project,
+    ))
+    return {"count": int(count or 0)}
+
+
 @router.get("/assigned")
 def assigned_management_clients(db: Session = Depends(get_db), actor: User = Depends(_assigned_bd)):
     clients = db.scalars(select(ManagementClientIntake).where(
@@ -198,6 +213,8 @@ def assigned_management_clients(db: Session = Depends(get_db), actor: User = Dep
         project = _project_payload(db, link)
         projects.append({**project, "client_id": link.management_client_id, "tracking": summary})
         counts[link.management_client_id] = counts.get(link.management_client_id, 0) + 1
+    from app.modules.operations.client_dashboard_financials import attach_client_dashboard_financials
+    attach_client_dashboard_financials(db, projects)
     return {"clients": [{
         **ManagementClientResponse.model_validate(client).model_dump(),
         "assigned_bd_name": actor.full_name, "bd_name": actor.full_name,

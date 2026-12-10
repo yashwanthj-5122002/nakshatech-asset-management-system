@@ -218,14 +218,18 @@ def dashboard(db: Session = Depends(get_db), employee: User = Depends(_employee)
     workflows = {w.project_id: w for w in db.scalars(select(ProjectWorkflow).where(
         ProjectWorkflow.project_id.in_([p.id for p in projects])
     )).all()} if projects else {}
+    from app.modules.operations.pilot_support import bd_project_type
     payloads = []
     for project in projects:
         item = _full_project_payload(db, project, workflows[project.id])
+        item["bd_project_type"] = bd_project_type(db, project.id)
         item["employee_can_edit"] = (
             project.created_by_id == employee.id and
             workflows[project.id].bd_owner_user_id == employee.id
         )
         payloads.append(item)
+    from app.modules.operations.client_dashboard_financials import attach_client_dashboard_financials
+    attach_client_dashboard_financials(db, payloads)
     counts = {}
     for row in projects:
         counts[row.client_id] = counts.get(row.client_id, 0) + 1

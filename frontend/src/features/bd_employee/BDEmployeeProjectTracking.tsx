@@ -85,7 +85,7 @@ function FileCount({ row, kind }: { row: PackageTrackingRow; kind: 'qc' | 'qa' |
 
 function ProjectDetails({ project }: { project: ProjectTrackingRow }) {
   const [expandedId, setExpandedId] = useState<number | null>(null)
-  const [isOpen, setIsOpen] = useState(true)
+  const [isOpen, setIsOpen] = useState(false)
   const dept = departmentVisual(project.department_code)
   const DeptIcon = dept.Icon
   const tableId = `bdpt-project-table-${project.project_id}`
@@ -111,6 +111,7 @@ function ProjectDetails({ project }: { project: ProjectTrackingRow }) {
       </div>
     </header>
     <div id={tableId} hidden={!isOpen}>
+    {isOpen && <>
     {!project.package_rows.length ? (
       <div className="operations-empty">No work packages have been allocated to this project yet.</div>
     ) : (
@@ -155,6 +156,7 @@ function ProjectDetails({ project }: { project: ProjectTrackingRow }) {
         </Fragment>)}</tbody>
       </table></div>
     )}
+    </>}
     </div>
   </section>
 }
@@ -166,6 +168,7 @@ export function BDEmployeeProjectTracking() {
   const [department, setDepartment] = useState('all')
   const [projectId, setProjectId] = useState('all')
   const [query, setQuery] = useState('')
+  const [sourceTab, setSourceTab] = useState<'all' | 'my' | 'management'>('all')
 
   function load() {
     setError('')
@@ -178,15 +181,18 @@ export function BDEmployeeProjectTracking() {
   useEffect(load, [])
 
   const projects = useMemo(() => data?.projects ?? [], [data])
-  const departments = useMemo(() => [...new Set(projects.map((p) => p.department_code))].sort(), [projects])
-  const visible = useMemo(() => projects.filter((p) => {
+  const myProjects = useMemo(() => projects.filter((p) => p.client_source_team === 'bd_team'), [projects])
+  const managementProjects = useMemo(() => projects.filter((p) => p.client_source_team === 'management'), [projects])
+  const sourceProjects = sourceTab === 'my' ? myProjects : sourceTab === 'management' ? managementProjects : projects
+  const departments = useMemo(() => [...new Set(sourceProjects.map((p) => p.department_code))].sort(), [sourceProjects])
+  const visible = useMemo(() => sourceProjects.filter((p) => {
     if (department !== 'all' && p.department_code !== department) return false
     if (projectId !== 'all' && String(p.project_id) !== projectId) return false
     const term = query.trim().toLowerCase()
     return !term || p.project_code.toLowerCase().includes(term) ||
       (DEPT_LABELS[p.department_code] || p.department_code).toLowerCase().includes(term) ||
       p.package_rows.some((r) => [r.package_code, r.area_name, r.lot_batch || ''].some((v) => v.toLowerCase().includes(term)))
-  }), [projects, department, projectId, query])
+  }), [sourceProjects, department, projectId, query])
   const totals = useMemo(() => ({
     packages: visible.reduce((n, p) => n + p.packages, 0),
     rework: visible.reduce((n, p) => n + p.rework_packages, 0),
@@ -198,7 +204,7 @@ export function BDEmployeeProjectTracking() {
   return <div className="operations-page bdpt-page">
     <DashboardHeader variant="ops" icon={ClipboardList} eyebrow="BUSINESS DEVELOPMENT · MY PROJECT TRACKING"
       title="Project Tracking"
-      description="Live production, QC, QA, rework and delivery progress for projects linked to your own BD clients. Read-only operational status."
+      description="Live production, QC, QA, rework and delivery progress for projects linked to your authorized BD and Management clients. Read-only operational status."
       actions={<><Link className="operations-button secondary" to="/bd-employee/projects">Project Management</Link>
         <button type="button" className="operations-button secondary" disabled={loading} onClick={load}><RefreshCcw size={16} /> Refresh</button></>}
       summary={<>
@@ -211,13 +217,17 @@ export function BDEmployeeProjectTracking() {
     <ProgressGuide />
     <div className="bdpt-readonly"><Eye size={16} /><strong>EMPLOYEE VIEW ONLY</strong> — You can see live status but cannot Start, Complete, Rework, or edit project operations here.</div>
     {error && <div className="operations-alert error" role="alert">{error} <button className="operations-button secondary" onClick={load}>Retry</button></div>}
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, margin: '0 0 16px' }} role="group" aria-label="Project client source">
+      {([['all', 'All Projects', projects.length], ['my', 'My Projects', myProjects.length], ['management', 'Management Projects', managementProjects.length]] as const).map(([key, label, count]) =>
+        <button key={key} type="button" className={'operations-button ' + (sourceTab === key ? '' : 'secondary')} aria-pressed={sourceTab === key} onClick={() => { setSourceTab(key); setDepartment('all'); setProjectId('all') }}>{label} ({count})</button>)}
+    </div>
     <section className="operations-panel"><div className="bdpt-filters">
       <label className="operations-field"><span>Search project / area / code</span><div className="bdpt-search"><Search size={15} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Project ID, lot, area, code…" /></div></label>
       <label className="operations-field"><span>Department</span><select value={department} onChange={(e) => { setDepartment(e.target.value); setProjectId('all') }}>
         <option value="all">All departments</option>{departments.map((d) => <option key={d} value={d}>{DEPT_LABELS[d] || d}</option>)}
       </select></label>
       <label className="operations-field"><span>Project</span><select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-        <option value="all">All projects</option>{projects.filter((p) => department === 'all' || p.department_code === department).map((p) => <option key={p.project_id} value={p.project_id}>{p.project_code}</option>)}
+        <option value="all">All projects</option>{sourceProjects.filter((p) => department === 'all' || p.department_code === department).map((p) => <option key={p.project_id} value={p.project_id}>{p.project_code}</option>)}
       </select></label>
     </div></section>
     {loading && <section className="operations-panel"><div className="operations-empty">Loading live project tracking…</div></section>}

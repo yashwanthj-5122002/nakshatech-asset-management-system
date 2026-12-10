@@ -10,7 +10,9 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, func, text
+from sqlalchemy.exc import IntegrityError
+import re
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth
@@ -26,6 +28,7 @@ ContactOutcome = Literal["no_response", "replied", "interested", "not_interested
 
 
 class ProspectInput(BaseModel):
+    confirm_company_duplicate: bool = False
     company_name: str = Field(min_length=2, max_length=255)
     contact_person: str | None = Field(default=None, max_length=255)
     contact_email: str | None = Field(default=None, max_length=255)
@@ -38,6 +41,7 @@ class ProspectInput(BaseModel):
 
 class ProspectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    confirm_company_duplicate: bool = False
 
     company_name: str | None = Field(default=None, min_length=2, max_length=255)
     contact_person: str | None = Field(default=None, max_length=255)
@@ -187,15 +191,66 @@ def prospects(
     } for p in rows]}
 
 
+def _lock_prospect_registration(db: Session) -> None:
+    # Serialize prospect writes, including when legacy duplicate emails prevent
+    # installation of the unique index. Acquire before reading or locking rows.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("LOCK TABLE bd_employee_prospects IN SHARE ROW EXCLUSIVE MODE"))
+    elif db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def _email_key(value: str | None) -> str:
+    return (value or "").strip().lower()
+
+
+def _company_key(value: str | None) -> str:
+    value = re.sub(r"[^\w\s]", "", (value or "").lower())
+    value = re.sub(r"\bprivate\s+limited\b|\bpvt\s+ltd\b", "pvt ltd", value)
+    return " ".join(value.split())
+
+
+def _validate_prospect_contact(db: Session, email: str | None, company: str,
+                               confirmed: bool, current: BdEmployeeProspect | None = None) -> None:
+    key = _email_key(email)
+    if not key and (current is None or _email_key(current.contact_email)):
+        raise HTTPException(422, "Contact Email is required.")
+    if key and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", key):
+        raise HTTPException(422, "Enter a valid Contact Email.")
+    stmt = select(BdEmployeeProspect.id, BdEmployeeProspect.company_name)
+    if current is not None:
+        stmt = stmt.where(BdEmployeeProspect.id != current.id)
+    if key and (current is None or key != _email_key(current.contact_email)):
+        if db.execute(stmt.where(func.lower(func.trim(BdEmployeeProspect.contact_email)) == key)).first():
+            raise HTTPException(409, "Duplicate email: this contact email is already registered. Contact your BD Manager.")
+    if not confirmed and (current is None or _company_key(company) != _company_key(current.company_name)):
+        if any(_company_key(row.company_name) == _company_key(company) for row in db.execute(stmt)):
+            raise HTTPException(409, "Duplicate company: this company is already registered. Continue only if this is a different contact.")
+
+
+def _commit_prospect(db: Session) -> None:
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "uq_bd_prospect_normalized_email" in str(exc.orig):
+            raise HTTPException(409, "Duplicate email: this contact email is already registered. Contact your BD Manager.") from exc
+        raise
+
+
 @router.post("/prospects", status_code=201)
 def create_prospect(
     payload: ProspectInput,
     db: Session = Depends(get_db),
     owner_id: int = Depends(_employee),
 ) -> dict:
-    record = BdEmployeeProspect(owner_user_id=owner_id, **payload.model_dump())
+    _lock_prospect_registration(db)
+    _validate_prospect_contact(db, payload.contact_email, payload.company_name, payload.confirm_company_duplicate)
+    values = payload.model_dump(exclude={"confirm_company_duplicate"})
+    values["contact_email"] = _email_key(payload.contact_email)
+    record = BdEmployeeProspect(owner_user_id=owner_id, **values)
     db.add(record)
-    db.commit()
+    _commit_prospect(db)
     db.refresh(record)
     return _as_prospect(record)
 
@@ -205,10 +260,18 @@ def update_prospect(
     prospect_id: int, payload: ProspectUpdate,
     db: Session = Depends(get_db), owner_id: int = Depends(_employee),
 ) -> dict:
+    _lock_prospect_registration(db)
     record = _own(db, owner_id, prospect_id, lock=True)
-    for name, value in payload.model_dump(exclude_unset=True).items():
+    values = payload.model_dump(exclude_unset=True, exclude={"confirm_company_duplicate"})
+    if "contact_email" in values or "company_name" in values:
+        _validate_prospect_contact(db, values.get("contact_email", record.contact_email),
+                                   values.get("company_name", record.company_name),
+                                   payload.confirm_company_duplicate, record)
+        if "contact_email" in values:
+            values["contact_email"] = _email_key(values["contact_email"]) or None
+    for name, value in values.items():
         setattr(record, name, value)
-    db.commit()
+    _commit_prospect(db)
     db.refresh(record)
     return _as_prospect(record)
 

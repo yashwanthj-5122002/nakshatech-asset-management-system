@@ -49,6 +49,24 @@ def run_startup_schema_migrations(engine: Engine) -> None:
         connection.execute(text("SET LOCAL statement_timeout = '120s'"))
         connection.execute(text("SELECT pg_advisory_xact_lock(20261125, 209)"))
 
+        if connection.execute(text("SELECT to_regclass('bd_employee_prospects')")).scalar_one() is not None:
+            connection.execute(text("LOCK TABLE bd_employee_prospects IN SHARE ROW EXCLUSIVE MODE"))
+            duplicate_groups = connection.execute(text("""
+                SELECT count(*) FROM (
+                    SELECT lower(trim(contact_email)) FROM bd_employee_prospects
+                    WHERE contact_email IS NOT NULL AND trim(contact_email) <> ''
+                    GROUP BY lower(trim(contact_email)) HAVING count(*) > 1
+                ) duplicates
+            """)).scalar_one()
+            if duplicate_groups:
+                logger.warning("Prospect email audit: %s duplicate groups; unique index deferred. Existing records preserved; registration checks remain active.", duplicate_groups)
+            else:
+                connection.execute(text("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_bd_prospect_normalized_email
+                    ON bd_employee_prospects (lower(trim(contact_email)))
+                    WHERE contact_email IS NOT NULL AND trim(contact_email) <> ''
+                """))
+
         if connection.execute(text("SELECT to_regclass('management_client_intakes')")).scalar_one() is not None:
             connection.execute(text("ALTER TABLE management_client_intakes ADD COLUMN IF NOT EXISTS assigned_bd_user_id INTEGER REFERENCES users(id) ON DELETE RESTRICT"))
             connection.execute(text("CREATE INDEX IF NOT EXISTS ix_management_client_intakes_assigned_bd_user_id ON management_client_intakes (assigned_bd_user_id)"))

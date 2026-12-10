@@ -30,6 +30,8 @@ from app.api.dependencies import CurrentAuth, get_current_auth
 from app.core.database import Base, get_db
 from app.core.notification_access import can_manage_notification_settings
 from app.models.entities import User, utc_now
+# Register the finance schema before _build() creates tables for the seed below.
+from app.modules.finance.models import FinanceClient, FinanceProject  # noqa: F401
 from app.modules.notifications.models import GlobalNotification  # noqa: F401
 from app.modules.notifications.router import router as notification_router
 from app.modules.notifications.service import (
@@ -147,6 +149,42 @@ def _seed_pending_finance_approval(TestingSession, *, owner_id: int, code: str) 
         return project.id
 
 
+def _seed_pending_legacy_request(TestingSession, *, requested_by_id: int, finance_id: int, code: str) -> int:
+    """A pending legacy Management request: the approval Finance still acts on."""
+    from app.modules.management_clients.models import (
+        ManagementAdditionalProjectRequest, ManagementClientIntake,
+    )
+
+    with TestingSession() as db:
+        intake = ManagementClientIntake(
+            client_code=f"LC-{code}", client_name="Legacy Management Client",
+            contact_person_name="Client Contact", source_person_name="Management Source",
+            created_by_id=requested_by_id, is_active=True,
+        )
+        db.add(intake)
+        db.flush()
+        request = ManagementAdditionalProjectRequest(
+            management_client_id=intake.id, requested_by_id=requested_by_id,
+            project_name=f"Legacy project {code}", scope_text="Complete the legacy scope",
+            project_type="regular", status="PENDING",
+        )
+        db.add(request)
+        db.flush()
+        create_global_notification(
+            db,
+            event_type="management.additional_project.requested",
+            title=f"Legacy request: {code}",
+            message=f"Another project requested for {code}",
+            category="approval",
+            target_url="/finance/projects/legacy-requests",
+            recipient_user_ids=[finance_id],
+            requires_action=True,
+            metadata={"request_id": request.id, "client_id": intake.id},
+        )
+        db.commit()
+        return request.id
+
+
 def _seed(TestingSession, *, recipients, event_type, dedupe=None, **kwargs) -> None:
     with TestingSession() as db:
         create_global_notification(
@@ -162,20 +200,24 @@ def _seed(TestingSession, *, recipients, event_type, dedupe=None, **kwargs) -> N
 # ---------------------------------------------------------------------------
 # BD -> Finance
 # ---------------------------------------------------------------------------
-def test_bd_to_finance_creates_finance_notification_only() -> None:
+def test_bd_to_finance_submission_is_informational_not_an_actionable_popup() -> None:
     app, TestingSession, ids = _build()
     _seed_pending_finance_approval(TestingSession, owner_id=ids[BD], code="GIS4456")
 
     finance = _client_for(app, TestingSession, ids[FINANCE])
-    rows = finance.get("/api/notifications/global/popup-queue").json()
-    assert len(rows) == 1
-    assert rows[0]["title"] == "Finance review required: GIS4456"
-    assert rows[0]["requires_action"] is True
-    assert rows[0]["metadata"]["project_name"] == "GIS4456"
+    # Finance is review-only for BD submissions: there is no decision left to make.
+    assert finance.get("/api/notifications/global/pending-count").json()["pending_count"] == 0
+    assert finance.get("/api/notifications/global/popup-queue").json() == []
 
-    # The sender does NOT receive their own approval notification.
+    # The submission notice still reaches only the Finance bell, as information.
+    listed = finance.get("/api/notifications/global").json()
+    assert [row["title"] for row in listed] == ["Finance review required: GIS4456"]
+    assert listed[0]["requires_action"] is False
+
+    # The sender never receives their own submission notice.
     bd = _client_for(app, TestingSession, ids[BD])
     assert bd.get("/api/notifications/global/popup-queue").json() == []
+    assert bd.get("/api/notifications/global").json() == []
 
 
 def test_closing_popup_changes_no_backend_state() -> None:
@@ -194,10 +236,12 @@ def test_closing_popup_changes_no_backend_state() -> None:
 
 
 def test_notification_stays_pending_after_read() -> None:
-    """Read != Resolved: clicking Later leaves the item pending in the bell."""
+    """Read != Resolved: clicking Later leaves the Finance request pending in the bell."""
 
     app, TestingSession, ids = _build()
-    _seed_pending_finance_approval(TestingSession, owner_id=ids[BD], code="GIS4457")
+    _seed_pending_legacy_request(
+        TestingSession, requested_by_id=ids[BD], finance_id=ids[FINANCE], code="GIS4457",
+    )
 
     client = _client_for(app, TestingSession, ids[FINANCE])
     listed = client.get("/api/notifications/global").json()
@@ -213,33 +257,34 @@ def test_notification_stays_pending_after_read() -> None:
 
     queue = client.get("/api/notifications/global/popup-queue").json()
     assert len(queue) == 1, "the popup queue still offers the pending item"
+    assert queue[0]["event_type"] == "management.additional_project.requested"
 
 
-def test_finance_approval_resolves_notification() -> None:
-    """Resolution is driven by the real workflow action, not by the popup."""
+def test_fulfilling_the_legacy_request_clears_the_finance_pending_item() -> None:
+    """Pending ends only with the real fulfillment outcome, never from the popup.
 
+    The HTTP fulfillment itself (and the stored ``resolved_at`` written in the
+    same transaction) is asserted in ``test_management_client_bd_workflow``.
+    """
     app, TestingSession, ids = _build()
-    project_id = _seed_pending_finance_approval(TestingSession, owner_id=ids[BD], code="GIS4458")
+    request_id = _seed_pending_legacy_request(
+        TestingSession, requested_by_id=ids[BD], finance_id=ids[FINANCE], code="GIS4458",
+    )
 
     client = _client_for(app, TestingSession, ids[FINANCE])
     assert client.get("/api/notifications/global/pending-count").json()["pending_count"] == 1
+    assert len(client.get("/api/notifications/global/popup-queue").json()) == 1
 
-    from app.modules.operations.schemas import WorkflowFinanceReview
-    from app.modules.operations.workflow_service import finance_review_project
+    from app.modules.management_clients.models import ManagementAdditionalProjectRequest
 
     with TestingSession() as db:
-        finance_review_project(
-            db, actor=db.get(User, ids[FINANCE]), project_id=project_id,
-            payload=WorkflowFinanceReview(decision="approve", feedback="Reviewed"),
-        )
+        request = db.get(ManagementAdditionalProjectRequest, request_id)
+        request.status = "CREATED"
+        request.created_project_id = 13
         db.commit()
 
     assert client.get("/api/notifications/global/pending-count").json()["pending_count"] == 0
     assert client.get("/api/notifications/global/popup-queue").json() == []
-    with TestingSession() as db:
-        row = db.scalar(select(GlobalNotification))
-        assert row.resolved_at is not None
-        assert row.resolution_note == "Finance approve"
 
 
 def test_resolve_never_creates_new_rows() -> None:
