@@ -260,6 +260,8 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
   const [detailError, setDetailError] = useState('')
   const [trackingRefreshedAt, setTrackingRefreshedAt] = useState('')
   const [selectedClientId, setSelectedClientId] = useState<number | null>(null)
+  const [clientLookup, setClientLookup] = useState('')
+  const [showClientHistory, setShowClientHistory] = useState(false)
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [additionalRequests, setAdditionalRequests] = useState<AdditionalProjectRequest[]>([])
@@ -465,6 +467,7 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
       return
     }
     setSelectedClientId(chosen.id)
+    setClientLookup(''); setShowClientHistory(false)
     setSelectedRequestId(requestRow?.id ?? null)
     setProjectType(requestRow?.project_type ?? 'regular')
     setPilotPaymentType(requestRow?.pilot_payment_type ?? 'free')
@@ -1053,7 +1056,26 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
       <div className="mp-dialog-heading"><div><span className="mp-eyebrow">{bdMode ? "BUSINESS DEVELOPMENT" : "FINANCE DEPARTMENT"}</span><h2>Create Management Project</h2><p>Choose a management client, assign department, then save.</p></div><button type="button" className="mp-icon-button" aria-label="Close project form" disabled={busy} onClick={() => setShowCreate(false)}><X size={19}/></button></div>
       <form className="mp-dialog-body" onSubmit={event => void createProject(event)}>
         {(bdMode || legacyRequestsOnly) && error && <div className="operations-alert error" role="alert">{error}</div>}
-        <div className="mp-form-section"><h3>1. Client Information</h3><label className="mp-field"><span>Management Client *</span><select value={selectedClientId ?? ''} disabled={selectedRequestId !== null} onChange={e => { const id = Number(e.target.value); const chosen = data.clients.find(c => c.id === id); setSelectedClientId(id); if (chosen) setProject(prev => ({ ...prev, scope_text: chosen.work_description || prev.scope_text })) }}>{eligibleClients.map(c => <option key={c.id} value={c.id}>{c.client_name}</option>)}</select></label><div className="mp-readonly-pair"><div><span>Client Source</span><strong>{selectedClient.source_person_name}</strong></div><div><span>Client Code</span><strong>{selectedClient.client_code}</strong></div></div></div>
+        <div className="mp-form-section"><h3>1. Client Information</h3>
+          {selectedRequestId === null && <label className="mp-field"><span>Find existing client by name or code</span><input value={clientLookup} onChange={e => setClientLookup(e.target.value)} /></label>}
+          {selectedRequestId === null && clientLookup.trim().length >= 2 && (
+            <div>{eligibleClients.filter(c => (c.client_name + ' ' + c.client_code).toLowerCase().includes(clientLookup.trim().toLowerCase())).map(c =>
+              <button key={c.id} type="button" className="mp-button mp-button-muted" onClick={() => {
+                setSelectedClientId(c.id); setShowClientHistory(true)
+              }}>{c.client_code} · {c.client_name}</button>)}</div>
+          )}
+          <label className="mp-field"><span>Management Client *</span><select value={selectedClientId ?? ''} disabled={selectedRequestId !== null} onChange={e => { const id = Number(e.target.value); const chosen = data.clients.find(c => c.id === id); setSelectedClientId(id); if (chosen) setShowClientHistory(true) }}>{eligibleClients.map(c => <option key={c.id} value={c.id}>{c.client_name}</option>)}</select></label><div className="mp-readonly-pair"><div><span>Client Source</span><strong>{selectedClient.source_person_name}</strong></div><div><span>Client Code</span><strong>{selectedClient.client_code}</strong></div></div>
+          <button type="button" className="mp-button mp-button-muted" onClick={() => setShowClientHistory(v => !v)}>Auto Fill</button>
+          {showClientHistory && <div className="mp-readonly-pair" role="group" aria-label="Existing client found">
+            <div><strong>{selectedClient.client_name}</strong><p>{selectedClient.contact_person_name}</p><p>{selectedClient.address || '—'}</p><p>{selectedClient.client_email || '—'}</p></div>
+            <div><strong>Previous projects</strong><ul>{data.projects.filter(p => p.management_client_id === selectedClient.id).map(p => <li key={p.id}>{p.project_code} · {p.project_name}</li>)}</ul>
+              <button type="button" className="mp-button mp-button-primary" onClick={() => {
+                if (selectedRequestId === null) setProject(prev => ({ ...prev, scope_text: prev.scope_text || selectedClient.work_description || '' }))
+                setShowClientHistory(false)
+              }}>Confirm Auto Fill</button>
+            </div>
+          </div>}
+        </div>
         <div className="mp-form-section"><h3>Project Classification</h3>
           <div className="mp-form-grid">
             <label className="mp-field"><span>Project Type *</span>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { ApiError } from '../../lib/api'
 import {
@@ -20,6 +20,11 @@ import {
   downloadProjectionReport,
   fetchBdOpportunityOptions,
   fetchClientOptions,
+  fetchClientAutofill,
+  fetchExchangeRate,
+  type ClientAutofill,
+  type ClientOption,
+  type ExchangeRate,
   fetchDashboard,
   fetchFinancial,
   fetchHistory,
@@ -65,7 +70,6 @@ const TABS: Array<{ id: Tab; label: string }> = [
 ]
 
 const PM_ROLES = ['ortho', 'lidar', 'survey', 'mobile_mapping', 'laser_scanning', 'civil']
-const BID_ROLES = ['bd', 'bd_employee']
 const REVIEW_ROLES = ['bd', 'management', 'admin', 'software_team']
 const LINK_ROLES = ['bd', 'management', 'admin', 'software_team', 'finance']
 
@@ -280,7 +284,7 @@ function numericOrNull(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-function formPayload(form: FormState): Record<string, unknown> {
+function formPayload(form: FormState, technical: boolean, assign: boolean): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     name: form.name.trim(),
     expected_project_name: form.expected_project_name.trim() || null,
@@ -337,6 +341,12 @@ function formPayload(form: FormState): Record<string, unknown> {
         payment_terms_days: numericOrNull(row.payment_terms_days),
       })),
   }
+  if (!technical) {
+    for (const field of ['expected_start_date', 'expected_end_date', 'expected_delivery_date',
+      'estimated_execution_cost', 'manpower_cost', 'survey_cost', 'equipment_cost',
+      'software_cost', 'travel_logistics_cost', 'subcontracting_cost', 'other_cost', 'manpower']) delete payload[field]
+  }
+  if (!assign) delete payload.project_manager_id
   return payload
 }
 
@@ -344,6 +354,7 @@ export function ProjectionsPage() {
   const { user } = useAuth()
   const role = user?.role || ''
   const isPm = PM_ROLES.includes(role)
+  const isBd = ['bd', 'bd_employee'].includes(role)
   const canReview = REVIEW_ROLES.includes(role)
   const canLink = LINK_ROLES.includes(role)
 
@@ -367,7 +378,18 @@ export function ProjectionsPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState<FormState>(() => emptyForm('ortho'))
-  const [clientOptions, setClientOptions] = useState<Array<{ id: number; client_code: string; client_name: string }>>([])
+  const [editing, setEditing] = useState<BusinessProjection | null>(null)
+  const [initialForm, setInitialForm] = useState<FormState | null>(null)
+  const [clientMatch, setClientMatch] = useState<ClientAutofill | null>(null)
+  const [clientLookupError, setClientLookupError] = useState('')
+  const [rate, setRate] = useState<ExchangeRate | null>(null)
+  const technical = meta?.can_edit_technical === true
+  const canAssign = meta?.can_assign_pm === true
+  const [clientOptions, setClientOptions] = useState<ClientOption[]>([])
+  const [clientResults, setClientResults] = useState<ClientOption[]>([])
+  const [clientSearching, setClientSearching] = useState(false)
+  const [clientSearchEnabled, setClientSearchEnabled] = useState(true)
+  const clientRequest = useRef(0)
   const [bdOptions, setBdOptions] = useState<Array<{ id: number; opportunity_code: string; title: string }>>([])
   const [linkableProjects, setLinkableProjects] = useState<Array<{ id: number; project_code: string; project_name: string }>>([])
   const [linkProjectId, setLinkProjectId] = useState('')
@@ -420,6 +442,14 @@ export function ProjectionsPage() {
   }, [tab, query, includeCompleted, manpowerScenario, historyPeriod])
 
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (tab === 'dashboard') void fetchDashboard(query).then(setDashboard).catch(() => {})
+      if (tab === 'business') void fetchOpportunities(query, search).then(setOpportunities).catch(() => {})
+    }, 60000)
+    return () => window.clearInterval(timer)
+  }, [tab, query, search])
+
+  useEffect(() => {
     if (!formOpen) return
     void run(async () => {
       const [clients, bd] = await Promise.all([fetchClientOptions(), fetchBdOpportunityOptions()])
@@ -428,6 +458,87 @@ export function ProjectionsPage() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formOpen])
+
+  const chooseClient = useCallback(async (option: ClientOption) => {
+    const request = ++clientRequest.current
+    setClientLookupError(''); setClientMatch(null); setClientSearching(true)
+    try {
+      const details = await fetchClientAutofill(option)
+      if (request === clientRequest.current) setClientMatch(details)
+    } catch (exc) {
+      if (request === clientRequest.current) setClientLookupError(errorText(exc))
+    } finally {
+      if (request === clientRequest.current) setClientSearching(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!formOpen || !clientSearchEnabled || form.client_id || form.is_existing_client) return
+    const term = form.client_name.trim()
+    if (term.length < 2) return
+    const request = ++clientRequest.current
+    setClientSearching(true)
+    const timer = window.setTimeout(() => {
+      void fetchClientOptions(term, true).then(r => {
+        if (request !== clientRequest.current) return
+        setClientResults(r.items)
+        const exact = r.items.filter(c => c.client_name.trim().toLowerCase() === term.toLowerCase())
+        if (exact.length === 1) void chooseClient(exact[0])
+        else setClientSearching(false)
+      }).catch(() => {
+        if (request === clientRequest.current) {
+          setClientLookupError('Client search unavailable; edit the client name to retry.')
+          setClientSearching(false)
+        }
+      })
+    }, 300)
+    return () => { window.clearTimeout(timer); ++clientRequest.current }
+  }, [formOpen, form.client_name, form.client_id, form.is_existing_client, clientSearchEnabled, chooseClient])
+
+  useEffect(() => {
+    if (!formOpen) return
+    let alive = true
+    setRate(null)
+    const load = () => {
+      void fetchExchangeRate(form.currency).then(r => { if (alive) setRate(r) })
+        .catch(() => { if (alive) setRate(null) })
+    }
+    load()
+    const timer = window.setInterval(load, 60000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [formOpen, form.currency])
+
+  const resetClientLookup = () => {
+    ++clientRequest.current
+    setClientMatch(null); setClientLookupError(''); setClientResults([]); setClientSearching(false)
+  }
+
+  const closeForm = () => {
+    resetClientLookup(); setFormOpen(false)
+  }
+
+  const startNew = () => {
+    resetClientLookup(); setClientSearchEnabled(true)
+    setEditing(null); setInitialForm(null)
+    setForm(emptyForm(meta?.departments[0]?.code || 'ortho')); setFormOpen(true)
+  }
+
+  const startEdit = (row: BusinessProjection) => {
+    const draft = emptyForm(row.department_code || 'ortho')
+    for (const key of Object.keys(draft) as Array<keyof FormState>) {
+      if (key === 'manpower' || key === 'milestones') continue
+      const val = row[key as keyof BusinessProjection]
+      if (key === 'is_existing_client') { draft.is_existing_client = Boolean(row.client_id || row.is_existing_client); continue }
+      if (typeof val === 'string' || typeof val === 'number') Object.assign(draft, { [key]: String(val) })
+      else if (val === null) Object.assign(draft, { [key]: '' })
+    }
+    for (const [key, val] of Object.entries(row.cost_breakdown || {})) {
+      if (key in draft) Object.assign(draft, { [key]: val == null ? '' : String(val) })
+    }
+    resetClientLookup(); setClientSearchEnabled(false)
+    setEditing(row); setInitialForm(draft); setForm(draft)
+    setSelectedOpportunity(null); setFormOpen(true)
+  }
 
   const openOpportunity = useCallback(async (id: number) => {
     await run(async () => {
@@ -471,16 +582,30 @@ export function ProjectionsPage() {
   }
 
   const submitForm = async () => {
+    if (clientSearching) { setError('Wait for client lookup to finish.'); return }
+    if (clientMatch) { setError('Confirm Auto Fill or cancel the existing client selection.'); return }
     if (!form.name.trim()) {
       setError('Opportunity name is required.')
       return
     }
     await run(async () => {
-      const created = await createOpportunity(formPayload(form))
+      const payload = formPayload(form, technical, canAssign)
+      let created: BusinessProjection
+      if (editing && initialForm) {
+        const original = formPayload(initialForm, technical, canAssign)
+        delete payload.manpower; delete payload.milestones
+        for (const key of Object.keys(payload)) {
+          if (JSON.stringify(payload[key]) === JSON.stringify(original[key])) delete payload[key]
+        }
+        created = Object.keys(payload).length ? await updateOpportunity(editing.id, payload) : editing
+      } else {
+        created = await createOpportunity(payload)
+      }
       setForm(emptyForm(meta?.departments[0]?.code || 'ortho'))
       setFormOpen(false)
       setSelectedOpportunity(created)
-      notify(`Opportunity ${created.opportunity_code} created.`)
+      notify(`Opportunity ${created.opportunity_code} ${editing ? 'updated' : 'created'}.`)
+      setEditing(null); setInitialForm(null); setClientMatch(null)
       setOpportunities(await fetchOpportunities(query, search))
     })
   }
@@ -605,7 +730,7 @@ export function ProjectionsPage() {
         </div>
         <div className="prj-header-actions">
           {meta?.can_register ? (
-            <button className="primary-button" type="button" onClick={() => setFormOpen(true)}>
+            <button className="primary-button" type="button" onClick={startNew}>
               New opportunity
             </button>
           ) : null}
@@ -619,6 +744,7 @@ export function ProjectionsPage() {
 
       <nav className="prj-tabs" aria-label="Projection sections">
         {TABS.filter(item => {
+          if (item.id === 'manpower' && isBd) return false
           if (item.id === 'financial' && !meta?.company_financial_access) return false
           if (item.id === 'payments' && !meta?.company_financial_access) return false
           return true
@@ -790,7 +916,7 @@ export function ProjectionsPage() {
                       <td>{text(row.client_name)}</td>
                       <td>{text(row.department_label)}</td>
                       <td>{row.stage_label || row.stage}</td>
-                      <td>{money(row.expected_value, row.currency)}</td>
+                      <td>{money(row.expected_value, row.currency)}{row.currency !== 'INR' && <small>{money(row.expected_value_inr)} INR</small>}</td>
                       <td>{percent(row.winning_probability)}</td>
                       <td>{money(row.weighted_revenue, row.currency)}</td>
                       <td>{date(row.expected_start_date)}</td>
@@ -918,7 +1044,7 @@ export function ProjectionsPage() {
                     <td>{text(row.department_label)}</td>
                     <td>{row.project_type.replace('_', ' ')}</td>
                     <td>{row.stage_label || row.stage}</td>
-                    <td>{money(row.expected_value, row.currency)}</td>
+                    <td>{money(row.expected_value, row.currency)}{row.currency !== 'INR' && <small>{money(row.expected_value_inr)} INR</small>}</td>
                     <td>{percent(row.winning_probability)}</td>
                     <td>{money(row.weighted_revenue, row.currency)}</td>
                     <td>{date(row.expected_start_date)}</td>
@@ -1182,7 +1308,7 @@ export function ProjectionsPage() {
                       <td><strong>{row.opportunity_code}</strong><small>{row.name}</small></td>
                       <td>{text(row.client_name)}</td>
                       <td>{row.stage_label || row.stage}</td>
-                      <td>{money(row.expected_value, row.currency)}</td>
+                      <td>{money(row.expected_value, row.currency)}{row.currency !== 'INR' && <small>{money(row.expected_value_inr)} INR</small>}</td>
                       <td>{statusLabel(meta, row.status)}</td>
                       <td>{date(row.updated_at)}</td>
                     </tr>
@@ -1250,16 +1376,24 @@ export function ProjectionsPage() {
 
             <section className="prj-drawer-section">
               <h3>Summary</h3>
+              {selectedOpportunity.can_edit && <button type="button" className="prj-secondary"
+                onClick={() => startEdit(selectedOpportunity)}>Edit opportunity</button>}
               <dl className="prj-details">
                 <div><dt>Client</dt><dd>{text(selectedOpportunity.client_name)}</dd></div>
                 <div><dt>Department</dt><dd>{text(selectedOpportunity.department_label)}</dd></div>
                 <div><dt>Type</dt><dd>{selectedOpportunity.project_type.replace('_', ' ')}</dd></div>
                 <div><dt>Stage</dt><dd>{selectedOpportunity.stage_label || selectedOpportunity.stage}</dd></div>
                 <div><dt>Project Manager</dt><dd>{text(selectedOpportunity.project_manager_name)}</dd></div>
-                <div><dt>Expected start</dt><dd>{date(selectedOpportunity.expected_start_date)}</dd></div>
-                <div><dt>Expected end</dt><dd>{date(selectedOpportunity.expected_end_date)}</dd></div>
-                <div><dt>Duration</dt><dd>{selectedOpportunity.estimated_duration_days ?? '—'} days</dd></div>
+                {!isBd && <>
+                  <div><dt>Expected start</dt><dd>{date(selectedOpportunity.expected_start_date)}</dd></div>
+                  <div><dt>Expected end</dt><dd>{date(selectedOpportunity.expected_end_date)}</dd></div>
+                  <div><dt>Expected delivery</dt><dd>{date(selectedOpportunity.expected_delivery_date)}</dd></div>
+                  <div><dt>Duration</dt><dd>{selectedOpportunity.estimated_duration_days ?? '—'} days</dd></div>
+                </>}
                 <div><dt>Expected value</dt><dd>{money(selectedOpportunity.expected_value, selectedOpportunity.currency)}</dd></div>
+                <div><dt>Value in INR</dt><dd>{money(selectedOpportunity.expected_value_inr)} {selectedOpportunity.fx_locked ? '(locked)' : selectedOpportunity.fx_stale ? '(rate unavailable or stale)' : ''}</dd></div>
+                <div><dt>Created by</dt><dd>{text(selectedOpportunity.created_by_name)} ({text(selectedOpportunity.origin_role)})</dd></div>
+                <div><dt>PM estimation</dt><dd>{selectedOpportunity.pm_estimation_completed_at ? 'Completed' : 'Pending'}</dd></div>
                 <div><dt>Execution cost</dt><dd>{money(selectedOpportunity.execution_cost_total, selectedOpportunity.currency)}</dd></div>
                 <div><dt>Expected profit</dt><dd>{money(selectedOpportunity.expected_profit, selectedOpportunity.currency)}</dd></div>
                 <div><dt>Profit margin</dt><dd>{percent(selectedOpportunity.expected_profit_margin)}</dd></div>
@@ -1286,6 +1420,7 @@ export function ProjectionsPage() {
               </div>
             </section>
 
+            {technical && (
             <section className="prj-drawer-section">
               <h3>Manpower requirements</h3>
               <div className="prj-table-wrap">
@@ -1328,6 +1463,7 @@ export function ProjectionsPage() {
                 </div>
               ) : null}
             </section>
+            )}
 
             <section className="prj-drawer-section">
               <h3>Billing and payment milestones</h3>
@@ -1372,12 +1508,12 @@ export function ProjectionsPage() {
                     Submit for review
                   </button>
                 ) : null}
-                {isPm && selectedOpportunity.status === 'submitted' ? (
+                {technical && selectedOpportunity.can_edit && selectedOpportunity.status === 'submitted' ? (
                   <button className="primary-button" type="button" onClick={() => void applyWorkflow('start_pm_estimation')}>
                     Start PM estimation
                   </button>
                 ) : null}
-                {isPm && selectedOpportunity.status === 'pm_estimation' ? (
+                {technical && selectedOpportunity.can_edit && selectedOpportunity.status === 'pm_estimation' ? (
                   <button className="primary-button" type="button" onClick={() => void applyWorkflow('pm_estimation_complete')}>
                     Complete PM estimation
                   </button>
@@ -1575,14 +1711,14 @@ export function ProjectionsPage() {
       ) : null}
 
       {formOpen ? (
-        <div className="prj-drawer-backdrop" onClick={() => setFormOpen(false)}>
+        <div className="prj-drawer-backdrop" onClick={closeForm}>
           <aside className="prj-drawer prj-drawer-wide" onClick={event => event.stopPropagation()}>
             <header className="prj-drawer-head">
               <div>
                 <span className="prj-eyebrow">Business projections</span>
-                <h2>Register an upcoming opportunity</h2>
+                <h2>{editing ? 'Edit opportunity' : 'Register an upcoming opportunity'}</h2>
               </div>
-              <button type="button" className="prj-close" onClick={() => setFormOpen(false)}>×</button>
+              <button type="button" className="prj-close" onClick={closeForm}>×</button>
             </header>
             <div className="prj-form-grid">
               <label className="prj-span-2">
@@ -1602,14 +1738,62 @@ export function ProjectionsPage() {
                 </select></label>
               <label><span>Existing client</span>
                 <select value={form.client_id}
-                  onChange={event => setForm({ ...form, client_id: event.target.value, is_existing_client: Boolean(event.target.value) })}>
-                  <option value="">New / not in Client Master</option>
+                  onChange={event => {
+                    const id = Number(event.target.value)
+                    resetClientLookup()
+                    if (id) {
+                      const option = clientOptions.find(c => c.id === id)
+                      if (option) void chooseClient(option)
+                    } else {
+                      setClientSearchEnabled(false)
+                      setForm(old => ({ ...old, client_id: '', is_existing_client: false }))
+                    }
+                  }}>
+                  <option value="">{form.is_existing_client && !form.client_id ? 'Existing client (previous opportunity)' : 'New / not in Client Master'}</option>
                   {clientOptions.map(option => (
                     <option key={option.id} value={option.id}>{option.client_code} · {option.client_name}</option>
                   ))}
                 </select></label>
               <label><span>Client name</span>
-                <input value={form.client_name} onChange={event => setForm({ ...form, client_name: event.target.value })} /></label>
+                <input value={form.client_name} onChange={event => {
+                  resetClientLookup(); setClientSearchEnabled(true)
+                  setForm(old => ({ ...old, client_name: event.target.value, client_id: '', is_existing_client: false }))
+                }} /></label>
+              {form.is_existing_client && !clientMatch && !clientSearching &&
+                <p className="prj-note prj-span-2" role="status">Existing client selected: {form.client_name}</p>}
+              {clientSearching && <p className="prj-note prj-span-2" role="status">Searching client history…</p>}
+              {!form.is_existing_client && clientSearchEnabled && form.client_name.trim().length >= 2 &&
+                !clientSearching && !clientMatch && !clientLookupError && (
+                <div className="prj-span-2 prj-note" role="status">
+                  {clientResults.length ? 'Existing client matches:' : 'No existing client found. You can continue with a new opportunity.'}
+                  {clientResults.map(c =>
+                    <button type="button" key={`${c.source}-${c.id}`} className="prj-secondary" onClick={() => void chooseClient(c)}>
+                      {c.source === 'master' ? c.client_code : 'Previous opportunity'} · {c.client_name} — Auto Fill
+                    </button>)}
+                </div>
+              )}
+              {clientLookupError && <p className="prj-note prj-span-2" role="alert">{clientLookupError}</p>}
+              {clientMatch && (
+                <div className="prj-span-2 prj-panel" role="group" aria-label="Existing client found">
+                  <h3>Existing client found</h3>
+                  <p>{clientMatch.client_code || 'Previous opportunity'} · {clientMatch.client_name} · {clientMatch.country || '—'}</p>
+                  <p>Client source: {clientMatch.source_person_name || '—'}</p>
+                  <strong>Previous projects</strong>
+                  {clientMatch.projects.length ? <ul>{clientMatch.projects.map(p => <li key={p.id}>{p.project_code} · {p.project_name}</li>)}</ul> : <p>None recorded.</p>}
+                  <strong>Previous opportunities</strong>
+                  {clientMatch.opportunities.length ? <ul>{clientMatch.opportunities.map(p => <li key={p.id}>{p.name} · {p.stage} · {money(p.expected_value, p.currency)}{p.project_location ? ` · ${p.project_location}` : ''}</li>)}</ul> : <p>None recorded.</p>}
+                  <button type="button" className="primary-button" onClick={() => {
+                    const match = clientMatch
+                    // A previous opportunity ID is never a Client Master ID.
+                    if (match.source === 'master') setClientOptions(old => old.some(c => c.id === match.id) ? old : [...old, match])
+                    setForm(old => ({ ...old, client_id: match.source === 'master' ? String(match.id) : '', client_name: match.client_name,
+                      country: match.country || old.country, is_existing_client: true,
+                      client_organization: match.client_organization || match.client_name }))
+                    resetClientLookup(); setClientSearchEnabled(false)
+                  }}>Auto Fill</button>
+                  <button type="button" className="prj-secondary" onClick={() => setClientMatch(null)}>Cancel</button>
+                </div>
+              )}
               <label><span>Country</span>
                 <input value={form.country} onChange={event => setForm({ ...form, country: event.target.value })} /></label>
               <label><span>Location</span>
@@ -1626,14 +1810,18 @@ export function ProjectionsPage() {
                 </select></label>
               <label><span>Opportunity stage</span>
                 <select value={form.stage} onChange={event => setForm({ ...form, stage: event.target.value })}>
-                  {meta?.stages.map(stage => <option key={stage.code} value={stage.code}>{stage.label}</option>)}
+                  {meta?.stages.map(stage => <option key={stage.code} value={stage.code}
+                    disabled={stage.code === 'confirmed' || (!editing?.pm_estimation_completed_at &&
+                      stage.code !== form.stage && ['proposal_preparation','quotation_submitted','negotiation','awaiting_work_order'].includes(stage.code))}>{stage.label}</option>)}
                 </select></label>
-              <label><span>Project Manager</span>
+              {canAssign && <>
+<label><span>Project Manager</span>
                 <select value={form.project_manager_id}
                   onChange={event => setForm({ ...form, project_manager_id: event.target.value })}>
                   <option value="">Not assigned</option>
                   {meta?.project_managers.map(pm => <option key={pm.id} value={pm.id}>{pm.full_name}</option>)}
                 </select></label>
+              </>}
               <label><span>Service type</span>
                 <input value={form.service_type} onChange={event => setForm({ ...form, service_type: event.target.value })} /></label>
               <label><span>Opportunity source</span>
@@ -1642,7 +1830,8 @@ export function ProjectionsPage() {
               <label><span>Expected work order</span>
                 <input type="date" value={form.expected_work_order_date}
                   onChange={event => setForm({ ...form, expected_work_order_date: event.target.value })} /></label>
-              <label><span>Expected start</span>
+              {technical && <>
+<label><span>Expected start</span>
                 <input type="date" value={form.expected_start_date}
                   onChange={event => setForm({ ...form, expected_start_date: event.target.value })} /></label>
               <label><span>Expected end</span>
@@ -1651,14 +1840,22 @@ export function ProjectionsPage() {
               <label><span>Expected delivery</span>
                 <input type="date" value={form.expected_delivery_date}
                   onChange={event => setForm({ ...form, expected_delivery_date: event.target.value })} /></label>
+              </>}
               <label><span>Expected project value</span>
                 <input type="number" min={0} value={form.expected_value}
                   onChange={event => setForm({ ...form, expected_value: event.target.value })} /></label>
               <label><span>Currency</span>
                 <select value={form.currency} onChange={event => setForm({ ...form, currency: event.target.value })}>
-                  {(meta?.currencies || ['INR']).map(code => <option key={code} value={code}>{code}</option>)}
+                  {Array.from(new Set([...(meta?.currencies || ['INR']), form.currency])).map(code => <option key={code} value={code}>{code}</option>)}
                 </select></label>
-              <label><span>Explicit total execution cost</span>
+              <label><span>Expected project value (INR)</span>
+                <input readOnly value={form.expected_value.trim() && rate?.currency === form.currency && rate.rate != null
+                  ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }).format(Number(form.expected_value) * rate.rate) : '—' } />
+                <small>{rate?.stale ? 'Rate unavailable or stale. ' : ''}{rate?.updated_at ? `Updated ${rate.updated_at} UTC` : ''}
+                  {' '}<a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates By Exchange Rate API</a></small>
+              </label>
+              {technical && <>
+<label><span>Explicit total execution cost</span>
                 <input type="number" min={0} value={form.estimated_execution_cost}
                   onChange={event => setForm({ ...form, estimated_execution_cost: event.target.value })} /></label>
               <label><span>Manpower cost</span>
@@ -1682,6 +1879,7 @@ export function ProjectionsPage() {
               <label><span>Other expenses</span>
                 <input type="number" min={0} value={form.other_cost}
                   onChange={event => setForm({ ...form, other_cost: event.target.value })} /></label>
+              </>}
               <label><span>Winning probability (%)</span>
                 <input type="number" min={0} max={100} value={form.winning_probability}
                   onChange={event => setForm({ ...form, winning_probability: event.target.value })} /></label>
@@ -1693,6 +1891,7 @@ export function ProjectionsPage() {
                   onChange={event => setForm({ ...form, scope_of_work: event.target.value })} /></label>
             </div>
 
+            {technical && !editing && (
             <section className="prj-drawer-section">
               <h3>Manpower estimate</h3>
               {form.manpower.map((row, index) => (
@@ -1738,7 +1937,9 @@ export function ProjectionsPage() {
                 Add manpower row
               </button>
             </section>
+            )}
 
+            {!editing && (
             <section className="prj-drawer-section">
               <h3>Billing and payment forecast</h3>
               {form.milestones.map((row, index) => (
@@ -1774,11 +1975,12 @@ export function ProjectionsPage() {
               ))}
               <p className="prj-note">Projected milestones are forecasts. They never create invoices or payments.</p>
             </section>
+            )}
 
             <footer className="prj-drawer-footer">
-              <button className="prj-secondary" type="button" onClick={() => setFormOpen(false)}>Cancel</button>
+              <button className="prj-secondary" type="button" onClick={closeForm}>Cancel</button>
               <button className="primary-button" type="button" onClick={() => void submitForm()}>
-                Save draft
+                {editing ? 'Save changes' : 'Save draft'}
               </button>
             </footer>
           </aside>

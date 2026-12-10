@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,20 @@ def run_startup_schema_migrations(engine: Engine) -> None:
     PostgreSQL advisory transaction lock serializes simultaneous startup workers.
     The engine.begin() transaction rolls back the change if *any* check fails.
     """
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            if inspect(connection).has_table("prj_business_projections"):
+                columns = {c["name"] for c in inspect(connection).get_columns("prj_business_projections")}
+                for name, sql_type in (
+                    ("origin_role", "VARCHAR(30)"),
+                    ("fx_rate_to_inr", "NUMERIC(28,12)"),
+                    ("fx_updated_at", "DATETIME"),
+                    ("fx_locked", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                    ("pm_estimation_completed_at", "DATETIME"),
+                ):
+                    if name not in columns:
+                        connection.execute(text(f"ALTER TABLE prj_business_projections ADD COLUMN {name} {sql_type}"))
+        return
     if engine.dialect.name != "postgresql":
         return
 
@@ -54,6 +68,13 @@ def run_startup_schema_migrations(engine: Engine) -> None:
             connection.execute(text("CREATE INDEX IF NOT EXISTS ix_management_client_intakes_assigned_bd_user_id ON management_client_intakes (assigned_bd_user_id)"))
         if connection.execute(text("SELECT to_regclass('management_project_links')")).scalar_one() is not None:
             connection.execute(text("ALTER TABLE management_project_links ADD COLUMN IF NOT EXISTS bd_managed BOOLEAN NOT NULL DEFAULT FALSE"))
+
+        if connection.execute(text("SELECT to_regclass('prj_business_projections')")).scalar_one() is not None:
+            connection.execute(text("ALTER TABLE prj_business_projections ADD COLUMN IF NOT EXISTS origin_role VARCHAR(30)"))
+            connection.execute(text("ALTER TABLE prj_business_projections ADD COLUMN IF NOT EXISTS fx_rate_to_inr NUMERIC(28,12)"))
+            connection.execute(text("ALTER TABLE prj_business_projections ADD COLUMN IF NOT EXISTS fx_updated_at TIMESTAMP"))
+            connection.execute(text("ALTER TABLE prj_business_projections ADD COLUMN IF NOT EXISTS fx_locked BOOLEAN NOT NULL DEFAULT FALSE"))
+            connection.execute(text("ALTER TABLE prj_business_projections ADD COLUMN IF NOT EXISTS pm_estimation_completed_at TIMESTAMP"))
 
         column = connection.execute(
             text(

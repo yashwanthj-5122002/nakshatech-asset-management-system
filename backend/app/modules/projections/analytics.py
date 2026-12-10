@@ -4,7 +4,7 @@ All values come from real ERP rows: business projections (``prj_*``), confirmed
 ``finance_projects``, operations work/assignment records, invoices, payments and
 approved project expenses. Missing data is reported as unavailable rather than a
 fabricated zero or a guessed date. Amounts are never summed across currencies:
-INR is the consolidated reporting currency and other currencies are listed
+INR is the consolidated reporting currency; available foreign exchange rates are applied
 separately for Finance to convert with the existing FX rules.
 """
 
@@ -45,7 +45,7 @@ from app.modules.operations.models import (
     OrthoWorkPackage,
     ProjectWorkflow,
 )
-from app.modules.projections import service as core
+from app.modules.projections import service as core, exchange_rates
 from app.modules.projections.calculations import (
     PIPELINE_STATUSES as PIPELINE_ACTIVE,
     REVIEW_STATUS_LABELS,
@@ -256,6 +256,9 @@ def _confirmed_value(linked: BusinessProjection | None, profile: OrthoProjectPro
                      baseline: ProjectForecastVersion | None,
                      latest: ProjectForecastVersion | None) -> tuple[Decimal | None, str, str]:
     if linked is not None and linked.expected_value is not None:
+        rate, _, _ = exchange_rates.rate_for_row(linked)
+        if rate is not None:
+            return exchange_rates.convert(linked.expected_value, rate), REPORTING_CURRENCY, "business_projection"
         return money(linked.expected_value), linked.currency or REPORTING_CURRENCY, "business_projection"
     if profile is not None and profile.target_value is not None:
         return money(profile.target_value), REPORTING_CURRENCY, "project_target_value"
@@ -322,6 +325,9 @@ def _project_facts(db: Session, project_ids: list[int]) -> dict[int, dict[str, A
             latest_cost = money(latest.planned_execution_cost)
         elif projection is not None:
             latest_cost = execution_cost(projection)[0]
+            if currency == REPORTING_CURRENCY:
+                rate, _, _ = exchange_rates.rate_for_row(projection)
+                latest_cost = exchange_rates.convert(latest_cost, rate)
         else:
             latest_cost = None
         completed = bool(
@@ -686,6 +692,22 @@ def dashboard(db: Session, *, user: User, role: str, filters) -> dict[str, Any]:
             execution_cost_value=cost_value,
             winning_probability=row.winning_probability,
         )
+        currency = (row.currency or REPORTING_CURRENCY).upper()
+        by_currency[currency]["value"] += summary["expected_value"] or ZERO
+        by_currency[currency]["weighted_revenue"] += summary["weighted_revenue"] or ZERO
+        rate, _, _ = exchange_rates.rate_for_row(row)
+        upcoming_rows.append(core.projection_payload(db, row, financial=financial))
+        entry = stage_totals[row.stage]
+        entry["stage"] = row.stage
+        entry["label"] = STAGE_LABELS.get(row.stage, row.stage)
+        entry["count"] += 1
+        if rate is None:
+            continue
+        summary = financial_summary(
+            expected_value=exchange_rates.convert(row.expected_value, rate),
+            execution_cost_value=exchange_rates.convert(cost_value, rate),
+            winning_probability=row.winning_probability,
+        )
         probability_fraction = (to_decimal(row.winning_probability) or ZERO) / Decimal("100")
         pipeline_cost_value = summary["estimated_execution_cost"] or ZERO
         weighted_probability_cost = money(pipeline_cost_value * probability_fraction)
@@ -699,28 +721,18 @@ def dashboard(db: Session, *, user: User, role: str, filters) -> dict[str, Any]:
         elif filters.scenario == "weighted":
             scenario_revenue += summary["weighted_revenue"] or ZERO
             scenario_cost += weighted_probability_cost
-        currency = (row.currency or REPORTING_CURRENCY).upper()
-        by_currency[currency]["value"] += summary["expected_value"] or ZERO
-        by_currency[currency]["weighted_revenue"] += summary["weighted_revenue"] or ZERO
-        entry = stage_totals[row.stage]
-        entry["stage"] = row.stage
-        entry["label"] = STAGE_LABELS.get(row.stage, row.stage)
-        entry["count"] += 1
         entry["value"] += summary["expected_value"] or ZERO
         entry["weighted"] += summary["weighted_revenue"] or ZERO
-        if currency == REPORTING_CURRENCY:
-            _spread(weighted_revenue_month, summary["weighted_revenue"],
-                    row.expected_start_date, row.expected_end_date, buckets)
-            _spread(weighted_cost_month, weighted_probability_cost,
-                    row.expected_start_date, row.expected_end_date, buckets)
+        _spread(weighted_revenue_month, summary["weighted_revenue"],
+                row.expected_start_date, row.expected_end_date, buckets)
+        _spread(weighted_cost_month, weighted_probability_cost,
+                row.expected_start_date, row.expected_end_date, buckets)
         for milestone in row.milestones:
             if milestone.kind != "payment" or milestone.expected_amount is None:
                 continue
-            weighted_amount = money(to_decimal(milestone.expected_amount) * probability_fraction)
-            if currency == REPORTING_CURRENCY:
-                _spread(pipeline_payments_month, weighted_amount,
-                        milestone.expected_date, milestone.expected_date, buckets)
-        upcoming_rows.append(core.projection_payload(db, row, financial=financial))
+            weighted_amount = money(exchange_rates.convert(milestone.expected_amount, rate) * probability_fraction)
+            _spread(pipeline_payments_month, weighted_amount,
+                    milestone.expected_date, milestone.expected_date, buckets)
 
     project_stmt = _project_query(db, user, role, filters)
     active_models = list(db.scalars(
@@ -990,8 +1002,8 @@ def dashboard(db: Session, *, user: User, role: str, filters) -> dict[str, Any]:
             for currency, values in by_currency.items() if currency != REPORTING_CURRENCY
         ],
         "notes": [
-            "Pipeline totals use INR only; other currencies are listed separately and never added "
-            "without conversion.",
+            "Pipeline totals convert foreign currencies to INR using available rates; unavailable rates are excluded. Original currencies are listed separately.",
+            "Rates By Exchange Rate API (https://www.exchangerate-api.com).",
             "Projected client payments are forecasts, not actual receipts.",
             "Project health flags never change the operational project status.",
         ],
@@ -1028,10 +1040,11 @@ def financial_forecast(db: Session, *, user: User, role: str, filters) -> dict[s
             execution_cost_value=cost_value,
             winning_probability=row.winning_probability,
         )
-        if (row.currency or REPORTING_CURRENCY).upper() == REPORTING_CURRENCY:
-            unconfirmed_value += summary["expected_value"] or ZERO
-            weighted_revenue += summary["weighted_revenue"] or ZERO
-            weighted_cost += (summary["estimated_execution_cost"] or ZERO)
+        rate, _, _ = exchange_rates.rate_for_row(row)
+        if rate is not None:
+            unconfirmed_value += exchange_rates.convert(summary["expected_value"], rate) or ZERO
+            weighted_revenue += exchange_rates.convert(summary["weighted_revenue"], rate) or ZERO
+            weighted_cost += exchange_rates.convert(summary["estimated_execution_cost"], rate) or ZERO
 
     confirmed_value = confirmed_baseline_cost = confirmed_actual_cost = ZERO
     confirmed_remaining = ZERO
@@ -1144,13 +1157,14 @@ def payment_forecast(db: Session, *, user: User, role: str, filters) -> dict[str
     potential_month: dict[str, Decimal] = defaultdict(lambda: ZERO)
     milestones: list[dict[str, Any]] = []
     for row in pipeline:
-        if (row.currency or REPORTING_CURRENCY).upper() != REPORTING_CURRENCY:
+        rate, _, _ = exchange_rates.rate_for_row(row)
+        if rate is None:
             continue
         probability = (to_decimal(row.winning_probability) or ZERO) / Decimal("100")
         for milestone in row.milestones:
             if milestone.expected_amount is None:
                 continue
-            amount = money(milestone.expected_amount) or ZERO
+            amount = exchange_rates.convert(milestone.expected_amount, rate) or ZERO
             key = _bucket_key(milestone.expected_date, buckets)
             if milestone.kind == "payment":
                 if key:
@@ -1693,7 +1707,9 @@ def module_meta(db: Session, *, user: User, role: str) -> dict[str, Any]:
             {"code": "free_pilot", "label": "Free pilot"},
             {"code": "paid_pilot", "label": "Paid pilot"},
         ],
-        "currencies": ["INR", "USD", "EUR", "GBP", "AED"],
+        "currencies": exchange_rates.currencies(),
+        "can_edit_technical": role in core.PM_ESTIMATION_ROLES,
+        "can_assign_pm": role in core.ASSIGN_PM_ROLES,
         "stage_probabilities": config["stage_probabilities"],
         "risk_thresholds": config["risk_thresholds"],
         "project_managers": [

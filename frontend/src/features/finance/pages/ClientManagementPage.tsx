@@ -577,6 +577,11 @@ export function ClientManagementPage() {
             <label className="finance-field"><span>Vendor Code</span><input value={clientForm.vendor_code} onChange={event => setClientForm({...clientForm, vendor_code: event.target.value.toUpperCase()})} placeholder="Example: NV500" /></label>
             <label className="finance-field"><span>Client Type</span><select value={clientForm.client_type} onChange={event => setClientForm({...clientForm, client_type: event.target.value as FinanceClientType})}><option value="client">Client</option><option value="uav">UAV</option></select></label>
             <label className="finance-field"><span>Client Name *</span><input required value={clientForm.client_name} onChange={event => setClientForm({...clientForm, client_name: event.target.value})} /></label>
+            {!editingClientId && clientForm.client_name.trim().length >= 2 && clients.filter(c =>
+              c.client_name.toLowerCase().includes(clientForm.client_name.trim().toLowerCase()) ||
+              c.client_code.toLowerCase() === clientForm.client_name.trim().toLowerCase()
+            ).map(c => <div className="finance-field" key={c.id}><span>Existing Client: {c.client_name} ({c.client_code})</span>
+              <button type="button" className="finance-secondary-button" onClick={() => startEditClient(c)}>Auto Fill existing client</button></div>)}
             <label className="finance-field full"><span>Task / Scope</span><textarea value={clientForm.task} onChange={event => setClientForm({...clientForm, task: event.target.value})} placeholder="Task from the Client Code master sheet" /></label>
             <label className="finance-field"><span>BD Name</span><input value={clientForm.bd_name} onChange={event => setClientForm({...clientForm, bd_name: event.target.value, source_person_name: event.target.value || clientForm.source_person_name})} placeholder="Business Development owner" /></label>
             <label className="finance-field"><span>Client Phone Number</span><input value={clientForm.primary_phone} onChange={event => setClientForm({...clientForm, primary_phone: event.target.value})} /></label>
