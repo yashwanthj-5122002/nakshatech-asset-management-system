@@ -1,3 +1,4 @@
+// BD_DAILY_FULL_ROW_COLOURS
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, CheckCircle2, Clock3, FileText, FolderKanban, Mail, PhoneCall, Plus, RefreshCw, Search, Users, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -5,13 +6,45 @@ import { apiFetch } from '../../lib/api'
 import './bd-daily-dashboard.css'
 
 type Prospect = {
-  id: number; company_name: string; status: string; service_interest: string | null;
+  id: number; company_name: string; status: string; custom_response?: string|null; service_interest: string | null;
   created_at: string; next_followup_date: string | null
 }
 type ActivityRow = {
   id: number; prospect_id: number; company_name: string; service_interest: string | null;
-  channel: string; outcome: string; remarks: string | null; contacted_at: string
+  channel: string; outcome: string; custom_response?: string|null; remarks: string | null; contacted_at: string
 }
+// BD_DAILY_OUTCOME_COLOURS
+const dailyOutcomeLabels: Record<string, string> = {
+  no_response: 'No Response',
+  replied: 'Client Replied',
+  interested: 'Interested',
+  not_interested: 'Not Interested',
+  callback: 'Call Back Later',
+  enquiry: 'Project Enquiry Received',
+  won: 'Won (Unverified)',
+  other: 'Other (Custom Response)',
+}
+
+function DailyOutcomeBadge({ activity }: { activity: ActivityRow }) {
+  const outcome = activity.outcome
+  const known = Object.prototype.hasOwnProperty.call(
+    dailyOutcomeLabels, outcome
+  )
+  const status = known ? outcome : 'unknown'
+
+  const label = outcome === 'other'
+    ? activity.custom_response || dailyOutcomeLabels.other
+    : known
+      ? dailyOutcomeLabels[outcome]
+      : outcome || 'Unknown'
+
+  return (
+    <span className={`bd-daily-outcome bd-daily-outcome--${status}`}>
+      {label}
+    </span>
+  )
+}
+
 type BdProject = Record<string, unknown>
 type Report = { prospects: Prospect[]; activities: ActivityRow[] }
 type Period = 'today' | 'yesterday' | 'week' | 'month' | 'custom'
@@ -125,8 +158,8 @@ export function BDEmployeeDailyDashboard() {
   const matches = (value: string) => !query || value.toLocaleLowerCase().includes(query)
   const prospects = report?.prospects || []
   const activities = report?.activities || []
-  const filteredProspects = useMemo(() => prospects.filter(p => matches(`${p.company_name} ${p.service_interest || ''} ${p.status}`)), [prospects, query])
-  const filteredActivities = useMemo(() => activities.filter(a => matches(`${a.company_name} ${a.service_interest || ''} ${a.channel} ${a.outcome} ${a.remarks || ''}`)), [activities, query])
+  const filteredProspects = useMemo(() => prospects.filter(p => matches(`${p.company_name} ${p.service_interest || ''} ${p.status} ${p.custom_response || ''}`)), [prospects, query])
+  const filteredActivities = useMemo(() => activities.filter(a => matches(`${a.company_name} ${a.service_interest || ''} ${a.channel} ${a.outcome} ${a.custom_response || ''} ${a.remarks || ''}`)), [activities, query])
   const calls = filteredActivities.filter(a => a.channel === 'phone')
   const connectedCalls = calls.filter(a => connectedOutcomes.has(a.outcome))
   const uniqueConnected = connectedCalls.filter((row, index, rows) => rows.findIndex(a => a.prospect_id === row.prospect_id) === index)
@@ -135,7 +168,7 @@ export function BDEmployeeDailyDashboard() {
   const enquiryIds = new Set(matchingEnquiryActivities.map(a => a.prospect_id))
   const inSelectedRange = (stamp: string) => { const day = activityDate(stamp); return !!day && day >= from && day <= to }
   filteredProspects.filter(p => p.status === 'enquiry' && inSelectedRange(p.created_at)).forEach(p => enquiryIds.add(p.id))
-  const enquiries = prospects.filter(p => enquiryIds.has(p.id) && (matches(`${p.company_name} ${p.service_interest || ''} ${p.status}`) || matchingEnquiryActivities.some(a => a.prospect_id === p.id)))
+  const enquiries = prospects.filter(p => enquiryIds.has(p.id) && (matches(`${p.company_name} ${p.service_interest || ''} ${p.status} ${p.custom_response || ''}`) || matchingEnquiryActivities.some(a => a.prospect_id === p.id)))
   const values: Record<Metric, number | null> = {
     calls: calls.length, connected: uniqueConnected.length, meetings: meetings.length,
     enquiries: enquiries.length, quotes: null, projects: null,
@@ -184,8 +217,11 @@ export function BDEmployeeDailyDashboard() {
           <Link className="bd-daily-action-link" to="/bd-employee/business">View verified Business & Total Sell</Link>
         </section>
         <section className="bd-daily-panel bd-daily-activity-panel"><div className="bd-daily-heading"><h3>Activities in Selected Period</h3><Link to="/bd-employee/lead-hub/activities" className="bd-daily-button"><Plus size={15}/> Log Activity</Link></div>
-          {recent.slice(0, 5).map(a => <button key={a.id} type="button" className="bd-daily-timeline-item" onClick={() => setMetric(a.channel === 'meeting' ? 'meetings' : a.channel === 'phone' ? 'calls' : null)}>
-            <span>{showDate(a.contacted_at)}</span><strong>{a.channel} · {a.company_name}</strong><small>{a.remarks || a.outcome}</small>
+          {recent.slice(0, 5).map(a => <button key={a.id} type="button" className={`bd-daily-timeline-item bd-daily-coloured-row bd-daily-row--${a.outcome}`} onClick={() => setMetric(a.channel === 'meeting' ? 'meetings' : a.channel === 'phone' ? 'calls' : null)}>
+            <span>{showDate(a.contacted_at)}</span><strong>{a.channel} · {a.company_name}</strong><div className="bd-daily-outcome-line">
+  <DailyOutcomeBadge activity={a}/>
+</div>
+{a.remarks && <small>{a.remarks}</small>}
           </button>)}
           {recent.length === 0 && <p className="bd-daily-muted">No matching activities were recorded in the selected period.</p>}
         </section>
@@ -199,7 +235,7 @@ export function BDEmployeeDailyDashboard() {
           </div>
         </section>
         <section className="bd-daily-panel"><div className="bd-daily-heading"><h3>Recent Activities</h3><Link to="/bd-employee/lead-hub/activities">View All</Link></div>
-          <div className="bd-daily-table-wrap"><table><thead><tr><th>Date & Time</th><th>Type</th><th>Client / Company</th><th>Details</th><th>Outcome</th><th>Action</th></tr></thead><tbody>{recent.map(a => <tr key={a.id}><td>{showDate(a.contacted_at)}</td><td>{a.channel}</td><td>{a.company_name}</td><td>{a.remarks || '—'}</td><td>{a.outcome}</td><td><Link to={`/bd-employee/lead-hub/activities?prospect=${a.prospect_id}`}>View</Link></td></tr>)}</tbody></table>
+          <div className="bd-daily-table-wrap"><table><thead><tr><th>Date & Time</th><th>Type</th><th>Client / Company</th><th>Discussion Notes</th><th>Outcome</th><th>Action</th></tr></thead><tbody>{recent.map(a => <tr key={a.id} className={`bd-daily-coloured-row bd-daily-row--${a.outcome}`}><td>{showDate(a.contacted_at)}</td><td>{a.channel}</td><td>{a.company_name}</td><td>{a.remarks || '—'}</td><td><DailyOutcomeBadge activity={a}/></td><td><Link to={`/bd-employee/lead-hub/activities?prospect=${a.prospect_id}`}>View</Link></td></tr>)}</tbody></table>
             {recent.length === 0 && <p className="bd-daily-muted">No records match the selected date and search.</p>}
           </div>
         </section>
@@ -216,8 +252,8 @@ export function BDEmployeeDailyDashboard() {
         <p className="bd-daily-muted">{from} to {to} · Searched records from your account only</p>
         {metric === 'quotes' || metric === 'projects' ? <><p className="bd-daily-muted">{metric === 'quotes' ? 'The quotation total needs a verified estimate history for this employee.' : 'Confirmed project conversion requires an authorized purchase order or work-order record.'} No count will be guessed from other project statuses.</p>
           <Link className="bd-daily-action-link" to={metric === 'quotes' ? '/bd-employee/commercial' : '/bd-employee/projects'} onClick={() => setMetric(null)}>Open original {metric === 'quotes' ? 'commercial' : 'project'} records</Link></>
-          : metric === 'enquiries' ? <div className="bd-daily-table-wrap"><table><thead><tr><th>Prospect</th><th>Service</th><th>Current stage</th><th>Action</th></tr></thead><tbody>{enquiries.map(p => <tr key={p.id}><td>{p.company_name}</td><td>{p.service_interest || '—'}</td><td>{p.status}</td><td><Link to={`/bd-employee/lead-hub/prospects?prospect=${p.id}`} onClick={() => setMetric(null)}>View full details</Link></td></tr>)}</tbody></table></div>
-          : <div className="bd-daily-table-wrap"><table><thead><tr><th>Date & Time</th><th>Client</th><th>Outcome</th><th>Discussion</th><th>Action</th></tr></thead><tbody>{detailActivities.map(a => <tr key={a.id}><td>{showDate(a.contacted_at)}</td><td>{a.company_name}</td><td>{a.outcome}</td><td>{a.remarks || '—'}</td><td><Link to={`/bd-employee/lead-hub/activities?prospect=${a.prospect_id}`} onClick={() => setMetric(null)}>View full details</Link></td></tr>)}</tbody></table></div>}
+          : metric === 'enquiries' ? <div className="bd-daily-table-wrap"><table><thead><tr><th>Prospect</th><th>Service</th><th>Current stage</th><th>Action</th></tr></thead><tbody>{enquiries.map(p => <tr key={p.id}><td>{p.company_name}</td><td>{p.service_interest || '—'}</td><td>{p.status==='other' ? p.custom_response || p.status : p.status}</td><td><Link to={`/bd-employee/lead-hub/prospects?prospect=${p.id}`} onClick={() => setMetric(null)}>View full details</Link></td></tr>)}</tbody></table></div>
+          : <div className="bd-daily-table-wrap"><table><thead><tr><th>Date & Time</th><th>Client</th><th>Outcome</th><th>Discussion</th><th>Action</th></tr></thead><tbody>{detailActivities.map(a => <tr key={a.id} className={`bd-daily-coloured-row bd-daily-row--${a.outcome}`}><td>{showDate(a.contacted_at)}</td><td>{a.company_name}</td><td><DailyOutcomeBadge activity={a}/></td><td>{a.remarks || '—'}</td><td><Link to={`/bd-employee/lead-hub/activities?prospect=${a.prospect_id}`} onClick={() => setMetric(null)}>View full details</Link></td></tr>)}</tbody></table></div>}
         {metric !== 'quotes' && metric !== 'projects' && (metric === 'enquiries' ? enquiries.length : detailActivities.length) === 0 && <p className="bd-daily-muted">No matching records for the selected date and search.</p>}
       </section>
     </div>}

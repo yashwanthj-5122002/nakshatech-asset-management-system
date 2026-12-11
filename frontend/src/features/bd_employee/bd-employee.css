@@ -68,3 +68,319 @@
 .app-shell.bde-shell .bde-record-switch button:hover{border-color:#6b9ccc;background:#f2f7fd}
 .app-shell.bde-shell .bde-record-switch button.active{background:#0c64b2;color:#fff;border-color:#0c64b2}
 .app-shell.bde-shell .bde-record-switch button:focus-visible{outline:3px solid #9bcafb;outline-offset:2px}
+
+/* Communication History callback colour */
+.bde-history .bde-status--callback{background:#f3e8ff;color:#7e22ce}
+.bde-status--other{background:#e0e7ff;color:#4338ca;white-space:normal;overflow-wrap:anywhere;text-transform:none}
+
+/* BDE_FOLLOWUP_FULL_ROW_COLOURS */
+
+.bde-followup-coloured .bde-table tbody tr {
+    --followup-bg: #f2f3f6;
+    --followup-text: #1e293b;
+    --followup-status: #475569;
+}
+
+/* Interested and Won */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--interested),
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--won) {
+    --followup-bg: #e5f7ed;
+    --followup-status: #166534;
+}
+
+/* New Prospect and No Response */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--new),
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--no_response) {
+    --followup-bg: #f2f3f6;
+    --followup-status: #475569;
+}
+
+/* Contacted and Replied */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--contacted),
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--replied) {
+    --followup-bg: #eaf1fb;
+    --followup-status: #1e40af;
+}
+
+/* Not Interested */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--not_interested) {
+    --followup-bg: #fce9e9;
+    --followup-status: #991b1b;
+}
+
+/* Project Enquiry */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--enquiry) {
+    --followup-bg: #fff1df;
+    --followup-status: #92400e;
+}
+
+/* Call Back Later */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--callback) {
+    --followup-bg: #f3e8ff;
+    --followup-status: #6b21a8;
+}
+
+/* Custom Response */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--other) {
+    --followup-bg: #e0e7ff;
+    --followup-status: #3730a3;
+}
+
+/* Apply colour across the entire row */
+
+.bde-followup-coloured .bde-table tbody tr,
+.bde-followup-coloured .bde-table tbody tr > td {
+    background-color: var(--followup-bg) !important;
+    color: var(--followup-text) !important;
+}
+
+.bde-followup-coloured .bde-table tbody td {
+    border-bottom: 1px solid rgba(51, 65, 85, 0.12);
+}
+
+/* Company and contact text readability */
+
+.bde-followup-coloured .bde-table td strong {
+    color: #1e293b !important;
+    font-weight: 700;
+}
+
+.bde-followup-coloured .bde-table td small {
+    color: #475569 !important;
+}
+
+/* Remove individual rounded status badges */
+
+.bde-followup-coloured .bde-table .bde-status {
+    background: transparent !important;
+    color: var(--followup-status) !important;
+    border-radius: 0;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-transform: none;
+}
+
+/* Keep action buttons clearly visible */
+
+.bde-followup-coloured .bde-text-button,
+.bde-followup-coloured .bde-convert-mini {
+    color: #1d4ed8 !important;
+    font-weight: 700;
+}
+
+.bde-followup-coloured .bde-text-button:hover {
+    text-decoration: underline;
+}
+
+.bde-followup-coloured button:focus-visible,
+.bde-followup-coloured a:focus-visible {
+    outline: 2px solid #1d4ed8;
+    outline-offset: 2px;
+}
+
+/* END BDE_FOLLOWUP_FULL_ROW_COLOURS */
+
+/* BDE_HISTORY_FULL_ROW_COLOURS */
+
+.bde-history .bde-history-row {
+    --history-bg: #f2f3f6;
+    --history-status: #475569;
+}
+
+/* Interested and Won */
+
+.bde-history .bde-history-row--interested,
+.bde-history .bde-history-row--won {
+    --history-bg: #e5f7ed;
+    --history-status: #166534;
+}
+
+/* Not Interested */
+
+.bde-history .bde-history-row--not_interested {
+    --history-bg: #fce9e9;
+    --history-status: #991b1b;
+}
+
+/* No Response */
+
+.bde-history .bde-history-row--no_response {
+    --history-bg: #f2f3f6;
+    --history-status: #475569;
+}
+
+/* Client Replied */
+
+.bde-history .bde-history-row--replied {
+    --history-bg: #eaf1fb;
+    --history-status: #1e40af;
+}
+
+/* Call Back Later */
+
+.bde-history .bde-history-row--callback {
+    --history-bg: #f3e8ff;
+    --history-status: #6b21a8;
+}
+
+/* Project Enquiry */
+
+.bde-history .bde-history-row--enquiry {
+    --history-bg: #fff1df;
+    --history-status: #92400e;
+}
+
+/* Custom Response */
+
+.bde-history .bde-history-row--other {
+    --history-bg: #e0e7ff;
+    --history-status: #3730a3;
+}
+
+/* Full communication record background */
+
+.bde-history li.bde-history-row {
+    background-color: var(--history-bg) !important;
+    color: #1e293b !important;
+    padding: 12px 14px;
+    margin-bottom: 6px;
+    border-radius: 6px;
+    border-bottom: 1px solid rgba(51, 65, 85, 0.12);
+}
+
+/* Channel name */
+
+.bde-history li.bde-history-row strong {
+    color: #1e293b !important;
+    font-weight: 700;
+}
+
+/* Remove separate rounded badge */
+
+.bde-history li.bde-history-row .bde-status {
+    background: transparent !important;
+    color: var(--history-status) !important;
+    border-radius: 0;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-transform: none;
+}
+
+/* Date and time */
+
+.bde-history li.bde-history-row small {
+    color: #475569 !important;
+    font-size: 12px;
+    margin-top: 5px;
+}
+
+/* Discussion notes */
+
+.bde-history li.bde-history-row p {
+    color: #334155 !important;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+/* END BDE_HISTORY_FULL_ROW_COLOURS */
+
+/* BDE_SHARED_DARK_ROW_COLOURS */
+
+.bde-followup-coloured .bde-table tbody tr {
+    --followup-bg: #d5dae1;
+    --followup-text: #172334;
+    --followup-status: #334155;
+}
+
+/* Interested and Won */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--interested),
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--won) {
+    --followup-bg: #b9ddc7;
+    --followup-status: #14532d;
+}
+
+/* New Prospect */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--new) {
+    --followup-bg: #d5dae1;
+    --followup-status: #334155;
+}
+
+/* No Response */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--no_response) {
+    --followup-bg: #d1d5db;
+    --followup-status: #374151;
+}
+
+/* Contacted and Replied */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--contacted),
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--replied) {
+    --followup-bg: #c1d6ec;
+    --followup-status: #173b70;
+}
+
+/* Not Interested */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--not_interested) {
+    --followup-bg: #ebc3c3;
+    --followup-status: #7f1d1d;
+}
+
+/* Call Back Later */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--callback) {
+    --followup-bg: #d9c6eb;
+    --followup-status: #581c87;
+}
+
+/* Project Enquiry */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--enquiry) {
+    --followup-bg: #ead4ad;
+    --followup-status: #78350f;
+}
+
+/* Custom Response */
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--other) {
+    --followup-bg: #c5c9ed;
+    --followup-status: #312e81;
+}
+
+/* Keep company and contact text readable */
+
+.bde-followup-coloured .bde-table td strong {
+    color: #172334 !important;
+}
+
+.bde-followup-coloured .bde-table td small {
+    color: #334155 !important;
+}
+
+/* Keep action buttons readable */
+
+.bde-followup-coloured .bde-text-button,
+.bde-followup-coloured .bde-convert-mini {
+    color: #17468c !important;
+}
+
+/* END BDE_SHARED_DARK_ROW_COLOURS */

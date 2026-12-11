@@ -22,9 +22,9 @@ from app.modules.bd_employee.models import BdEmployeeContactActivity, BdEmployee
 router = APIRouter(prefix="/bd-employee", tags=["BD Employee Workspace"])
 
 LeadSource = Literal["linkedin", "google", "email", "phone", "referral", "website", "other"]
-LeadStatus = Literal["new", "contacted", "no_response", "replied", "interested", "not_interested", "enquiry", "won"]
+LeadStatus = Literal["new", "contacted", "no_response", "replied", "interested", "not_interested", "enquiry", "won", "other"]
 ContactChannel = Literal["linkedin", "email", "phone", "whatsapp", "meeting", "other"]
-ContactOutcome = Literal["no_response", "replied", "interested", "not_interested", "callback", "enquiry", "won"]
+ContactOutcome = Literal["no_response", "replied", "interested", "not_interested", "callback", "enquiry", "won", "other"]
 
 
 class ProspectInput(BaseModel):
@@ -57,6 +57,7 @@ class ProspectUpdate(BaseModel):
 class ActivityInput(BaseModel):
     channel: ContactChannel
     outcome: ContactOutcome
+    custom_response: str | None = Field(default=None, max_length=100)
     remarks: str | None = Field(default=None, max_length=4000)
     next_followup_date: date | None = None
 
@@ -86,6 +87,7 @@ def _as_prospect(row: BdEmployeeProspect) -> dict:
         "contact_person": row.contact_person, "contact_email": row.contact_email,
         "contact_phone": row.contact_phone, "source": row.source,
         "service_interest": row.service_interest, "status": row.status,
+        "custom_response": row.custom_response,
         "notes": row.notes, "next_followup_date": row.next_followup_date,
         "created_at": row.created_at, "updated_at": row.updated_at,
     }
@@ -269,6 +271,13 @@ def update_prospect(
                                    payload.confirm_company_duplicate, record)
         if "contact_email" in values:
             values["contact_email"] = _email_key(values["contact_email"]) or None
+    if "status" in values:
+        if values["status"] is None:
+            raise HTTPException(422, "Status cannot be empty.")
+        if values["status"] == "other" and (record.status != "other" or not record.custom_response):
+            raise HTTPException(422, "Log a custom contact response to select Other.")
+        if values["status"] != "other":
+            record.custom_response = None
     for name, value in values.items():
         setattr(record, name, value)
     _commit_prospect(db)
@@ -287,6 +296,7 @@ def contact_history(
     ).order_by(BdEmployeeContactActivity.contacted_at.desc(), BdEmployeeContactActivity.id.desc())).all()
     return {"items": [{
         "id": event.id, "channel": event.channel, "outcome": event.outcome,
+        "custom_response": event.custom_response,
         "remarks": event.remarks, "contacted_at": event.contacted_at,
     } for event in events]}
 
@@ -297,23 +307,30 @@ def log_contact(
     db: Session = Depends(get_db), owner_id: int = Depends(_employee),
 ) -> dict:
     record = _own(db, owner_id, prospect_id, lock=True)
+    custom_response = (payload.custom_response or "").strip()
+    if payload.outcome == "other" and not custom_response:
+        raise HTTPException(422, "Enter a custom response.")
+    if payload.outcome != "other" and custom_response:
+        raise HTTPException(422, "Custom response is only allowed for Other.")
     state_map = {
         "no_response": "no_response", "replied": "replied", "interested": "interested",
         "not_interested": "not_interested", "callback": "contacted",
-        "enquiry": "enquiry", "won": "won",
+        "enquiry": "enquiry", "won": "won", "other": "other",
     }
     event = BdEmployeeContactActivity(
         prospect_id=record.id, owner_user_id=owner_id,
         channel=payload.channel, outcome=payload.outcome,
         remarks=payload.remarks,
+        custom_response=custom_response if payload.outcome == "other" else None,
     )
     db.add(event)
     record.status = state_map[payload.outcome]
+    record.custom_response = event.custom_response
     if "next_followup_date" in payload.model_fields_set:
         record.next_followup_date = payload.next_followup_date
     db.commit()
     db.refresh(event)
-    return {"id": event.id, "status": record.status, "contacted_at": event.contacted_at}
+    return {"id": event.id, "status": record.status, "custom_response": record.custom_response, "contacted_at": event.contacted_at}
 
 
 # Read-only employee activity report. The identity and source of all records are
@@ -366,6 +383,7 @@ def employee_activity_report(
                 "service_interest": prospect.service_interest,
                 "channel": activity.channel,
                 "outcome": activity.outcome,
+                "custom_response": activity.custom_response,
                 "remarks": activity.remarks,
                 "contacted_at": activity.contacted_at,
             }

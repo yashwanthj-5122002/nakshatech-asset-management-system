@@ -26,6 +26,7 @@ class BdEmployeeProspect(Base):
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="other")
     service_interest: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="new")
+    custom_response: Mapped[str | None] = mapped_column(String(100), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_followup_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
@@ -41,6 +42,7 @@ class BdEmployeeContactActivity(Base):
     owner_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     channel: Mapped[str] = mapped_column(String(30), nullable=False)
     outcome: Mapped[str] = mapped_column(String(30), nullable=False)
+    custom_response: Mapped[str | None] = mapped_column(String(100), nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
     contacted_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 

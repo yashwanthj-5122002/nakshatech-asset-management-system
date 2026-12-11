@@ -63,6 +63,7 @@ from app.modules.hrms.router import router as hrms_router
 from app.modules.operations import models as operations_models  # noqa: F401
 from app.modules.operations.router import router as operations_router
 from app.modules.bd_employee.router import router as bd_employee_router
+from app.modules.bd_employee.custom_response_migration import ensure_bd_custom_response_schema
 from app.modules.bd_employee.manager_router import router as bd_my_team_router
 from app.modules.operations.production_schema_compat import ensure_production_tracking_schema_compatibility
 from app.modules.operations.lifecycle_schema_compat import ensure_lifecycle_billing_schema_compatibility
@@ -456,6 +457,7 @@ def initialize_application() -> None:
         Base.metadata.create_all(bind=engine)
         ensure_schema_compatibility()
         run_startup_schema_migrations(engine)
+        ensure_bd_custom_response_schema(engine)
         ensure_production_tracking_schema_compatibility()
         ensure_finance_v2_schema_compatibility()
         ensure_business_schema_compatibility()
