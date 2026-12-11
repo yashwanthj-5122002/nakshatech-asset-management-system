@@ -34,6 +34,21 @@ def _classify_precision(precision: int | None, scale: int | None) -> str:
     )
 
 
+def _migrate_login_security(connection) -> None:
+    # raiseerr=False: contract fakes for other migrations are not inspectable.
+    inspector = inspect(connection, raiseerr=False)
+    if inspector is None or not inspector.has_table("users"):
+        return
+    columns = {column["name"] for column in inspector.get_columns("users")}
+    for name, sql_type in (
+        ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("locked_until", "TIMESTAMP"),
+        ("password_locked_at", "TIMESTAMP"),
+    ):
+        if name not in columns:
+            connection.execute(text(f"ALTER TABLE users ADD COLUMN {name} {sql_type}"))
+
+
 def run_startup_schema_migrations(engine: Engine) -> None:
     """Migrate a supported PostgreSQL schema once; safe to call per process.
 
@@ -42,6 +57,7 @@ def run_startup_schema_migrations(engine: Engine) -> None:
     """
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
+            _migrate_login_security(connection)
             if inspect(connection).has_table("prj_business_projections"):
                 columns = {c["name"] for c in inspect(connection).get_columns("prj_business_projections")}
                 for name, sql_type in (
@@ -62,6 +78,7 @@ def run_startup_schema_migrations(engine: Engine) -> None:
         connection.execute(text("SET LOCAL lock_timeout = '15s'"))
         connection.execute(text("SET LOCAL statement_timeout = '120s'"))
         connection.execute(text("SELECT pg_advisory_xact_lock(20261125, 209)"))
+        _migrate_login_security(connection)
 
         if connection.execute(text("SELECT to_regclass('management_client_intakes')")).scalar_one() is not None:
             connection.execute(text("ALTER TABLE management_client_intakes ADD COLUMN IF NOT EXISTS assigned_bd_user_id INTEGER REFERENCES users(id) ON DELETE RESTRICT"))

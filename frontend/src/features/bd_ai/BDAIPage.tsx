@@ -373,7 +373,7 @@ function BDAIWorkspace({
             <span className="bd-ai-eyebrow">
               BUSINESS DEVELOPMENT · CLIENT INTELLIGENCE
             </span>
-            <h1>BD AI</h1>
+            <h1>Analytical AI</h1>
           </div>
         </div>
 
@@ -598,7 +598,7 @@ function BDAIWorkspace({
           </div>
 
           <div className="bd-ai-message">
-            <strong>BD AI</strong>
+            <strong>Analytical AI</strong>
 
             <p>
               {currentQuestion ||

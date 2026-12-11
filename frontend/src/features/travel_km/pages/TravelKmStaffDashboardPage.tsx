@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { StatCard } from '../../../components/StatCard'
 import { useAuth } from '../../../context/AuthContext'
+import { useDashboardGreeting } from '../../../hooks/useDashboardGreeting'
 import { apiFetch, downloadFile } from '../../../lib/api'
 import type { TravelKmClaim, TravelKmDashboard } from '../travel-km-types'
 import { km, money, statusTone, travelStatusLabels } from '../travel-km-utils'
@@ -11,6 +12,7 @@ import '../travel-km.css'
 
 export function TravelKmStaffDashboardPage() {
   const { user } = useAuth()
+  const greeting = useDashboardGreeting()
   const [dashboard, setDashboard] = useState<TravelKmDashboard | null>(null)
   const [claims, setClaims] = useState<TravelKmClaim[]>([])
   const [status, setStatus] = useState('')
@@ -36,14 +38,13 @@ export function TravelKmStaffDashboardPage() {
     return claims.filter(item => [item.claim_code, item.employee_name, item.employee_email, item.department, item.project_code, item.project_name, item.client_name, item.purpose_description].some(value => String(value || '').toLowerCase().includes(q)))
   }, [claims, search])
 
-  const title = user?.role === 'management' ? 'Management Travel Oversight' : user?.role === 'admin' ? 'Admin Travel Verification' : user?.role === 'hr' ? 'HR Travel Verification' : 'Finance Travel Approvals'
   const eyebrow = user?.role === 'management' ? 'MANAGEMENT · READ-ONLY VISIBILITY' : `${String(user?.role || '').toUpperCase()} · EMPLOYEE TRAVEL & KM`
   const description = user?.role === 'management'
     ? 'Visual oversight of every Employee → Admin → HR → Finance movement, travel KM, geo-evidence verification, final approval and monthly-salary inclusion status.'
     : 'Review project travel claims at your assigned approval stage while preserving the full workflow and audit history.'
 
   return <div className="travel-km-page">
-    <DashboardHeader variant="ops" icon={Route} eyebrow={eyebrow} title={title} description={description} actions={<button className="travel-km-secondary" onClick={() => void downloadFile('/travel-km/reports.xlsx', 'NakshaTech Employee Travel KM Report.xlsx')}><Download size={16}/> Download Excel Report</button>} summary={<>
+    <DashboardHeader variant="ops" icon={Route} eyebrow={eyebrow} title={greeting} description={description} actions={<button className="travel-km-secondary" onClick={() => void downloadFile('/travel-km/reports.xlsx', 'NakshaTech Employee Travel KM Report.xlsx')}><Download size={16}/> Download Excel Report</button>} summary={<>
       <StatCard icon={ShieldCheck} label="Pending Admin" value={dashboard?.pending_admin || 0} tone="orange" note="Submitted employee claims"/>
       <StatCard icon={ShieldCheck} label="Pending HR" value={dashboard?.pending_hr || 0} tone="orange" note="Admin-verified claims"/>
       <StatCard icon={ShieldCheck} label="Pending Finance" value={dashboard?.pending_finance || 0} tone="orange" note="HR-approved claims"/>

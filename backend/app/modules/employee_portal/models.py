@@ -34,6 +34,14 @@ class UserBranchAccess(Base):
     branch: Mapped[Branch] = relationship()
 
 
+class AuthRateLimit(Base):
+    __tablename__ = "auth_rate_limits"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempts: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class EmailOTPChallenge(Base):
     __tablename__ = "email_otp_challenges"
 

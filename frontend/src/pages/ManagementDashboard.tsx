@@ -35,6 +35,7 @@ import { DashboardHeader } from '../components/DashboardHeader'
 import { StatCard } from '../components/StatCard'
 import { useAuth } from '../context/AuthContext'
 import { useITMonthUrl } from '../context/ITMonthContext'
+import { useDashboardGreeting } from '../hooks/useDashboardGreeting'
 import { apiFetch } from '../lib/api'
 import { monthLabel } from '../lib/itMonth'
 import type { LifecycleDashboardSummary } from '../features/operations/lifecycle-types'
@@ -300,6 +301,7 @@ function MiniTrendChart({ data, height = 100 }: { data: { label: string; value: 
 export function ManagementDashboard() {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
+  const greeting = useDashboardGreeting()
   const { selectedMonth } = useITMonthUrl()
   const [data, setData] = useState<ExecutiveDashboardData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -394,7 +396,7 @@ export function ManagementDashboard() {
         variant="ops"
         icon={Activity}
         eyebrow="EXECUTIVE COMMAND CENTER"
-        title="Management Dashboard"
+        title={greeting}
         description={`Business overview for ${monthLabel(selectedMonth)}. Revenue, projects, billing, lifecycle and operations at a glance.`}
         actions={<>
           <button className="secondary-button" type="button" onClick={loadDashboard}><RefreshCcw size={17} /> Refresh</button>

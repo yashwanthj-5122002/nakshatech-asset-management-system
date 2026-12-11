@@ -6,10 +6,12 @@ import { DonutChart, HorizontalBars } from '../../../components/Charts'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { DroneMap } from '../../../components/DroneMap'
 import { StatCard } from '../../../components/StatCard'
+import { useDashboardGreeting } from '../../../hooks/useDashboardGreeting'
 import { apiFetch } from '../../../lib/api'
 import type { DroneDashboardData } from '../../../types'
 
 export function DroneDashboardPage() {
+  const greeting = useDashboardGreeting()
   const [data, setData] = useState<DroneDashboardData | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -34,7 +36,7 @@ export function DroneDashboardPage() {
         variant="ops"
         icon={Drone}
         eyebrow="DRONE & SURVEY OPERATIONS"
-        title="Drone Asset Management"
+        title={greeting}
         description="Permanent equipment master, Trinity kits, project custody, workbook reconciliation and honest telemetry status—kept fully separate from IT assets."
         actions={<>
           <button className="secondary-button" onClick={() => void load()}><RefreshCw size={17} /> Refresh</button>

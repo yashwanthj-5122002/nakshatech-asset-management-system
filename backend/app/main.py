@@ -4,7 +4,10 @@ from pathlib import Path
 import threading
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import inspect, text
@@ -117,7 +120,9 @@ def ensure_schema_compatibility() -> None:
             connection.execute(text("UPDATE users SET token_version = 0 WHERE token_version IS NULL"))
             connection.execute(text("UPDATE users SET mfa_required = FALSE WHERE mfa_required IS NULL"))
             connection.execute(text("UPDATE users SET must_change_password = FALSE WHERE must_change_password IS NULL"))
-            connection.execute(text("UPDATE users SET email_verified = TRUE WHERE email_verified IS NULL OR email_verified = FALSE"))
+            if "email_verified" not in existing:
+                # Preserve the existing migration for legacy corporate accounts.
+                connection.execute(text("UPDATE users SET email_verified = TRUE"))
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_employee_id ON users (employee_id)"))
 
     inspector = inspect(engine)
@@ -574,6 +579,23 @@ app = FastAPI(
     redoc_url=settings.redoc_url,
     lifespan=with_policy_lifespan(lifespan),
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validate_request_without_echoing_auth_secrets(request: Request, exc: RequestValidationError):
+    route = request.scope.get("route")
+    path = getattr(route, "path", "") or request.url.path
+    if "/auth/" in path:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": [
+                {"loc": error["loc"], "msg": error["msg"], "type": error["type"]}
+                for error in exc.errors()
+            ]},
+        )
+    return await request_validation_exception_handler(request, exc)
+
+
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,

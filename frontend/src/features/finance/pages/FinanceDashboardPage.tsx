@@ -34,6 +34,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { useAuth } from '../../../context/AuthContext'
+import { useDashboardGreeting } from '../../../hooks/useDashboardGreeting'
 import { apiFetch } from '../../../lib/api'
 import type { FinanceBreakdownItem, FinanceDashboard } from '../../../types'
 import { financeClaimTypeLabels, financeStatusLabels, financeStatusTone, formatInr } from '../finance-utils'
@@ -251,6 +252,7 @@ function TrendChart({ data, height = 130 }: { data: { label: string; billing: nu
 
 export function FinanceDashboardPage() {
   const { user } = useAuth()
+  const greeting = useDashboardGreeting()
   const [searchParams] = useSearchParams()
   const requestedProjectId = Number(searchParams.get('project') || 0) || null
   const [data, setData] = useState<FinanceDashboard | null>(null)
@@ -412,7 +414,7 @@ export function FinanceDashboardPage() {
         variant="workbench"
         icon={ReceiptIndianRupee}
         eyebrow="FINANCE & OPERATIONS OVERSIGHT"
-        title={user?.role === 'management' ? 'Finance & Project Oversight' : 'Finance Dashboard'}
+        title={greeting}
         description={
           user?.role === 'finance'
             ? 'Review and approve BD project submissions, lock commercial baselines, track cash flow and billing realization, and authorize project closure.'

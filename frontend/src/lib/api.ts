@@ -83,18 +83,27 @@ export const SESSION_EXPIRED_NOTICE_KEY = 'asset_session_expired'
 export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Sign in again.'
 
 /** Expiry time of a JWT in milliseconds, or null when it cannot be read. */
-export function tokenExpiresAt(token: string | null): number | null {
+function tokenClaims(token: string | null): { exp?: unknown; sid?: unknown } | null {
   if (!token) return null
   const payloadPart = token.split('.')[1]
   if (!payloadPart) return null
   try {
     const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/')
     const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
-    const payload = JSON.parse(atob(padded)) as { exp?: unknown }
-    return typeof payload.exp === 'number' ? payload.exp * 1000 : null
+    return JSON.parse(atob(padded)) as { exp?: unknown; sid?: unknown }
   } catch {
     return null
   }
+}
+
+export function tokenExpiresAt(token: string | null): number | null {
+  const exp = tokenClaims(token)?.exp
+  return typeof exp === 'number' ? exp * 1000 : null
+}
+
+export function tokenSessionId(token: string | null): number | null {
+  const sid = tokenClaims(token)?.sid
+  return typeof sid === 'number' ? sid : null
 }
 
 export function isSessionExpired(token: string | null): boolean {
@@ -105,7 +114,8 @@ export function isSessionExpired(token: string | null): boolean {
 function notifyExpiredSession(status: number, requestToken: string | null, path: string): void {
   // Wrong credentials on login/setup pages are not an expired ERP session.
   // Ignore stale 401 responses from a previous account after a new login.
-  if (status !== 401 || !requestToken || path.startsWith('/auth/') || getToken() !== requestToken) return
+  const publicAuth = /^\/auth\/(login$|register\/|forgot-password\/|mfa\/|(?:management|privileged)\/complete-setup$)/
+  if (status !== 401 || !requestToken || publicAuth.test(path) || getToken() !== requestToken) return
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
 }
 

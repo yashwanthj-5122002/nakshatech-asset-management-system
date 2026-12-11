@@ -153,7 +153,7 @@ const navItems: NavItem[] = [
 // NAKSHA_BD_AI_NAV
 {
   to: '/bd-ai',
-  label: 'BD AI',
+  label: 'Analytical AI',
   icon: Sparkles,
   roles: ['bd', 'bd_employee', 'management'],
   group: 'business',

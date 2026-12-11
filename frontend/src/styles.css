@@ -6786,3 +6786,29 @@ td strong { color: #173960; }
   .app-shell .page-header p { font-size: 0.84rem; }
   .app-shell .panel { padding: 15px; }
 }
+.session-idle-warning {
+  position: fixed;
+  z-index: 10000;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  right: 1rem;
+  max-width: calc(100vw - 2rem);
+  padding: 1rem;
+  border: 1px solid #d8b45d;
+  border-radius: 0.75rem;
+  background: #fff8e3;
+  color: #372809;
+  box-shadow: 0 0.5rem 1.5rem #0003;
+}
+
+.session-idle-warning p {
+  margin: 0 0 0.6rem;
+}
+
+.session-idle-warning button {
+  padding: 0.4rem 0.7rem;
+  color: #fff;
+  background: #65480d;
+  border: 0;
+  border-radius: 0.35rem;
+  cursor: pointer;
+}

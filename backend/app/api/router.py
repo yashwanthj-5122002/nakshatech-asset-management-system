@@ -15,7 +15,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth, get_current_user, require_roles
-from app.core.roles import VALID_ROLES, role_display_name
+from app.core.roles import VALID_ROLES
 from app.core.management_access import (
     FIRST_LOGIN_PRIVILEGED_ROLES,
     is_authorized_privileged_email,
@@ -30,6 +30,7 @@ from app.models.entities import (
     Asset, AssetHistory, ComponentReplacement, Drone, DroneLocation, MonthlySnapshotRun,
     ReplacementRecord, User, WorkRecord, utc_now,
 )
+from app.services.account_security import authenticate_password, clear_failed_login, LOGIN_ERROR
 from app.schemas.asset import (
     AssetAssignment, AssetCreate, AssetResponse, AssetReturn, AssetStatusUpdate, AssetUpdate,
 )
@@ -80,7 +81,6 @@ from app.services.approval_notification_service import (
 )
 from app.modules.employee_portal.service import (
     create_or_reuse_pending_authenticator,
-    ensure_allowed_email,
     get_confirmed_authenticator,
     issue_access_for_user,
     record_audit,
@@ -460,124 +460,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if requested_role and requested_role not in VALID_ROLES:
         raise HTTPException(status_code=400, detail="Invalid role selected")
 
-    # Sign-in accepts either the official email address or the Employee ID. An identifier without
-    # "@" is treated as an Employee ID and resolved to the account's email before the normal checks.
-    raw_identifier = str(payload.email or "").strip()
-    if not raw_identifier:
-        raise HTTPException(status_code=400, detail="Enter your official email or Employee ID")
-    if "@" not in raw_identifier:
-        matched = db.scalar(select(User).where(func.lower(User.employee_id) == raw_identifier.lower()))
-        if matched is None:
-            record_audit(
-                db,
-                event_type="LOGIN_FAILED",
-                request=request,
-                actor_email=raw_identifier,
-                result="failed",
-                module="authentication",
-                details={"reason": "unknown_employee_id"},
-            )
-            db.commit()
-            raise HTTPException(status_code=401, detail="Invalid email/Employee ID or password")
-        email = ensure_allowed_email(str(matched.email))
-    else:
-        email = ensure_allowed_email(raw_identifier)
-
-    if requested_role in FIRST_LOGIN_PRIVILEGED_ROLES and not is_authorized_privileged_email(requested_role, email):
-        record_audit(
-            db,
-            event_type="LOGIN_FAILED",
-            request=request,
-            actor_email=email,
-            result="failed",
-            module="authentication",
-            details={"reason": "unauthorized_privileged_identity", "requested_role": requested_role},
-        )
-        db.commit()
-        raise HTTPException(
-            status_code=403,
-            detail=f"{role_display_name(requested_role)} access is restricted to the authorized account",
-        )
-
-    user = db.scalar(select(User).where(func.lower(User.email) == email))
-    now = utc_now()
-
-    # Brute-force protection: a locked account rejects every password until the lock expires.
-    if user is not None and user.locked_until is not None:
-        if user.locked_until > now:
-            remaining = max(1, int((user.locked_until - now).total_seconds()) + 1)
-            record_audit(
-                db,
-                event_type="LOGIN_FAILED",
-                request=request,
-                user=user,
-                result="failed",
-                module="authentication",
-                details={"reason": "account_locked", "remaining_seconds": remaining},
-            )
-            db.commit()
-            raise HTTPException(
-                status_code=423,
-                detail=f"Too many wrong passwords. This account is locked for {remaining} more second(s).",
-            )
-        # The lock time has passed, so clear it and apply the normal checks to this attempt.
-        user.locked_until = None
-        user.failed_login_attempts = 0
-
-    if not user or not verify_password(payload.password, user.password_hash):
-        if user is not None:
-            user.failed_login_attempts = int(user.failed_login_attempts or 0) + 1
-            max_attempts = max(1, int(settings.login_max_failed_attempts))
-            if user.failed_login_attempts >= max_attempts:
-                lock_seconds = max(1, int(settings.login_lockout_seconds))
-                user.locked_until = now + timedelta(seconds=lock_seconds)
-                user.failed_login_attempts = 0
-                record_audit(
-                    db,
-                    event_type="LOGIN_FAILED",
-                    request=request,
-                    user=user,
-                    result="failed",
-                    module="authentication",
-                    details={"reason": "account_locked", "lock_seconds": lock_seconds},
-                )
-                db.commit()
-                raise HTTPException(
-                    status_code=423,
-                    detail=f"Too many wrong passwords. This account is locked for {lock_seconds} seconds.",
-                )
-            attempts_left = max_attempts - user.failed_login_attempts
-            record_audit(
-                db,
-                event_type="LOGIN_FAILED",
-                request=request,
-                user=user,
-                result="failed",
-                module="authentication",
-                details={"reason": "invalid_credentials", "attempts_left": attempts_left},
-            )
-            db.commit()
-            raise HTTPException(
-                status_code=401,
-                detail=f"Invalid email or password. {attempts_left} attempt(s) left before a temporary lock.",
-            )
-        record_audit(
-            db,
-            event_type="LOGIN_FAILED",
-            request=request,
-            actor_email=email,
-            result="failed",
-            module="authentication",
-            details={"reason": "invalid_credentials"},
-        )
-        db.commit()
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-
-    # A correct password clears the wrong-password counter for this account.
-    if user.failed_login_attempts or user.locked_until is not None:
-        user.failed_login_attempts = 0
-        user.locked_until = None
-        db.commit()
+    user = authenticate_password(db, request, payload.email, payload.password)
+    if requested_role in FIRST_LOGIN_PRIVILEGED_ROLES and not is_authorized_privileged_email(requested_role, user.email):
+        raise HTTPException(status_code=403, detail=LOGIN_ERROR)
 
     if user.role in FIRST_LOGIN_PRIVILEGED_ROLES and not is_authorized_privileged_email(user.role, user.email):
         record_audit(
@@ -592,7 +477,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         db.commit()
         raise HTTPException(
             status_code=403,
-            detail=f"{role_display_name(user.role)} access is restricted to the authorized account",
+            detail=LOGIN_ERROR,
         )
 
     employee_support_mode = access_mode == "employee_support"
@@ -620,7 +505,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         db.commit()
         raise HTTPException(
             status_code=403,
-            detail=f"This account is registered as {role_display_name(user.role)}, not {role_display_name(requested_role)}",
+            detail=LOGIN_ERROR,
         )
 
     effective_role = "employee" if employee_support_mode else user.role
@@ -640,13 +525,15 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     )
 
     if user.role in FIRST_LOGIN_PRIVILEGED_ROLES and user.must_change_password:
+        clear_failed_login(user)
         confirmed_authenticator = get_confirmed_authenticator(db, user.id)
         if user.account_status == "pending_password_change" and confirmed_authenticator is not None:
+            db.commit()
             password_token = create_temporary_token(
                 user.email,
                 "privileged_password_setup",
                 role=user.role,
-                extra={"uid": user.id},
+                extra={"uid": user.id, "ver": user.token_version},
             )
             return LoginResponse(
                 user=response_user,
@@ -667,7 +554,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             details={"role": user.role, "next_step": "authenticator_verification"},
         )
         db.commit()
-        setup_token = create_temporary_token(user.email, "mfa_setup", role=user.role, extra={"uid": user.id})
+        setup_token = create_temporary_token(user.email, "mfa_setup", role=user.role, extra={"uid": user.id, "ver": user.token_version})
         return LoginResponse(
             user=response_user,
             mfa_setup_required=True,
@@ -677,8 +564,10 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         )
 
     if user.email_verified and user.account_status == "pending_mfa":
+        clear_failed_login(user)
         _credential, uri, qr = create_or_reuse_pending_authenticator(db, user)
-        setup_token = create_temporary_token(user.email, "mfa_setup", role=user.role, extra={"uid": user.id})
+        db.commit()
+        setup_token = create_temporary_token(user.email, "mfa_setup", role=user.role, extra={"uid": user.id, "ver": user.token_version})
         return LoginResponse(
             user=response_user,
             mfa_setup_required=True,
@@ -698,11 +587,11 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             details={"reason": "inactive_account", "status": user.account_status},
         )
         db.commit()
-        raise HTTPException(status_code=403, detail="This account is not active")
+        raise HTTPException(status_code=403, detail=LOGIN_ERROR)
 
+    clear_failed_login(user)
     if user.mfa_required:
         user.mfa_required = False
-        db.commit()
 
     token, _session = issue_access_for_user(db, user=user, request=request, access_role=effective_role)
     return LoginResponse(
@@ -823,19 +712,9 @@ def change_own_password(
     auth: CurrentAuth = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    user = auth.user
-    if not verify_password(payload.current_password, user.password_hash):
-        record_audit(
-            db,
-            event_type="USER_PASSWORD_CHANGE_FAILED",
-            request=request,
-            user=user,
-            result="failed",
-            module="authentication",
-            details={"reason": "invalid_current_password"},
-        )
-        db.commit()
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    user = authenticate_password(
+        db, request, auth.user.email, payload.current_password, current_session_version=int(auth.claims.get("ver", 0)),
+    )
     if payload.new_password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="New password and confirmation do not match")
     if len(payload.new_password) < 8:

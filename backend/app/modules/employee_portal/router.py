@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import json
 import secrets
+from datetime import timezone
 from io import BytesIO
 from urllib.parse import quote
 from zipfile import BadZipFile
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import CurrentAuth, get_current_auth, get_current_user, require_roles
+from app.api.dependencies import (
+    SESSION_ENDED, CurrentAuth, absolute_session_deadline, get_current_auth, get_current_user, idle_timeout,
+    require_roles, session_deadline,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.roles import ADMIN_ROLE, BD_EMPLOYEE_ROLE, EMPLOYEE_ROLE, HR_ROLE, IT_ROLE, SOFTWARE_TEAM_ROLE
@@ -27,6 +31,7 @@ from app.modules.employee_portal.models import (
     AuditEvent,
     AuthenticatorCredential,
     Branch,
+    EmailOTPChallenge,
     EmployeeMaster,
     SupportTicket,
     TicketAttachment,
@@ -73,6 +78,7 @@ from app.modules.employee_portal.schemas import (
     TicketSummaryResponse,
     TicketUpdateRequest,
 )
+from app.services.account_security import authenticate_password, clear_failed_login, limit_auth_requests, lock_user
 from app.services.ticket_sla_service import build_ticket_sla_snapshot_map
 from app.services.ticket_notification_service import (
     notify_ticket_created as notify_global_ticket_created,
@@ -110,6 +116,7 @@ from app.modules.employee_portal.service import (
     normalize_email,
     notify_requester,
     record_audit,
+    reject_recovery_code,
     selected_branch_id_from_claims,
     serialize_ticket_asset,
     serialize_ticket_detail,
@@ -373,7 +380,7 @@ def complete_registration(
         module="authentication",
     )
     db.commit()
-    setup_token = create_temporary_token(email, "mfa_setup", role=user.role, extra={"uid": user.id})
+    setup_token = create_temporary_token(email, "mfa_setup", role=user.role, extra={"uid": user.id, "ver": user.token_version})
     return MFASetupResponse(
         mfa_setup_token=setup_token,
         otpauth_uri=uri,
@@ -390,8 +397,12 @@ def confirm_registration_mfa(
     db: Session = Depends(get_db),
 ) -> LoginResponse:
     email, claims = decode_temporary_subject(payload.mfa_setup_token, "mfa_setup")
-    user = db.scalar(select(User).where(func.lower(User.email) == email))
-    if not user or int(claims.get("uid", 0)) != user.id:
+    user = lock_user(db, func.lower(User.email) == email)
+    if (
+        not user or user.password_locked_at
+        or int(claims.get("uid", 0)) != user.id
+        or int(claims.get("ver", 0)) != int(user.token_version or 0)
+    ):
         raise HTTPException(status_code=401, detail="The authenticator setup session is invalid")
     credential = db.scalar(select(AuthenticatorCredential).where(AuthenticatorCredential.user_id == user.id))
     if settings.local_test_auth_bypass:
@@ -414,7 +425,6 @@ def confirm_registration_mfa(
             user=user,
             module="authentication",
         )
-        db.commit()
         token, _session = issue_access_for_user(db, user=user, request=request)
         return LoginResponse(
             access_token=token,
@@ -461,7 +471,7 @@ def confirm_registration_mfa(
                 user.email,
                 "privileged_password_setup",
                 role=user.role,
-                extra={"uid": user.id},
+                extra={"uid": user.id, "ver": user.token_version},
             ),
         )
 
@@ -488,7 +498,6 @@ def confirm_registration_mfa(
         target_type="employee_master" if master else None,
         target_id=master.id if master else None,
     )
-    db.commit()
     token, _session = issue_access_for_user(db, user=user, request=request)
     return LoginResponse(
         access_token=token,
@@ -505,10 +514,12 @@ def _complete_privileged_setup(
     expected_role: str | None = None,
 ) -> LoginResponse:
     email, claims = decode_temporary_subject(payload.password_change_token, "privileged_password_setup")
-    user = db.scalar(select(User).where(func.lower(User.email) == email))
+    user = lock_user(db, func.lower(User.email) == email)
     valid = (
         user is not None
         and int(claims.get("uid", 0)) == user.id
+        and not user.password_locked_at
+        and int(claims.get("ver", 0)) == int(user.token_version or 0)
         and user.role in FIRST_LOGIN_PRIVILEGED_ROLES
         and is_authorized_privileged_email(user.role, user.email)
         and user.must_change_password
@@ -539,7 +550,6 @@ def _complete_privileged_setup(
         module="authentication",
         details={"role": user.role, "future_login": "email_and_permanent_password"},
     )
-    db.commit()
     token, _session = issue_access_for_user(db, user=user, request=request)
     return LoginResponse(
         access_token=token,
@@ -577,18 +587,9 @@ def change_management_password(
     user = auth.user
     if user.role != MANAGEMENT_ROLE or not is_authorized_management_email(user.email):
         raise HTTPException(status_code=403, detail="Only an authorized Management account can use this action")
-    if not verify_password(payload.current_password, user.password_hash):
-        record_audit(
-            db,
-            event_type="MANAGEMENT_PASSWORD_CHANGE_FAILED",
-            request=request,
-            user=user,
-            result="failed",
-            module="authentication",
-            details={"reason": "invalid_current_password"},
-        )
-        db.commit()
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    user = authenticate_password(
+        db, request, user.email, payload.current_password, current_session_version=int(auth.claims.get("ver", 0)),
+    )
     if payload.new_password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="New password and confirmation do not match")
     validate_password_strength(payload.new_password)
@@ -621,64 +622,105 @@ def verify_login_mfa(
     )
 
 
-@router.post("/auth/forgot-password/request-otp", response_model=OTPRequestResponse)
-def request_password_reset_otp(payload: OTPRequest, request: Request, db: Session = Depends(get_db)) -> OTPRequestResponse:
+def _recovery_eligible(user: User | None) -> bool:
+    return bool(
+        user and user.email_verified and (user.is_active or user.password_locked_at)
+        and user.email.rsplit("@", 1)[-1].lower() in settings.allowed_email_domain_list
+    )
+
+
+def _lock_marker(user: User) -> str | None:
+    return user.password_locked_at.isoformat() if user.password_locked_at else None
+
+
+@router.post("/auth/forgot-password/request-otp", response_model=OTPRequestResponse, response_model_exclude_none=True)
+def request_password_reset_otp(
+    payload: OTPRequest, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)
+) -> OTPRequestResponse:
     email = normalize_email(str(payload.email))
-    user = db.scalar(select(User).where(func.lower(User.email) == email))
-    development_otp = None
-    if user and user.is_active and email.rsplit("@", 1)[-1] in settings.allowed_email_domain_list:
-        code = issue_email_otp(db, email=email, purpose=PASSWORD_RESET_PURPOSE, request=request)
-        if not settings.is_production and settings.email_delivery_mode != "smtp":
-            development_otp = code
-    else:
-        record_audit(
-            db,
-            event_type="PASSWORD_RESET_REQUESTED",
-            request=request,
-            actor_email=email,
-            result="accepted",
-            module="authentication",
-            details={"eligible": False},
-        )
-        db.commit()
+    limit_auth_requests(
+        db, request, action="recovery_request", ip_limit=60, window_seconds=3600,
+        identifier=email, identifier_limit=20,
+    )
+    user = lock_user(db, func.lower(User.email) == email)
+    queued = False
+    if user and _recovery_eligible(user):
+        try:
+            issue_email_otp(
+                db, email=normalize_email(user.email), purpose=PASSWORD_RESET_PURPOSE,
+                request=request, background_tasks=background_tasks,
+            )
+            queued = True
+        except HTTPException as exc:
+            if exc.status_code != 429:
+                raise
+    if not queued:
+        db.rollback()
+        # Keep the response path similar when there is no eligible account or resend.
+        hash_password(secrets.token_urlsafe(32))
     return OTPRequestResponse(
-        message="If an eligible account exists, a verification code has been sent to the organization email.",
+        message="If the account is eligible, a verification code will be sent to its organization email.",
         expires_in_seconds=settings.email_otp_expiry_minutes * 60,
-        development_otp=development_otp,
     )
 
 
 @router.post("/auth/forgot-password/verify-otp", response_model=ForgotPasswordVerifyResponse)
 def verify_password_reset_otp(
-    payload: OTPVerifyRequest,
-    request: Request,
-    db: Session = Depends(get_db),
+    payload: OTPVerifyRequest, request: Request, db: Session = Depends(get_db)
 ) -> ForgotPasswordVerifyResponse:
-    email = ensure_allowed_email(str(payload.email))
-    user = db.scalar(select(User).where(func.lower(User.email) == email, User.is_active.is_(True)))
-    if not user:
-        raise HTTPException(status_code=400, detail="The OTP is invalid or has expired")
-    verify_email_otp(db, email=email, purpose=PASSWORD_RESET_PURPOSE, code=payload.otp, request=request)
+    email = normalize_email(str(payload.email))
+    limit_auth_requests(
+        db, request, action="recovery_verify", ip_limit=120, window_seconds=3600,
+        identifier=email, identifier_limit=settings.email_otp_max_requests_per_hour * settings.email_otp_max_attempts,
+    )
+    user = lock_user(db, func.lower(User.email) == email)
+    if user is None or not _recovery_eligible(user):
+        reject_recovery_code(payload.otp)
+    verify_email_otp(
+        db, email=email, purpose=PASSWORD_RESET_PURPOSE, code=payload.otp,
+        request=request, issued_after=user.password_locked_at,
+    )
     return ForgotPasswordVerifyResponse(
-        reset_token=create_temporary_token(email, "password_reset_verified", extra={"uid": user.id, "ver": user.token_version})
+        reset_token=create_temporary_token(email, "password_reset_verified", extra={
+            "uid": user.id, "ver": user.token_version, "lock": _lock_marker(user),
+        })
     )
 
 
 @router.post("/auth/forgot-password/reset")
 def reset_password(payload: PasswordResetRequest, request: Request, db: Session = Depends(get_db)) -> dict:
+    limit_auth_requests(db, request, action="recovery_reset", ip_limit=60, window_seconds=3600)
     email, claims = decode_temporary_subject(payload.reset_token, "password_reset_verified")
-    user = db.scalar(select(User).where(func.lower(User.email) == email))
-    if not user or int(claims.get("uid", 0)) != user.id or int(claims.get("ver", 0)) != int(user.token_version or 0):
+    user = lock_user(db, func.lower(User.email) == email)
+    if (
+        user is None or not _recovery_eligible(user)
+        or claims.get("uid") != user.id
+        or claims.get("ver") != user.token_version
+        or "lock" not in claims or claims["lock"] != _lock_marker(user)
+    ):
         raise HTTPException(status_code=401, detail="The password reset session is invalid or has expired")
     validate_password_strength(payload.new_password)
+    if verify_password(payload.new_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="New password must be different from the current password")
+    was_locked = user.password_locked_at is not None
     user.password_hash = hash_password(payload.new_password)
+    clear_failed_login(user)
     invalidate_all_sessions(db, user)
+    db.execute(
+        update(EmailOTPChallenge)
+        .where(
+            EmailOTPChallenge.email == email, EmailOTPChallenge.purpose == PASSWORD_RESET_PURPOSE,
+            EmailOTPChallenge.consumed_at.is_(None),
+        )
+        .values(consumed_at=utc_now())
+    )
     record_audit(
         db,
         event_type="PASSWORD_RESET_COMPLETED",
         request=request,
         user=user,
         module="authentication",
+        details={"lock_cleared": was_locked, "sessions_revoked": True},
     )
     db.commit()
     return {"message": "Password reset successfully. Sign in using your new password."}
@@ -731,6 +773,41 @@ def logout(request: Request, db: Session = Depends(get_db), auth: CurrentAuth = 
     record_audit(db, event_type="LOGOUT", request=request, user=auth.user, module="authentication")
     db.commit()
     return {"message": "Logged out"}
+
+
+def _session_status(auth: CurrentAuth) -> dict[str, int]:
+    now = utc_now()
+    session_remaining = (session_deadline(auth.session) - now).total_seconds()
+    token_remaining = auth.claims["exp"] - now.replace(tzinfo=timezone.utc).timestamp()
+    return {"remaining_ms": max(0, int(1000 * min(session_remaining, token_remaining)))}
+
+
+@router.get("/auth/session")
+def session_status(auth: CurrentAuth = Depends(get_current_auth)) -> dict[str, int]:
+    return _session_status(auth)
+
+
+@router.post("/auth/session/activity")
+def record_session_activity(
+    db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)
+) -> dict[str, int]:
+    now = utc_now()
+    if absolute_session_deadline(auth.session) <= now or auth.claims["exp"] <= now.replace(tzinfo=timezone.utc).timestamp():
+        raise HTTPException(status_code=401, detail=SESSION_ENDED)
+    changed = db.execute(
+        update(UserSession)
+        .where(
+            UserSession.id == auth.session.id,
+            UserSession.ended_at.is_(None),
+            UserSession.last_seen_at > now - idle_timeout(),
+        )
+        .values(last_seen_at=case((UserSession.last_seen_at < now, now), else_=UserSession.last_seen_at))
+    ).rowcount
+    if not changed:
+        raise HTTPException(status_code=401, detail=SESSION_ENDED)
+    db.commit()
+    db.refresh(auth.session)
+    return _session_status(auth)
 
 
 @router.post("/audit/page-view", status_code=204)

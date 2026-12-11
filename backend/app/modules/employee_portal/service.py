@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from cryptography.fernet import Fernet
 import qrcode
 import qrcode.image.svg
-from fastapi import HTTPException, Request, status
+from fastapi import BackgroundTasks, HTTPException, Request, status
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -53,6 +53,7 @@ logger = logging.getLogger(__name__)
 
 REGISTRATION_PURPOSE = "registration"
 PASSWORD_RESET_PURPOSE = "password_reset"
+_DUMMY_OTP_HASH = hash_password(secrets.token_urlsafe(32))
 VALID_TICKET_DEPARTMENTS = {"it", "drone", "software_team", "management"}
 VALID_TICKET_PRIORITIES = {"low", "medium", "high", "critical"}
 VALID_TICKET_STATUSES = {
@@ -487,9 +488,13 @@ def send_email(
     body: str,
     html_body: str | None = None,
     from_name: str | None = None,
+    sensitive: bool = False,
 ) -> None:
     mode = settings.email_delivery_mode.strip().lower()
     if mode in {"console", "log"}:
+        if sensitive:
+            logger.warning("Secure email delivery requires SMTP")
+            return
         logger.warning("Development email to %s | %s | %s", recipient, subject, body)
         return
     if mode != "smtp":
@@ -519,7 +524,8 @@ def send_email(
                 smtp.login(settings.smtp_username, settings.smtp_password)
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException) as exc:
-        logger.exception("Could not send CRM email")
+        if not sensitive:
+            logger.exception("Could not send CRM email")
         raise HTTPException(status_code=503, detail="The email could not be sent. Please try again later.") from exc
 
 
@@ -538,7 +544,16 @@ def _otp_email_body(code: str, purpose: str) -> tuple[str, str]:
     return subject, body
 
 
-def issue_email_otp(db: Session, *, email: str, purpose: str, request: Request) -> str:
+def _deliver_recovery_email(recipient: str, subject: str, body: str) -> None:
+    try:
+        send_email(recipient=recipient, subject=subject, body=body, sensitive=True)
+    except Exception:
+        logger.error("Password recovery email delivery failed")
+
+
+def issue_email_otp(
+    db: Session, *, email: str, purpose: str, request: Request, background_tasks: BackgroundTasks | None = None
+) -> str:
     now = utc_now()
     recent_cutoff = now - timedelta(hours=1)
     recent_count = db.scalar(
@@ -577,10 +592,12 @@ def issue_email_otp(db: Session, *, email: str, purpose: str, request: Request) 
         code_hash=hash_password(code),
         max_attempts=settings.email_otp_max_attempts,
         expires_at=now + timedelta(minutes=settings.email_otp_expiry_minutes),
+        created_at=now,
     )
     db.add(challenge)
     subject, body = _otp_email_body(code, purpose)
-    send_email(recipient=email, subject=subject, body=body)
+    if background_tasks is None:
+        send_email(recipient=email, subject=subject, body=body)
     record_audit(
         db,
         event_type="EMAIL_OTP_REQUESTED",
@@ -590,10 +607,19 @@ def issue_email_otp(db: Session, *, email: str, purpose: str, request: Request) 
         details={"purpose": purpose},
     )
     db.commit()
+    if background_tasks is not None:
+        background_tasks.add_task(_deliver_recovery_email, email, subject, body)
     return code
 
 
-def verify_email_otp(db: Session, *, email: str, purpose: str, code: str, request: Request) -> None:
+def reject_recovery_code(code: str) -> None:
+    verify_password(code, _DUMMY_OTP_HASH)
+    raise HTTPException(status_code=400, detail="The OTP is invalid or has expired")
+
+
+def verify_email_otp(
+    db: Session, *, email: str, purpose: str, code: str, request: Request, issued_after: datetime | None = None
+) -> None:
     now = utc_now()
     challenge = db.scalar(
         select(EmailOTPChallenge)
@@ -605,7 +631,9 @@ def verify_email_otp(db: Session, *, email: str, purpose: str, code: str, reques
         .order_by(EmailOTPChallenge.created_at.desc())
         .limit(1)
     )
-    if not challenge or challenge.expires_at < now:
+    if not challenge or challenge.expires_at <= now or (issued_after and challenge.created_at < issued_after):
+        if challenge:
+            challenge.consumed_at = now
         record_audit(
             db,
             event_type="EMAIL_OTP_VERIFICATION_FAILED",
@@ -616,11 +644,19 @@ def verify_email_otp(db: Session, *, email: str, purpose: str, code: str, reques
             details={"purpose": purpose, "reason": "expired_or_missing"},
         )
         db.commit()
+        if purpose == PASSWORD_RESET_PURPOSE:
+            reject_recovery_code(code)
         raise HTTPException(status_code=400, detail="The OTP is invalid or has expired")
     if challenge.attempts >= challenge.max_attempts:
+        if purpose == PASSWORD_RESET_PURPOSE:
+            challenge.consumed_at = now
+            db.commit()
+            reject_recovery_code(code)
         raise HTTPException(status_code=429, detail="Too many incorrect OTP attempts. Request a new code.")
     challenge.attempts += 1
     if not verify_password(code, challenge.code_hash):
+        if purpose == PASSWORD_RESET_PURPOSE and challenge.attempts >= challenge.max_attempts:
+            challenge.consumed_at = now
         record_audit(
             db,
             event_type="EMAIL_OTP_VERIFICATION_FAILED",
@@ -737,7 +773,6 @@ def issue_access_for_user(
     session = existing_session or create_user_session(db, user, request, branch_id)
     if existing_session is not None and branch_id is not None:
         session.selected_branch_id = branch_id
-        session.last_seen_at = utc_now()
         db.commit()
     token = create_access_token(
         user.email,
@@ -770,7 +805,7 @@ def create_or_replace_authenticator(db: Session, user: User) -> tuple[Authentica
         credential.enrolled_at = None
         credential.last_used_at = None
     uri = provisioning_uri(secret, user.email)
-    db.commit()
+    db.flush()
     return credential, uri, build_qr_data_uri(uri)
 
 
@@ -822,7 +857,6 @@ def confirm_totp_for_user(
         if activate_user:
             user.is_active = True
             user.account_status = "active"
-        db.commit()
     return bool(valid)
 
 

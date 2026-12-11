@@ -27,7 +27,7 @@ from sqlalchemy import select  # noqa: E402
 
 from app.core.database import SessionLocal  # noqa: E402
 from app.core.departments import DEPARTMENT_PM_ROLE, department_label  # noqa: E402
-from app.core.security import create_access_token  # noqa: E402
+from auth_helpers import issue_test_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.entities import User  # noqa: E402
 from app.modules.commercial.schemas import ProjectCommercialInput  # noqa: E402
@@ -149,7 +149,10 @@ def _approved_project(db, *, bd: User, finance: User, code: str, department_code
 
 
 def _token(user: User) -> str:
-    return create_access_token(user.email, user.role, token_version=int(user.token_version or 0))
+    with SessionLocal() as db:
+        token = issue_test_session(db, user)
+        db.commit()
+    return token
 
 
 def _auth(user: User) -> dict[str, str]:

@@ -80,7 +80,7 @@ const nav = [
   { to:'/bd-employee/lead-hub', label:'Daily Activity Report', icon:Users },
   { to:'/bd-employee/management-clients', label:'Management Client Project', icon:Building2 },
   { to:'/bd-employee/clients', label:'Client Management', icon:Building2 },
-  { to:'/bd-employee/bd-ai', label:'BD AI', icon:Sparkles },
+  { to:'/bd-employee/bd-ai', label:'Analytical AI', icon:Sparkles },
   { to:'/bd-employee/projects', label:'Project Management', icon:FolderKanban },
   { to:'/bd-employee/feedback', label:'Client Feedback', icon:MessageSquareText },
   { to:'/bd-employee/tracking', label:'Project Tracking', icon:Activity },
@@ -119,7 +119,7 @@ const leadHubTabs = [
   {to:'/bd-employee/lead-hub/followups',label:'Follow-Up Tracker',icon:CalendarClock},
 ]
 const pageTitles:Record<string,string> = {
-  'bd-ai': 'BD AI',
+  'bd-ai': 'Analytical AI',
   overview:'Support Dashboard', 'lead-hub':'Daily Activity Report', clients:'Client Management',
   projects:'Project Management', tracking:'Project Tracking', commercial:'Commercial Estimates',
   notifications:'Notifications', business:'Business & Total Sell',

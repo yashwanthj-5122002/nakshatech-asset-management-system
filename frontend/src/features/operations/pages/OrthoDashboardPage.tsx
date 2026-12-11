@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { StatCard } from '../../../components/StatCard'
 import { useAuth } from '../../../context/AuthContext'
+import { useDashboardGreeting } from '../../../hooks/useDashboardGreeting'
 import { apiFetch } from '../../../lib/api'
 import { PMBillingBasisPanel } from '../../commercial/components/PMBillingBasisPanel'
 import { ItemStageActivityControls, type ActivityItem } from '../components/ItemStageActivityControls'
@@ -112,6 +113,7 @@ export function OrthoDashboardPage(){
   const [searchParams] = useSearchParams()
   const requestedProjectId = Number(searchParams.get('project') || 0) || null
   const { user }=useAuth()
+  const greeting=useDashboardGreeting()
   const [data,setData]=useState<OrthoDashboard|null>(null); const [selectedId,setSelectedId]=useState<number|null>(null)
   const [error,setError]=useState(''); const [notice,setNotice]=useState(''); const [busy,setBusy]=useState(false)
   const [teamDrafts,setTeamDrafts]=useState<Record<number,TeamDraft>>({}); const [allocation,setAllocation]=useState<AllocationDraft>(emptyAllocation)
@@ -529,7 +531,6 @@ export function OrthoDashboardPage(){
   }
 
   const departmentLabel=(user?.role&&DEPARTMENT_ROLE_LABELS[user.role])||DEPARTMENT_CODE_LABELS[user?.department_code||'']||'Ortho'
-  const title=user?.role==='employee'?'My Assigned Work':`${departmentLabel} Project Operations`
   const tlProduction=selected?uniqMembers(selected.members,'production'):[];const tlQc=selected?uniqMembers(selected.members,'qc'):[];const tlQa=selected?uniqMembers(selected.members,'qa'):[]
   const isEmployeeTracking=user?.role==='employee'
 
@@ -547,7 +548,7 @@ export function OrthoDashboardPage(){
   },[data])
 
   return <div className="operations-page">
-    <DashboardHeader variant="ops" icon={Workflow} eyebrow={`${departmentLabel.toUpperCase()} · ASSIGNMENT-BASED OPERATIONS`} title={title} description="Operations users see Client ID + Project ID only. PM selects the project team; Team Lead allocates exact work; employees see only the tasks assigned to them." actions={<><Link className="operations-button secondary" to={selected?`/production-tracking?project=${selected.project_id}`:'/production-tracking'}>Production Tracking</Link><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></>} summary={<>
+    <DashboardHeader variant="ops" icon={Workflow} eyebrow={`${departmentLabel.toUpperCase()} · ASSIGNMENT-BASED OPERATIONS`} title={greeting} description="Operations users see Client ID + Project ID only. PM selects the project team; Team Lead allocates exact work; employees see only the tasks assigned to them." actions={<><Link className="operations-button secondary" to={selected?`/production-tracking?project=${selected.project_id}`:'/production-tracking'}>Production Tracking</Link><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></>} summary={<>
       <StatCard icon={ClipboardList} label="Assigned Projects" value={portfolio.projects} note="Projects allocated to this login"/>
       <StatCard icon={Users} label="Work Packages" value={portfolio.packages} tone="blue" note={`${portfolio.production} in production`}/>
       <StatCard icon={ShieldCheck} label="QC / QA Queue" value={portfolio.qc+portfolio.qa} tone="purple" note={`${portfolio.qc} in QC · ${portfolio.qa} in QA`}/>

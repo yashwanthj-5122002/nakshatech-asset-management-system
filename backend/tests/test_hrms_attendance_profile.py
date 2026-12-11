@@ -15,7 +15,7 @@ from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
-from app.core.security import create_access_token
+from auth_helpers import issue_test_session
 from app.main import app
 from app.models.entities import User
 from app.modules.hrms import router
@@ -40,7 +40,7 @@ def actors(monkeypatch):
     with SessionLocal() as db:
         values = {name: add_user(db, name, role) for name, role in (
             ("Employee", "employee"), ("Different", "employee"), ("HR", "hr"))}
-        result = {name: (user.id, {"Authorization": f"Bearer {create_access_token(user.email, user.role)}"})
+        result = {name: (user.id, {"Authorization": f"Bearer {issue_test_session(db, user)}"})
                   for name, user in values.items()}
         db.commit()
     return result
