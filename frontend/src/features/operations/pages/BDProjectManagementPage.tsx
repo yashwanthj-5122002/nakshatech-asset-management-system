@@ -22,6 +22,8 @@ type Project={
   description?:string|null;scope_text?:string|null;quantity?:number|null;quantity_unit?:string|null;priority?:string|null;commercial_value?:number|null;currency?:string|null;
   po_wo_number?:string|null;attachment_references?:string[];workflow_status:string;normalized_status?:string;finance_feedback?:string|null;project_manager_id?:number|null;project_manager_name?:string|null;
   project_source_team?:string; management_free_pilot?:boolean;
+  bd_project_type?:string;
+  client_source_team?:string|null;
   performing_department_code?:string;performing_department_label?:string;
   submission_count?:number;finance_reviewer_name?:string|null;finance_reviewed_at?:string|null;events?:EventRow[];commercial_summary?:CommercialSummary
 }
@@ -38,6 +40,7 @@ export function BDProjectManagementPage({employeeMode = false}:{employeeMode?:bo
   // NAKSHA_BD_PROJECTS_PAGINATION_V1 - UI-only pagination; BD workflows are unchanged.
   const BD_PAGE_SIZE = 5;
   const [bdPage,setBdPage]=useState(1);
+  const [projectTab,setProjectTab]=useState<'all'|'my'|'management'>('all');
   const [data,setData]=useState<Dashboard|null>(null);const [query,setQuery]=useState('');const [financeFilter,setFinanceFilter]=useState('all');const [operationalFilter,setOperationalFilter]=useState('all')
   const [selectedId,setSelectedId]=useState<number|null>(null);const [editing,setEditing]=useState<Form|null>(null);const [pmChoice,setPmChoice]=useState<Record<number,string>>({})
   const [departmentEdit,setDepartmentEdit]=useState<{projectId:number;department:string;manager:string;reason:string}|null>(null)
@@ -60,7 +63,11 @@ export function BDProjectManagementPage({employeeMode = false}:{employeeMode?:bo
     const handle = window.setTimeout(() => setNotice(''), 6000)
     return () => window.clearTimeout(handle)
   }, [notice])
-  const rows=useMemo(()=>filterProjects(data?.projects??[],query,financeFilter,operationalFilter),[data,query,financeFilter,operationalFilter])
+  const allProjects=useMemo(()=>data?.projects??[],[data])
+  const myProjects=useMemo(()=>allProjects.filter(row=>row.client_source_team==='bd_team'),[allProjects])
+  const managementProjects=useMemo(()=>allProjects.filter(row=>row.client_source_team==='management'),[allProjects])
+  const sourceRows=projectTab==='my'?myProjects:projectTab==='management'?managementProjects:allProjects
+  const rows=useMemo(()=>filterProjects(sourceRows,query,financeFilter,operationalFilter),[sourceRows,query,financeFilter,operationalFilter])
   const bdTotalPages=Math.max(1,Math.ceil(rows.length/BD_PAGE_SIZE))
   const bdCurrentPage=Math.min(bdPage,bdTotalPages)
   const bdVisibleRows=rows.slice((bdCurrentPage-1)*BD_PAGE_SIZE,bdCurrentPage*BD_PAGE_SIZE)
@@ -110,9 +117,12 @@ export function BDProjectManagementPage({employeeMode = false}:{employeeMode?:bo
     </>} actions={<><Link className="operations-button" to={employeeMode?"/bd-employee/tracking":"/bd/tracking"}>View Project Tracking</Link><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button></>} meta={<><span className="nk-meta-chip"><Send size={14}/> Review drafts and submit projects to Finance</span><span className="nk-meta-chip"><UserRoundCheck size={14}/> Project Manager assignment</span><span className="nk-meta-chip"><Pencil size={14}/> Draft → Finance → PM → Delivery</span></>}/>
     {notice&&<div className="operations-alert success" aria-live="polite">{notice}</div>}{error&&<div className="operations-alert error" aria-live="polite">{error}<button className="operations-button secondary" onClick={load} style={{marginLeft:'8px'}}><RefreshCw size={14}/> Retry</button></div>}
     {loading&&<section className="operations-panel"><div className="operations-empty"><span className="spinner"/> Loading projects…</div></section>}
+    <div style={{display:'flex',flexWrap:'wrap',gap:10,margin:'0 0 16px'}} role="group" aria-label="Project client source">
+      {([['all','All Projects',allProjects.length],['my','My Projects',myProjects.length],['management','Management Projects',managementProjects.length]] as const).map(([key,label,count])=><button key={key} type="button" className={'operations-button '+(projectTab===key?'':'secondary')} aria-pressed={projectTab===key} onClick={()=>{setProjectTab(key);setBdPage(1);setSelectedId(null);setEditing(null);setDepartmentEdit(null)}}>{label} ({count})</button>)}
+    </div>
     <section className="operations-panel">
       <ProjectRegisterFilters query={query} onQueryChange={value=>{setQuery(value);setBdPage(1)}} financeFilter={financeFilter} onFinanceFilterChange={value=>{setFinanceFilter(value);setBdPage(1)}} operationalFilter={operationalFilter} onOperationalFilterChange={value=>{setOperationalFilter(value);setBdPage(1)}}/>
-      <ProjectRegisterTable rows={bdVisibleRows} renderFinanceStatusLabel={bdFinanceDisplayLabel} onDetails={row=>{setSelectedId(row.id);setEditing(null)}}
+      <ProjectRegisterTable rows={bdVisibleRows} renderProjectType={row=>row.bd_project_type === "regular" ? "Regular Project" : row.bd_project_type === "pilot" ? "Pilot" : row.bd_project_type === "paid_pilot" ? "Paid Pilot" : "Unknown"} renderFinanceStatusLabel={bdFinanceDisplayLabel} onDetails={row=>{setSelectedId(row.id);setEditing(null)}}
         renderProjectManager={row=>{if((employeeMode && row.employee_can_edit === false)||(!employeeMode && row.can_bd_manage === false))return null;if(!['finance_approved','pm_assigned','pending_finance_approval'].includes(row.workflow_status))return null;const candidates=(data?.project_managers_by_department?.[row.performing_department_code||'ortho'])??data?.project_managers??[];return <div className="operations-actions"><select value={pmChoice[row.id]??(row.project_manager_id?String(row.project_manager_id):'')} onChange={e=>setPmChoice({...pmChoice,[row.id]:e.target.value})}><option value="">Select {row.performing_department_label||'Ortho'} PM</option>{candidates.map(pm=><option key={pm.id} value={pm.id}>{pm.employee_id?`${pm.employee_id} · `:''}{pm.full_name}</option>)}</select><button className="operations-button secondary" disabled={busy} onClick={()=>void assignPm(row)}><UserRoundCheck size={14}/>{busy?'Assigning…':'Assign'}</button></div>}}
         renderActions={row=>{if((employeeMode && row.employee_can_edit === false)||(!employeeMode && row.can_bd_manage === false))return null;const correctable=['draft','finance_returned'].includes(row.workflow_status);const transferable=row.project_source_team !== 'management' && ['finance_approved','pm_assigned','pending_finance_approval'].includes(row.workflow_status.toLowerCase());if(!correctable&&!transferable)return null;return <>{correctable&&<><button className="operations-button secondary" onClick={()=>startEdit(row)}><Pencil size={14}/> Edit</button><button className="operations-button" disabled={busy} onClick={()=>void submit(row)}><Send size={14}/>{busy?'Submitting…':'Submit'}</button></>}{transferable&&<button className="operations-button secondary" type="button" disabled={busy} onClick={()=>{setSelectedId(row.id);setEditing(null);setDepartmentEdit({projectId:row.id,department:'',manager:'',reason:''})}}>Change Department</button>}</>}}/>
       {rows.length > 0 && <nav aria-label="BD project pagination" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap',marginTop:16}}>

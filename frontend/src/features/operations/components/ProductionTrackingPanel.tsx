@@ -79,6 +79,7 @@ export type PackageTrackingRow = {
 }
 
 export type ProjectTrackingRow = {
+  client_source_team?: string | null
   project_id: number
   project_code: string
   department_code: string

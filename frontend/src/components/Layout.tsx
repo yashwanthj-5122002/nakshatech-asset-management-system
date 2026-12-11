@@ -48,6 +48,7 @@ import { useAuth } from '../context/AuthContext'
 import { useITMonth } from '../context/ITMonthContext'
 import type { Role } from '../types'
 import { Logo } from './Logo'
+import { ManagementClientPendingBadge } from './ManagementClientPendingBadge'
 import { GlobalNotificationBell } from './GlobalNotificationBell'
 import { NotificationPopupHost } from '../features/notifications/NotificationPopupHost'
 import { NotificationPopupProvider } from '../features/notifications/NotificationPopupProvider'
@@ -147,7 +148,6 @@ const navItems: NavItem[] = [
   { to: '/bd-employee', label: 'BD Employee Workspace', icon: Building2, roles: ['bd_employee'], group: 'business' },
   { to: '/bd', label: 'BD Dashboard', icon: Building2, roles: ['bd', 'admin', 'management'], group: 'business' },
   { to: '/bd/my-team', label: 'My Team', icon: Users, roles: ['bd'], group: 'business' },
-  { to: '/bd/management-clients', label: 'Management Client Project', icon: Building2, roles: ['bd'], group: 'business' },
   { to: '/bd/clients', label: 'Client Management', icon: Building2, roles: ['bd', 'admin', 'management'], group: 'business' },
   // NAKSHA_BD_AI_NAV
 // NAKSHA_BD_AI_NAV
@@ -436,6 +436,7 @@ canShowInSidebar(currentUser.role, item))
       >
         <Icon size={18} />
         <span>{currentUser.role === 'employee' && item.to === '/ortho' ? 'Daily Activity Report' : navigationLabelForItem(currentUser.role, item)}</span>
+        {item.to === '/bd/clients' && currentUser.role === 'bd' && <ManagementClientPendingBadge />}
       </NavLink>
     )
   }

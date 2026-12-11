@@ -328,11 +328,13 @@ def my_team_employee_details(
             "id": item.id, "company_name": item.company_name, "source": item.source,
             "contact_person": item.contact_person, "contact_email": item.contact_email,
             "service_interest": item.service_interest, "status": item.status,
+            "custom_response": item.custom_response,
             "next_followup_date": item.next_followup_date, "created_at": item.created_at,
         } for item in prospects]},
         "activities": {"total": activities_total, "offset": activities_offset, "items": [{
             "id": event.id, "prospect_id": event.prospect_id, "company_name": company_name,
             "channel": event.channel, "outcome": event.outcome,
+            "custom_response": event.custom_response,
             "remarks": event.remarks, "contacted_at": event.contacted_at,
         } for event, company_name in activities]},
     }

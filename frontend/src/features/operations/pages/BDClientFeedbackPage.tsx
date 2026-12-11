@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock3, Copy, MailCheck, MessageSquareOff, RefreshCcw, RotateCcw, Send, ThumbsDown, ThumbsUp, Wallet } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock3, Copy, MailCheck, MessageSquareOff, RefreshCcw, RotateCcw, Send, ThumbsUp, Wallet } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
@@ -230,7 +230,7 @@ export function BDClientFeedbackPage() {
             <p className="operations-muted">Choose the client's outcome. Portal responses appear below automatically; use these controls when the client responds offline (call, email or letter).</p>
             <div className="operations-actions">
               <button className="operations-button success" disabled={!canRecordManual || busy === 'manual-accepted'} onClick={() => setManualForm({ open: 'accepted', comments: '', correctionDescription: '', clientName: '', reference: '' })} title={canRecordManual ? 'Record a positive client outcome' : 'Available once the project is awaiting client feedback'}><ThumbsUp size={15}/> Client Accepted / Positive</button>
-              <button className="operations-button warning" disabled={!canRecordManual || busy === 'manual-negative'} onClick={() => setManualForm({ open: 'negative', comments: '', correctionDescription: '', clientName: '', reference: '' })} title={canRecordManual ? 'Record a negative client outcome' : 'Available once the project is awaiting client feedback'}><ThumbsDown size={15}/> Negative Feedback</button>
+              <button className="operations-button warning" disabled={!canRecordManual || busy === 'manual-negative'} onClick={() => setManualForm({ open: 'negative', comments: '', correctionDescription: '', clientName: '', reference: '' })} title={canRecordManual ? 'Record a project rework request' : 'Available once the project is awaiting client feedback'}><RefreshCcw size={15}/> Rework Project</button>
               {!detail.bd_managed_management && <button className="operations-button secondary" disabled={!!noFeedbackReason || busy === 'closure'} title={noFeedbackReason || 'Recommend no-feedback closure to Management'} onClick={() => void run('closure', () => recommendNoFeedback(openRequest!.id), 'No-feedback closure recommended to Management')}><MessageSquareOff size={15}/> No Feedback Received</button>}
             </div>
             {!noFeedbackReason && openRequest && <label className="operations-field"><span>No-feedback closure justification</span><textarea value={closureRemarks} onChange={e => setClosureRemarks(e.target.value)} rows={2} placeholder="Why billing should proceed without client feedback"/></label>}
@@ -240,7 +240,7 @@ export function BDClientFeedbackPage() {
           {feedbackFinished && <div className="operations-note">The client feedback decision is complete for this project — {lifecycleStatusLabel(detail.workflow_status)}.</div>}
 
           {manualForm.open && <div className="operations-daily-card">
-            <div className="operations-daily-heading"><h3>{manualForm.open === 'accepted' ? 'Record Client Acceptance (offline)' : 'Record Negative Client Feedback (offline)'}</h3></div>
+            <div className="operations-daily-heading"><h3>{manualForm.open === 'accepted' ? 'Record Client Acceptance (offline)' : 'Record Project Rework (Offline)'}</h3></div>
             <div className="operations-alert error"><AlertTriangle size={15}/> {manualForm.open === 'accepted'
               ? 'Confirm the client has accepted the delivery outside the portal. This creates a client acceptance awaiting your confirmation, then sends the project to Finance as Ready For Billing.'
               : 'Confirm the client reported a correction or additional scope outside the portal. This opens BD classification, then rework or a change request.'}</div>
@@ -251,7 +251,7 @@ export function BDClientFeedbackPage() {
               <label className="operations-field operations-span-2"><span>BD remarks</span><textarea value={manualForm.comments} onChange={e => setManualForm({ ...manualForm, comments: e.target.value })} rows={2} placeholder="Required: how and when the outcome was received"/></label>
             </div>
             <div className="operations-actions">
-              <button className="operations-button success" disabled={busy === 'manual-submit' || !manualForm.comments.trim() || (manualForm.open === 'negative' && !manualForm.correctionDescription.trim())} onClick={() => void run('manual-submit', () => recordManualFeedback(manualForm.open === 'accepted' ? 'accepted' : 'correction'), manualForm.open === 'accepted' ? 'Client acceptance recorded; confirm it below to send for billing' : 'Negative feedback recorded; classify it below')}><CheckCircle2 size={15}/> Confirm & Record</button>
+              <button className="operations-button success" disabled={busy === 'manual-submit' || !manualForm.comments.trim() || (manualForm.open === 'negative' && !manualForm.correctionDescription.trim())} onClick={() => void run('manual-submit', () => recordManualFeedback(manualForm.open === 'accepted' ? 'accepted' : 'correction'), manualForm.open === 'accepted' ? 'Client acceptance recorded; confirm it below to send for billing' : 'Project rework request recorded; classify it below')}><CheckCircle2 size={15}/> Confirm & Record</button>
               <button className="operations-button secondary" onClick={() => setManualForm({ open: null, comments: '', correctionDescription: '', clientName: '', reference: '' })}>Cancel</button>
             </div>
           </div>}

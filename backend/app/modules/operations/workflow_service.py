@@ -293,6 +293,7 @@ def _full_project_payload(db: Session, project: FinanceProject, workflow: Projec
         "workflow_status": workflow.status,
         "normalized_status": normalized_workflow_status(workflow.status),
         "project_source_team": project.project_source_team,
+        "client_source_team": client.source_team if client else None,
         "management_free_pilot": project.project_source_team == "management" and is_non_billable_pilot(db, project.id),
         "finance_review_only": True,
         "finance_feedback": workflow.finance_feedback,
@@ -414,12 +415,17 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
         ))
     projects = list(db.scalars(query.order_by(FinanceProject.updated_at.desc(), FinanceProject.id.desc())).unique().all())
     workflows = {row.project_id: row for row in db.scalars(select(ProjectWorkflow).where(ProjectWorkflow.project_id.in_([p.id for p in projects]))).all()} if projects else {}
+    from app.modules.operations.pilot_support import bd_project_type
     payloads = []
     for project in projects:
         item = _full_project_payload(db, project, workflows[project.id])
+        item["bd_project_type"] = bd_project_type(db, project.id)
         if role == BD_ROLE:
             item["can_bd_manage"] = workflows[project.id].bd_owner_user_id == actor.id
         payloads.append(item)
+    if role == BD_ROLE:
+        from app.modules.operations.client_dashboard_financials import attach_client_dashboard_financials
+        attach_client_dashboard_financials(db, payloads)
     return {
         "summary": {
             "total": len(payloads),

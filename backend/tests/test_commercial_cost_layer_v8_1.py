@@ -46,7 +46,7 @@ from app.modules.operations.lifecycle_service import (
 )
 from app.modules.operations.models import ProjectWorkflow
 from app.modules.operations.schemas import WorkflowFinanceReview
-from app.modules.operations.workflow_service import finance_review_project
+from app.modules.operations.workflow_service import finance_review_project, submit_project_to_finance
 
 
 def make_user(db, email: str, role: str, name: str | None = None) -> User:
@@ -119,29 +119,36 @@ def estimate_payload(amount: str, *, reason: str | None = None) -> CommercialEst
     )
 
 
-def test_finance_project_approval_freezes_baseline_and_later_revision_updates_summary():
+def test_bd_submission_locks_baseline_without_finance_approval_and_later_revision_updates_summary():
+    """Finance is review-only: BD submission locks Revision 1; no Finance signoff exists."""
     with SessionLocal() as db:
         bd = make_user(db, "bd.commercial@nakshatech.com", "bd", "BD Commercial")
         finance = make_user(db, "finance.commercial@nakshatech.com", "finance", "Finance Commercial")
-        project, workflow = make_project(db, owner=bd, status="pending_finance_approval", code="COMM-BASE-01")
+        project, workflow = make_project(db, owner=bd, status="draft", code="COMM-BASE-01")
+        project.project_source_team = "bd_team"
 
         baseline = upsert_baseline_estimate(db, actor=bd, project_id=project.id, payload=estimate_payload("100000"))
         submit_baseline_estimate(db, actor=bd, project_id=project.id)
-        finance_review_project(
-            db,
-            actor=finance,
-            project_id=project.id,
-            payload=WorkflowFinanceReview(decision="approve", feedback="Commercials verified"),
-        )
+
+        with pytest.raises(PermissionError, match="review-only"):
+            finance_review_project(
+                db,
+                actor=finance,
+                project_id=project.id,
+                payload=WorkflowFinanceReview(decision="approve", feedback="Commercials verified"),
+            )
+
+        # The real action: BD submits and the baseline locks without a Finance decision.
+        submit_project_to_finance(db, actor=bd, project_id=project.id)
         db.flush()
 
         # Revision status is the internal estimate lifecycle (DRAFT -> APPROVED);
         # "finance_approved" is the PROJECT WORKFLOW status asserted below.
-        # Finance signoff on the revision is proven by approved_by_id/approved_at + lock.
+        # Locking is a review-only auto-lock: reviewer and timestamp stay null.
         assert baseline.status == "APPROVED"
         assert baseline.is_locked is True
-        assert baseline.approved_by_id == finance.id
-        assert baseline.approved_at is not None
+        assert baseline.approved_by_id is None
+        assert baseline.approved_at is None
         assert workflow.status == "finance_approved"
         assert project.is_active is True
         assert Decimal(workflow.commercial_value) == Decimal("100000.00")

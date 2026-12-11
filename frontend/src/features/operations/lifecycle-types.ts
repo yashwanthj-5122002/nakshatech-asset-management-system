@@ -335,6 +335,7 @@ export type ProjectMessageRow = {
 }
 
 export function lifecycleStatusLabel(value: string): string {
+  if (value === 'FEEDBACK_NEGATIVE') return 'Rework Classification Pending'
   return value.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase())
 }
 

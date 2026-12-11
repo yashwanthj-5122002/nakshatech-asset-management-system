@@ -221,7 +221,7 @@ export default function App() {
       <Route path="/bd-employee/*" element={<StrictProtectedRoute roles={['bd_employee']}><BDEmployeeWorkspace /></StrictProtectedRoute>} />
       <Route path="/bd" element={<StrictProtectedRoute roles={['bd', 'management', 'admin']}><WithLayout><BDDashboardPage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/bd/my-team" element={<StrictProtectedRoute roles={['bd']}><WithLayout><BDMyTeamPage /></WithLayout></StrictProtectedRoute>} />
-      <Route path="/bd/management-clients" element={<StrictProtectedRoute roles={["bd"]}><WithLayout><FinanceManagementProjectsPage bdRole="bd" /></WithLayout></StrictProtectedRoute>} />
+      <Route path="/bd/management-clients" element={<StrictProtectedRoute roles={["bd"]}><Navigate to="/bd/clients" replace /></StrictProtectedRoute>} />
       <Route path="/bd/clients" element={<StrictProtectedRoute roles={['bd', 'management', 'admin']}><WithLayout><BDClientManagementPage /></WithLayout></StrictProtectedRoute>} />
       {/* BD AI - Client Requirements Assistant */}
 {/* BD AI - Client Requirements Assistant */}

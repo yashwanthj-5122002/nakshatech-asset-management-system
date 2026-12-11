@@ -12,16 +12,16 @@ import {
 import { OrganisationPoliciesPage } from '../organisation_policies/OrganisationPoliciesPage'
 import { BookOpen as OrganisationPoliciesIcon } from 'lucide-react'
 
-import { apiFetch } from '../../lib/api'
+import { apiFetch, ApiError } from '../../lib/api'
 import { useAuth } from '../../context/AuthContext'
 import { Logo } from '../../components/Logo'
+import { ManagementClientPendingBadge } from '../../components/ManagementClientPendingBadge'
 import { GlobalNotificationBell } from '../../components/GlobalNotificationBell'
 import { NotificationsPage } from '../operations/pages/NotificationsPage'
 import './bd-employee.css'
 import { BDEmployeeProjectManagement } from './BDEmployeeProjectManagement'
 import { BDClientFeedbackPage } from '../operations/pages/BDClientFeedbackPage'
 import { BDEmployeeClientManagement } from './BDEmployeeClientManagement'
-import { FinanceManagementProjectsPage } from '../finance/pages/FinanceManagementProjectsPage'
 import { BDEmployeeProjectTracking } from './BDEmployeeProjectTracking'
 import { BusinessDashboardPage } from '../business/BusinessDashboardPage'
 import { FinanceCommandCenter } from '../finance/pages/FinanceCommandCenter'
@@ -38,31 +38,31 @@ import { ExpenseClaimDetailPage } from '../finance/pages/ExpenseClaimDetailPage'
 import { AdvanceSettlementPage } from '../finance/pages/AdvanceSettlementPage'
 
 type LeadSource = 'linkedin'|'google'|'email'|'phone'|'referral'|'website'|'other'
-type LeadStatus = 'new'|'contacted'|'no_response'|'replied'|'interested'|'not_interested'|'enquiry'|'won'
+type LeadStatus = 'new'|'contacted'|'no_response'|'replied'|'interested'|'not_interested'|'enquiry'|'won'|'other'
 type ActivityChannel = 'linkedin'|'email'|'phone'|'whatsapp'|'meeting'|'other'
-type ActivityOutcome = 'no_response'|'replied'|'interested'|'not_interested'|'callback'|'enquiry'|'won'
+type ActivityOutcome = 'no_response'|'replied'|'interested'|'not_interested'|'callback'|'enquiry'|'won'|'other'
 
 type Prospect = {
   id: number; company_name: string; contact_person: string|null; contact_email: string|null;
   contact_phone: string|null; source: LeadSource; service_interest: string|null;
-  status: LeadStatus; notes: string|null; next_followup_date: string|null;
+  status: LeadStatus; custom_response?: string|null; notes: string|null; next_followup_date: string|null;
   created_at: string; updated_at: string; converted_client_id?: number|null; is_converted?: boolean;
 }
 type RegisteredClient = {
   id: number; client_code: string; client_name: string;
   contact_person_name: string | null; client_email: string | null;
 }
-type Activity = { id: number; channel: ActivityChannel; outcome: ActivityOutcome; remarks: string|null; contacted_at: string }
+type Activity = { id: number; channel: ActivityChannel; outcome: ActivityOutcome; custom_response?: string|null; remarks: string|null; contacted_at: string }
 const sourceLabels: Record<LeadSource,string> = {
   linkedin:'LinkedIn', google:'Google', email:'Email', phone:'Phone', referral:'Referral', website:'Company Website', other:'Other',
 }
 const statusLabels: Record<LeadStatus,string> = {
   new:'New Prospect', contacted:'Contacted', no_response:'No Response', replied:'Replied',
-  interested:'Interested', not_interested:'Not Interested', enquiry:'Project Enquiry', won:'Won (unverified)',
+  interested:'Interested', not_interested:'Not Interested', enquiry:'Project Enquiry', won:'Won (unverified)', other:'Other',
 }
 const outcomeLabels: Record<ActivityOutcome,string> = {
   no_response:'No response', replied:'Client replied', interested:'Interested', not_interested:'Not interested',
-  callback:'Call back later', enquiry:'Project enquiry received', won:'Won — not yet linked to ERP project',
+  callback:'Call back later', enquiry:'Project enquiry received', won:'Won — not yet linked to ERP project', other:'Other (Custom Response)',
 }
 const channels: ActivityChannel[] = ['linkedin','email','phone','whatsapp','meeting','other']
 const outcomes = Object.keys(outcomeLabels) as ActivityOutcome[]
@@ -78,7 +78,6 @@ const nav = [
   { to:'/bd-employee/support/new', label:'Raise New Ticket', icon:MessageSquareText },
   { to:'/bd-employee/my-expenses', label:'My Expenses', icon:Wallet },
   { to:'/bd-employee/lead-hub', label:'Daily Activity Report', icon:Users },
-  { to:'/bd-employee/management-clients', label:'Management Client Project', icon:Building2 },
   { to:'/bd-employee/clients', label:'Client Management', icon:Building2 },
   { to:'/bd-employee/bd-ai', label:'Analytical AI', icon:Sparkles },
   { to:'/bd-employee/projects', label:'Project Management', icon:FolderKanban },
@@ -142,7 +141,7 @@ function LeadRows({ rows, onOpen, onConvert, onViewClient }: { rows:Prospect[]; 
     <tbody>{rows.map(item=><tr key={item.id}>
       <td><strong>{item.company_name}</strong><small>{item.contact_person || item.contact_email || 'No contact yet'}</small></td>
       <td>{sourceLabels[item.source]}</td>
-      <td><span className={`bde-status bde-status--${item.status}`}>{statusLabels[item.status]}</span></td>
+      <td><span className={`bde-status bde-status--${item.status}`}>{item.status==='other' ? item.custom_response || statusLabels.other : statusLabels[item.status]}</span></td>
       <td>{dayLabel(item.next_followup_date)}</td>
       <td><div className="bde-convert-table-actions"><button className="bde-text-button" onClick={()=>onOpen(item)}>View / Log Contact</button>{item.converted_client_id ? <button className="bde-convert-mini" onClick={()=>onViewClient(item.converted_client_id!)}>View Client</button> : item.is_converted ? <span className="bde-muted">Linked</span> : <button className="bde-convert-mini" onClick={()=>onConvert(item)}><UserRoundPlus size={13}/> Convert to Client</button>}</div></td>
     </tr>)}</tbody>
@@ -190,6 +189,8 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
   const [editStatus, setEditStatus] = useState<LeadStatus>('new')
   const [channel, setChannel] = useState<ActivityChannel>('linkedin')
   const [outcome, setOutcome] = useState<ActivityOutcome>('no_response')
+  const [customResponse, setCustomResponse] = useState('')
+  const [editCustomResponse, setEditCustomResponse] = useState<string|null>(null)
   const [remarks, setRemarks] = useState('')
   const [followup, setFollowup] = useState('')
   const [busy, setBusy] = useState(false)
@@ -239,6 +240,8 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
 
   const openLead = useCallback(async (lead:Prospect) => {
     setSelected(lead)
+    setCustomResponse('')
+    setOutcome(old=>old==='other'?'no_response':old)
     setFollowup(lead.next_followup_date || '')
     setRemarks('')
     setNotice('')
@@ -258,11 +261,20 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
     if (lead) void openLead(lead)
   }, [leads, location.search, openLead])
 
+  const [prospectWarning, setProspectWarning] = useState<{kind: "email" | "company"; message: string} | null>(null)
+
   async function createLead(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(''); setNotice('')
+    event.preventDefault()
+    setProspectWarning(null)
+    await saveLead(false)
+  }
+
+  async function saveLead(confirmCompany: boolean) {
+    setBusy(true); setError(''); setNotice('')
     try {
       await apiFetch(editingLead ? `/bd-employee/prospects/${editingLead}` : '/bd-employee/prospects', {method:editingLead ? 'PATCH' : 'POST', body:JSON.stringify({
         ...draft,
+        confirm_company_duplicate:confirmCompany,
         company_name:draft.company_name.trim(),
         contact_email:draft.contact_email || null,
         contact_person:draft.contact_person || null,
@@ -274,7 +286,17 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
       })})
       setDraft(emptyLead); setShowNew(false); setEditingLead(null); setNotice(editingLead ? 'Client record updated.' : 'Prospect added successfully.')
       await refresh()
-    } catch (exc) { setError(exc instanceof Error ? exc.message : 'Unable to save prospect') }
+    } catch (exc) {
+      if (exc instanceof ApiError && exc.status === 409 && exc.message.startsWith('Duplicate company:')) {
+        setProspectWarning({kind:"company", message:exc.message})
+      } else if (exc instanceof ApiError && exc.status === 409 && exc.message.startsWith('Duplicate email:')) {
+        setProspectWarning({kind:"email", message:exc.message})
+      } else {
+        const message = exc instanceof Error ? exc.message : 'Unable to save prospect'
+        setError(message)
+        window.alert(message)
+      }
+    }
     finally { setBusy(false) }
   }
 
@@ -284,9 +306,11 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
     setBusy(true); setError(''); setNotice('')
     try {
       await apiFetch(`/bd-employee/prospects/${selected.id}/activities`, {method:'POST',body:JSON.stringify({
-        channel, outcome, remarks:remarks || null, next_followup_date:followup || null,
+        channel, outcome, custom_response:outcome==='other' ? customResponse.trim() : null, remarks:remarks || null, next_followup_date:followup || null,
       })})
       setNotice('Contact result and follow-up saved.')
+      setCustomResponse('')
+      if (outcome==='other') setOutcome('no_response')
       setRemarks('')
       const [data] = await Promise.all([
         apiFetch<{items:Activity[]}>(`/bd-employee/prospects/${selected.id}/activities`),
@@ -297,9 +321,10 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
     finally { setBusy(false) }
   }
 
-  function beginCreate(){setEditingLead(null);setDraft(emptyLead);setEditStatus('new');setShowNew(true)}
+  function beginCreate(){setProspectWarning(null);setEditingLead(null);setDraft(emptyLead);setEditStatus('new');setShowNew(true)}
   function beginEdit(p:Prospect){
-    setSelected(null);setEditingLead(p.id);setEditStatus(p.status)
+    setProspectWarning(null)
+    setSelected(null);setEditingLead(p.id);setEditStatus(p.status);setEditCustomResponse(p.status==='other' ? p.custom_response || null : null)
     setDraft({company_name:p.company_name,contact_person:p.contact_person||'',contact_email:p.contact_email||'',
       contact_phone:p.contact_phone||'',source:p.source,service_interest:p.service_interest||'',
       notes:p.notes||'',next_followup_date:p.next_followup_date||''});setShowNew(true)
@@ -312,7 +337,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
   function signOut() { logout(); navigate('/login',{replace:true}) }
   const today = new Date()
   const todayDate = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`
-  const filtered = leads.filter(p=>[p.company_name,p.contact_person,p.service_interest,p.status].join(' ').toLowerCase().includes(search.toLowerCase()))
+  const filtered = leads.filter(p=>[p.company_name,p.contact_person,p.service_interest,p.status,p.custom_response].join(' ').toLowerCase().includes(search.toLowerCase()))
   const filteredProspects = filtered.filter(p => !p.is_converted && !p.converted_client_id)
   const clientSearch = search.trim().toLowerCase()
   const filteredClients = clients.filter(client =>
@@ -370,7 +395,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
             </div>}
           </section>
         );
-        return <NavLink to={item.to} end={item.to==='/bd-employee' || item.to==='/expenses'} key={item.to} onClick={() => setMobileOpen(false)} className={isTravelNav ? (() => active ? 'active' : '') : (active?'active':'')}><Icon size={18}/><span>{item.label}</span>{item.to==='/bd-employee/lead-hub'&&<ChevronDown className="bde-nav-chevron" size={13}/>}</NavLink> })}
+        return <NavLink to={item.to} end={item.to==='/bd-employee' || item.to==='/expenses'} key={item.to} onClick={() => setMobileOpen(false)} className={isTravelNav ? (() => active ? 'active' : '') : (active?'active':'')}><Icon size={18}/><span>{item.label}</span>{item.to==='/bd-employee/clients'&&<ManagementClientPendingBadge/>}{item.to==='/bd-employee/lead-hub'&&<ChevronDown className="bde-nav-chevron" size={13}/>}</NavLink> })}
       </nav>
       <div className="sidebar-footer">
         <button type="button" className="sidebar-footer-toggle" onClick={() => setAccountOpen(open => !open)} aria-expanded={accountOpen} aria-controls="bd-employee-account-card">
@@ -435,7 +460,7 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
           <div className="bde-toolbar"><Search size={18}/><input value={search} onChange={e=>setSearch(e.target.value)}
             aria-label={recordType === 'all' ? 'Search all prospects and clients' : recordType === 'prospects' ? 'Search prospects' : 'Search registered clients'}
             placeholder={recordType === 'all' ? 'Search company, contact or service…' : recordType === 'prospects' ? 'Search prospects by company, contact or service…' : 'Search registered clients by name, ID or contact…'} /></div>
-          <section className="bde-card">
+          <section className="bde-card bde-followup-coloured">
             {recordType === 'all'
               ? <LeadRows rows={filtered} onOpen={p=>void openLead(p)} onConvert={beginConvert} onViewClient={id=>openConvertedClient(id)} />
               : recordType === 'prospects'
@@ -448,16 +473,16 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
           <section className="bde-card"><h2>Contact Activities</h2><p className="bde-muted">Choose a client to log a call, email, LinkedIn message or meeting. Contact history stays attached to the client.</p>
             <div className="bde-toolbar"><UserRoundPlus size={18}/><select value="" onChange={e=>{const found=leads.find(p=>p.id===Number(e.target.value));if(found)void openLead(found)}}><option value="">Choose client to log activity</option>{leads.map(p=><option key={p.id} value={p.id}>{p.company_name}</option>)}</select></div>
           </section>
-          <section className="bde-card"><h2>Clients & Contact Records</h2><LeadRows rows={filtered} onOpen={p=>void openLead(p)} onConvert={beginConvert} onViewClient={id=>openConvertedClient(id)} /></section>
+          <section className="bde-card bde-followup-coloured bde-contact-coloured"><h2>Clients & Contact Records</h2><LeadRows rows={filtered} onOpen={p=>void openLead(p)} onConvert={beginConvert} onViewClient={id=>openConvertedClient(id)} /></section>
         </>}
         {hubTab==='followups' && <>
           <div className="bde-section-head"><div><h2>Follow-Up Tracker</h2><p className="bde-muted">Open a client to reschedule or record the outcome.</p></div>
             <select className="bde-small-select" value={followupFilter} onChange={e=>setFollowupFilter(e.target.value as typeof followupFilter)} aria-label="Follow-up date filter"><option value="all">All Follow-Ups</option><option value="today">Due Today</option><option value="overdue">Overdue</option><option value="upcoming">Upcoming</option></select>
-          </div><section className="bde-card"><LeadRows rows={selectedFollowups} onOpen={p=>void openLead(p)} onConvert={beginConvert} onViewClient={id=>openConvertedClient(id)} /></section>
+          </div><section className="bde-card bde-followup-coloured"><LeadRows rows={selectedFollowups} onOpen={p=>void openLead(p)} onConvert={beginConvert} onViewClient={id=>openConvertedClient(id)} /></section>
         </>}
       </>}
       {tab==='clients' && <BDEmployeeClientManagement />}
-      {tab==='management-clients' && <FinanceManagementProjectsPage bdRole="bd_employee" />}
+      {tab==='management-clients' && <Navigate to="/bd-employee/clients" replace />}
       {tab==='bd-ai' && <BDAIPage />}
       {tab==='projects' && <BDEmployeeProjectManagement />}
       {tab==='feedback' && <BDClientFeedbackPage />}
@@ -469,28 +494,37 @@ export function BDEmployeeWorkspace({ travelContent, attendanceContent }: { trav
       {tab==='business' && <BusinessDashboardPage employeeScoped />}
       {tab==='finance' && <FinanceCommandCenter />}
       {showNew && <div className="bde-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowNew(false)}}><section className="bde-modal" role="dialog" aria-modal="true" aria-label="Add prospect"><div className="bde-section-head"><h2>{editingLead ? 'Edit Client Prospect' : 'Add New Prospect'}</h2><button className="bde-icon-button" onClick={()=>setShowNew(false)} aria-label="Close"><X/></button></div><form className="bde-form bde-two" onSubmit={createLead}>
-        <label>Company Name *<input required minLength={2} maxLength={255} value={draft.company_name} onChange={e=>setDraft({...draft,company_name:e.target.value})}/></label>
+        <label>Company Name *<input required minLength={2} maxLength={255} value={draft.company_name} onChange={e=>{setProspectWarning(null);setDraft({...draft,company_name:e.target.value})}}/></label>
         <label>Lead Source *<select value={draft.source} onChange={e=>setDraft({...draft,source:e.target.value as LeadSource})}>{Object.entries(sourceLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        {editingLead && <label>Current Status<select value={editStatus} onChange={e=>setEditStatus(e.target.value as LeadStatus)}>{Object.entries(statusLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
+        {editingLead && <label>Current Status<select value={editStatus} onChange={e=>setEditStatus(e.target.value as LeadStatus)}>{Object.entries(statusLabels).filter(([key])=>key!=='other'||!!editCustomResponse).map(([key,label])=><option key={key} value={key}>{key==='other'?editCustomResponse:label}</option>)}</select></label>}
         <label>Contact Person<input maxLength={255} value={draft.contact_person} onChange={e=>setDraft({...draft,contact_person:e.target.value})}/></label>
-        <label>Contact Email<input type="email" maxLength={255} value={draft.contact_email} onChange={e=>setDraft({...draft,contact_email:e.target.value})}/></label>
+        <label>Contact Email{!editingLead ? ' *' : ''}<input required={!editingLead} type="email" maxLength={255} value={draft.contact_email} onChange={e=>{setProspectWarning(null);setDraft({...draft,contact_email:e.target.value})}}/></label>
         <label>Phone / WhatsApp<input maxLength={80} value={draft.contact_phone} onChange={e=>setDraft({...draft,contact_phone:e.target.value})}/></label>
         <label>Interested Service<input maxLength={255} placeholder="LiDAR, Photogrammetry, GIS…" value={draft.service_interest} onChange={e=>setDraft({...draft,service_interest:e.target.value})}/></label>
         <label>Next Follow-Up Date<input type="date" value={draft.next_followup_date} onChange={e=>setDraft({...draft,next_followup_date:e.target.value})}/></label>
         <label className="bde-wide">Notes<textarea maxLength={4000} rows={3} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></label>
+        {prospectWarning && <div className="bde-wide" role="alert" style={{border:'1px solid '+(prospectWarning.kind==='email'?'#dc2626':'#d97706'),borderRadius:8,padding:12}}>
+          <strong>{prospectWarning.kind==='email'?'Duplicate Email Detected':'Company Already Exists'}</strong>
+          <p>{prospectWarning.message}</p>
+          <div className="bde-actions">
+            <button type="button" className="bde-outline" onClick={()=>setProspectWarning(null)}>{prospectWarning.kind==='email'?'OK, Go Back':"Don't Allow"}</button>
+            {prospectWarning.kind==='company' && <button type="button" className="bde-primary" disabled={busy} onClick={()=>{setProspectWarning(null);void saveLead(true)}}>Allow &amp; Continue</button>}
+          </div>
+        </div>}
         <div className="bde-wide bde-actions"><button type="button" className="bde-outline" onClick={()=>setShowNew(false)}>Cancel</button><button className="bde-primary" type="submit" disabled={busy}>{busy?'Saving…':editingLead?'Save Client Changes':'Save Prospect'}</button></div>
       </form></section></div>}
       {selected && <div className="bde-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><section className="bde-modal" role="dialog" aria-modal="true" aria-label="Prospect details"><div className="bde-section-head"><div><span className="bde-overline">CONTACT RECORD</span><h2>{selected.company_name}</h2><p className="bde-muted">{selected.contact_person || 'Contact not provided'} · {sourceLabels[selected.source]}</p></div><button className="bde-icon-button" onClick={()=>setSelected(null)} aria-label="Close"><X/></button></div>
         <p className="bde-muted">{selected.contact_email||'No email'} · {selected.contact_phone||'No phone'} · {selected.service_interest||'Service not specified'}</p>
-        <span className={`bde-status bde-status--${selected.status}`}>{statusLabels[selected.status]}</span>
+        <span className={`bde-status bde-status--${selected.status}`}>{selected.status==='other' ? selected.custom_response || statusLabels.other : statusLabels[selected.status]}</span>
         <div className="bde-actions"><button type="button" className="bde-outline" onClick={()=>beginEdit(selected)}>Edit Client Details</button>{selected.converted_client_id ? <button type="button" className="bde-primary" onClick={()=>openConvertedClient(selected.converted_client_id!)}>View Registered Client</button> : !selected.is_converted && <button type="button" className="bde-primary" onClick={()=>beginConvert(selected)}><UserRoundPlus size={16}/> Convert to Client</button>}</div>
         <h3>Log Contact Outcome</h3><form className="bde-form bde-two" onSubmit={addActivity}>
           <label>Contact Channel<select value={channel} onChange={e=>setChannel(e.target.value as ActivityChannel)}>{channels.map(c=><option key={c} value={c}>{c[0].toUpperCase()+c.slice(1)}</option>)}</select></label>
           <label>Client Response<select value={outcome} onChange={e=>setOutcome(e.target.value as ActivityOutcome)}>{outcomes.map(o=><option key={o} value={o}>{outcomeLabels[o]}</option>)}</select></label>
+          {outcome==='other' && <label className="bde-wide">Enter Custom Response *<input required maxLength={100} value={customResponse} onChange={e=>setCustomResponse(e.target.value)} placeholder="Enter the client's response"/></label>}
           <label>Next Follow-Up<input type="date" value={followup} onChange={e=>setFollowup(e.target.value)}/></label>
           <label className="bde-wide">Discussion Notes<textarea rows={3} maxLength={4000} value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>
-          <div className="bde-wide bde-actions"><button className="bde-primary" type="submit" disabled={busy}>{busy?'Saving…':'Save Contact Activity'}</button></div>
-        </form><h3>Communication History</h3>{history.length ? <ol className="bde-history">{history.map(a=><li key={a.id}><strong>{a.channel} · {outcomeLabels[a.outcome]}</strong><small>{new Date(a.contacted_at).toLocaleString('en-IN')}</small><p>{a.remarks||'No notes'}</p></li>)}</ol> : <p className="bde-muted">No contacts logged yet.</p>}
+          <div className="bde-wide bde-actions"><button className="bde-primary" type="submit" disabled={busy||(outcome==='other'&&!customResponse.trim())}>{busy?'Saving…':'Save Contact Activity'}</button></div>
+        </form><h3>Communication History</h3>{history.length ? <ol className="bde-history">{history.map(a=><li key={a.id} className={`bde-history-row bde-history-row--${a.outcome}`}><strong>{a.channel} · <span className={`bde-status bde-status--${a.outcome}`}>{a.outcome==='other' ? a.custom_response || outcomeLabels.other : outcomeLabels[a.outcome]}</span></strong><small>{new Date(a.contacted_at).toLocaleString('en-IN')}</small><p>{a.remarks||'No notes'}</p></li>)}</ol> : <p className="bde-muted">No contacts logged yet.</p>}
       </section></div>}
       {convertLead && <BDEmployeeProspectConversion
         key={convertLead.id} prospect={convertLead}

@@ -10,7 +10,9 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, func, text
+from sqlalchemy.exc import IntegrityError
+import re
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth
@@ -20,12 +22,13 @@ from app.modules.bd_employee.models import BdEmployeeContactActivity, BdEmployee
 router = APIRouter(prefix="/bd-employee", tags=["BD Employee Workspace"])
 
 LeadSource = Literal["linkedin", "google", "email", "phone", "referral", "website", "other"]
-LeadStatus = Literal["new", "contacted", "no_response", "replied", "interested", "not_interested", "enquiry", "won"]
+LeadStatus = Literal["new", "contacted", "no_response", "replied", "interested", "not_interested", "enquiry", "won", "other"]
 ContactChannel = Literal["linkedin", "email", "phone", "whatsapp", "meeting", "other"]
-ContactOutcome = Literal["no_response", "replied", "interested", "not_interested", "callback", "enquiry", "won"]
+ContactOutcome = Literal["no_response", "replied", "interested", "not_interested", "callback", "enquiry", "won", "other"]
 
 
 class ProspectInput(BaseModel):
+    confirm_company_duplicate: bool = False
     company_name: str = Field(min_length=2, max_length=255)
     contact_person: str | None = Field(default=None, max_length=255)
     contact_email: str | None = Field(default=None, max_length=255)
@@ -38,6 +41,7 @@ class ProspectInput(BaseModel):
 
 class ProspectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    confirm_company_duplicate: bool = False
 
     company_name: str | None = Field(default=None, min_length=2, max_length=255)
     contact_person: str | None = Field(default=None, max_length=255)
@@ -53,6 +57,7 @@ class ProspectUpdate(BaseModel):
 class ActivityInput(BaseModel):
     channel: ContactChannel
     outcome: ContactOutcome
+    custom_response: str | None = Field(default=None, max_length=100)
     remarks: str | None = Field(default=None, max_length=4000)
     next_followup_date: date | None = None
 
@@ -82,6 +87,7 @@ def _as_prospect(row: BdEmployeeProspect) -> dict:
         "contact_person": row.contact_person, "contact_email": row.contact_email,
         "contact_phone": row.contact_phone, "source": row.source,
         "service_interest": row.service_interest, "status": row.status,
+        "custom_response": row.custom_response,
         "notes": row.notes, "next_followup_date": row.next_followup_date,
         "created_at": row.created_at, "updated_at": row.updated_at,
     }
@@ -187,15 +193,66 @@ def prospects(
     } for p in rows]}
 
 
+def _lock_prospect_registration(db: Session) -> None:
+    # Serialize prospect writes, including when legacy duplicate emails prevent
+    # installation of the unique index. Acquire before reading or locking rows.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("LOCK TABLE bd_employee_prospects IN SHARE ROW EXCLUSIVE MODE"))
+    elif db.get_bind().dialect.name == "sqlite":
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def _email_key(value: str | None) -> str:
+    return (value or "").strip().lower()
+
+
+def _company_key(value: str | None) -> str:
+    value = re.sub(r"[^\w\s]", "", (value or "").lower())
+    value = re.sub(r"\bprivate\s+limited\b|\bpvt\s+ltd\b", "pvt ltd", value)
+    return " ".join(value.split())
+
+
+def _validate_prospect_contact(db: Session, email: str | None, company: str,
+                               confirmed: bool, current: BdEmployeeProspect | None = None) -> None:
+    key = _email_key(email)
+    if not key and (current is None or _email_key(current.contact_email)):
+        raise HTTPException(422, "Contact Email is required.")
+    if key and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", key):
+        raise HTTPException(422, "Enter a valid Contact Email.")
+    stmt = select(BdEmployeeProspect.id, BdEmployeeProspect.company_name)
+    if current is not None:
+        stmt = stmt.where(BdEmployeeProspect.id != current.id)
+    if key and (current is None or key != _email_key(current.contact_email)):
+        if db.execute(stmt.where(func.lower(func.trim(BdEmployeeProspect.contact_email)) == key)).first():
+            raise HTTPException(409, "Duplicate email: this contact email is already registered. Contact your BD Manager.")
+    if not confirmed and (current is None or _company_key(company) != _company_key(current.company_name)):
+        if any(_company_key(row.company_name) == _company_key(company) for row in db.execute(stmt)):
+            raise HTTPException(409, "Duplicate company: this company is already registered. Continue only if this is a different contact.")
+
+
+def _commit_prospect(db: Session) -> None:
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "uq_bd_prospect_normalized_email" in str(exc.orig):
+            raise HTTPException(409, "Duplicate email: this contact email is already registered. Contact your BD Manager.") from exc
+        raise
+
+
 @router.post("/prospects", status_code=201)
 def create_prospect(
     payload: ProspectInput,
     db: Session = Depends(get_db),
     owner_id: int = Depends(_employee),
 ) -> dict:
-    record = BdEmployeeProspect(owner_user_id=owner_id, **payload.model_dump())
+    _lock_prospect_registration(db)
+    _validate_prospect_contact(db, payload.contact_email, payload.company_name, payload.confirm_company_duplicate)
+    values = payload.model_dump(exclude={"confirm_company_duplicate"})
+    values["contact_email"] = _email_key(payload.contact_email)
+    record = BdEmployeeProspect(owner_user_id=owner_id, **values)
     db.add(record)
-    db.commit()
+    _commit_prospect(db)
     db.refresh(record)
     return _as_prospect(record)
 
@@ -205,10 +262,25 @@ def update_prospect(
     prospect_id: int, payload: ProspectUpdate,
     db: Session = Depends(get_db), owner_id: int = Depends(_employee),
 ) -> dict:
+    _lock_prospect_registration(db)
     record = _own(db, owner_id, prospect_id, lock=True)
-    for name, value in payload.model_dump(exclude_unset=True).items():
+    values = payload.model_dump(exclude_unset=True, exclude={"confirm_company_duplicate"})
+    if "contact_email" in values or "company_name" in values:
+        _validate_prospect_contact(db, values.get("contact_email", record.contact_email),
+                                   values.get("company_name", record.company_name),
+                                   payload.confirm_company_duplicate, record)
+        if "contact_email" in values:
+            values["contact_email"] = _email_key(values["contact_email"]) or None
+    if "status" in values:
+        if values["status"] is None:
+            raise HTTPException(422, "Status cannot be empty.")
+        if values["status"] == "other" and (record.status != "other" or not record.custom_response):
+            raise HTTPException(422, "Log a custom contact response to select Other.")
+        if values["status"] != "other":
+            record.custom_response = None
+    for name, value in values.items():
         setattr(record, name, value)
-    db.commit()
+    _commit_prospect(db)
     db.refresh(record)
     return _as_prospect(record)
 
@@ -224,6 +296,7 @@ def contact_history(
     ).order_by(BdEmployeeContactActivity.contacted_at.desc(), BdEmployeeContactActivity.id.desc())).all()
     return {"items": [{
         "id": event.id, "channel": event.channel, "outcome": event.outcome,
+        "custom_response": event.custom_response,
         "remarks": event.remarks, "contacted_at": event.contacted_at,
     } for event in events]}
 
@@ -234,23 +307,30 @@ def log_contact(
     db: Session = Depends(get_db), owner_id: int = Depends(_employee),
 ) -> dict:
     record = _own(db, owner_id, prospect_id, lock=True)
+    custom_response = (payload.custom_response or "").strip()
+    if payload.outcome == "other" and not custom_response:
+        raise HTTPException(422, "Enter a custom response.")
+    if payload.outcome != "other" and custom_response:
+        raise HTTPException(422, "Custom response is only allowed for Other.")
     state_map = {
         "no_response": "no_response", "replied": "replied", "interested": "interested",
         "not_interested": "not_interested", "callback": "contacted",
-        "enquiry": "enquiry", "won": "won",
+        "enquiry": "enquiry", "won": "won", "other": "other",
     }
     event = BdEmployeeContactActivity(
         prospect_id=record.id, owner_user_id=owner_id,
         channel=payload.channel, outcome=payload.outcome,
         remarks=payload.remarks,
+        custom_response=custom_response if payload.outcome == "other" else None,
     )
     db.add(event)
     record.status = state_map[payload.outcome]
+    record.custom_response = event.custom_response
     if "next_followup_date" in payload.model_fields_set:
         record.next_followup_date = payload.next_followup_date
     db.commit()
     db.refresh(event)
-    return {"id": event.id, "status": record.status, "contacted_at": event.contacted_at}
+    return {"id": event.id, "status": record.status, "custom_response": record.custom_response, "contacted_at": event.contacted_at}
 
 
 # Read-only employee activity report. The identity and source of all records are
@@ -303,6 +383,7 @@ def employee_activity_report(
                 "service_interest": prospect.service_interest,
                 "channel": activity.channel,
                 "outcome": activity.outcome,
+                "custom_response": activity.custom_response,
                 "remarks": activity.remarks,
                 "contacted_at": activity.contacted_at,
             }

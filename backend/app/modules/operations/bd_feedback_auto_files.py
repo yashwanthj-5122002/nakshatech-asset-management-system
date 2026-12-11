@@ -32,7 +32,7 @@ def initialize_bd_feedback_rework_files(
         raise ValueError("Not a BD client-feedback rework package")
     cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
     if cycle is None or not is_client_feedback_rework(cycle):
-        raise ValueError("Only BD client negative-feedback rework can initialize files automatically")
+        raise ValueError("Only BD client-requested rework can initialize files automatically")
     if actor.id != cycle.team_leader_user_id or actor.id != package.team_leader_user_id:
         raise PermissionError("Only the confirmed BD rework Team Lead may initialize rework files")
 
