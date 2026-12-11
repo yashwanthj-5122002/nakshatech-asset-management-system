@@ -137,7 +137,7 @@ def _guard_bd_feedback_file_setup(db: Session, package_id: int, *, selected_from
         )
     if not selected_from_source:
         raise ValueError(
-            "For BD client negative-feedback rework, select client-rejected original files "
+            "For BD client-requested rework, select client-rejected original files "
             "using the Rework File Setup on the assigned work package."
         )
 
@@ -470,7 +470,7 @@ def _bd_feedback_setup_package(db: Session, *, actor, package_id: int, lock: boo
         raise ValueError("Client-feedback rework package not found")
     cycle = db.get(ProjectReworkCycle, package.rework_cycle_id)
     if not is_client_feedback_rework(cycle):
-        raise ValueError("This action is only available for BD client negative-feedback rework")
+        raise ValueError("This action is only available for BD client-requested rework")
     if cycle.status != "REWORK_PRODUCTION" or cycle.closed_at is not None:
         raise ValueError("Rework file setup is available only during Rework Production")
     if actor.id != cycle.team_leader_user_id or actor.id != package.team_leader_user_id:
