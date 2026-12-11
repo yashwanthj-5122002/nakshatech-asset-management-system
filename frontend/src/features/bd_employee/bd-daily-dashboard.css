@@ -275,3 +275,140 @@ button.bd-daily-coloured-row:focus-visible {
 }
 
 /* END BD_DAILY_FULL_ROW_COLOURS */
+
+/* BDE_UNIFORM_DARK_PALETTE_V2 */
+
+.bd-daily-coloured-row {
+    --bd-row-bg: #b9c1cc;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--new {
+    --bd-row-bg: #b9c1cc;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--no_response {
+    --bd-row-bg: #bfc3ca;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--contacted {
+    --bd-row-bg: #9fbfdf;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--replied {
+    --bd-row-bg: #9fbfdf;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--interested {
+    --bd-row-bg: #92c9a6;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--won {
+    --bd-row-bg: #92c9a6;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--not_interested {
+    --bd-row-bg: #dfa0a0;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--callback {
+    --bd-row-bg: #c2a5df;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--enquiry {
+    --bd-row-bg: #dfbf86;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+.bd-daily-coloured-row.bd-daily-row--other {
+    --bd-row-bg: #a9afe0;
+    --bd-row-text: #000000;
+    --bd-row-outcome: #000000;
+}
+
+/* Full table row colours */
+
+.bd-daily-table-wrap table tbody tr.bd-daily-coloured-row,
+.bd-daily-table-wrap table tbody tr.bd-daily-coloured-row > td {
+    background-color: var(--bd-row-bg) !important;
+    color: #000000 !important;
+}
+
+/* All text in coloured activity records */
+
+.bd-daily-coloured-row,
+.bd-daily-coloured-row * {
+    color: #000000 !important;
+    opacity: 1 !important;
+}
+
+/* Black activity table headings */
+
+.bd-daily-panel .bd-daily-table-wrap table:has(.bd-daily-coloured-row) th,
+.bd-daily-dialog .bd-daily-table-wrap table:has(.bd-daily-coloured-row) th {
+    color: #000000 !important;
+    font-weight: 700;
+}
+
+/* Full width timeline colours */
+
+button.bd-daily-timeline-item.bd-daily-coloured-row {
+    background-color: var(--bd-row-bg) !important;
+    color: #000000 !important;
+}
+
+button.bd-daily-timeline-item.bd-daily-coloured-row strong,
+button.bd-daily-timeline-item.bd-daily-coloured-row small,
+button.bd-daily-timeline-item.bd-daily-coloured-row span {
+    color: #000000 !important;
+    opacity: 1 !important;
+}
+
+/* Outcome text */
+
+.bd-daily-coloured-row .bd-daily-outcome {
+    background: transparent !important;
+    color: #000000 !important;
+    font-weight: 700;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 0;
+    border-radius: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Readable action links */
+
+.bd-daily-coloured-row a {
+    color: #000000 !important;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* Row separation */
+
+.bd-daily-table-wrap table tbody tr.bd-daily-coloured-row > td {
+    border-bottom: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+/* END BDE_UNIFORM_DARK_PALETTE_V2 */

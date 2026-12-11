@@ -384,3 +384,225 @@
 }
 
 /* END BDE_SHARED_DARK_ROW_COLOURS */
+
+/* BDE_UNIFORM_DARK_PALETTE_V2 */
+
+.bde-followup-coloured .bde-table tbody tr {
+    --followup-bg: #b9c1cc;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row {
+    --history-bg: #b9c1cc;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--new) {
+    --followup-bg: #b9c1cc;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--new {
+    --history-bg: #b9c1cc;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--no_response) {
+    --followup-bg: #bfc3ca;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--no_response {
+    --history-bg: #bfc3ca;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--contacted) {
+    --followup-bg: #9fbfdf;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--contacted {
+    --history-bg: #9fbfdf;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--replied) {
+    --followup-bg: #9fbfdf;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--replied {
+    --history-bg: #9fbfdf;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--interested) {
+    --followup-bg: #92c9a6;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--interested {
+    --history-bg: #92c9a6;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--won) {
+    --followup-bg: #92c9a6;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--won {
+    --history-bg: #92c9a6;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--not_interested) {
+    --followup-bg: #dfa0a0;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--not_interested {
+    --history-bg: #dfa0a0;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--callback) {
+    --followup-bg: #c2a5df;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--callback {
+    --history-bg: #c2a5df;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--enquiry) {
+    --followup-bg: #dfbf86;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--enquiry {
+    --history-bg: #dfbf86;
+    --history-status: #000000;
+}
+
+.bde-followup-coloured .bde-table tbody tr:has(.bde-status--other) {
+    --followup-bg: #a9afe0;
+    --followup-text: #000000;
+    --followup-status: #000000;
+}
+
+.bde-history li.bde-history-row.bde-history-row--other {
+    --history-bg: #a9afe0;
+    --history-status: #000000;
+}
+
+/* Full row background */
+
+.bde-followup-coloured .bde-table tbody tr,
+.bde-followup-coloured .bde-table tbody tr > td {
+    background-color: var(--followup-bg) !important;
+    color: #000000 !important;
+}
+
+/* Black text throughout the affected tables */
+
+.bde-followup-coloured .bde-table th,
+.bde-followup-coloured .bde-table td,
+.bde-followup-coloured .bde-table td *,
+.bde-history li.bde-history-row,
+.bde-history li.bde-history-row * {
+    color: #000000 !important;
+    opacity: 1 !important;
+}
+
+/* Company names */
+
+.bde-followup-coloured .bde-table td strong {
+    font-weight: 700;
+    color: #000000 !important;
+}
+
+/* Contact names */
+
+.bde-followup-coloured .bde-table td small {
+    font-size: 12px;
+    font-weight: 500;
+    color: #000000 !important;
+}
+
+/* Status text */
+
+.bde-followup-coloured .bde-table .bde-status,
+.bde-history li.bde-history-row .bde-status {
+    background: transparent !important;
+    color: #000000 !important;
+    font-weight: 700;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 0;
+    border-radius: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+/* Action links */
+
+.bde-followup-coloured .bde-text-button,
+.bde-followup-coloured .bde-table a {
+    color: #000000 !important;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* Convert and View Client buttons */
+
+.bde-followup-coloured .bde-convert-mini {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #64748b !important;
+    font-weight: 600;
+}
+
+.bde-followup-coloured .bde-convert-mini:hover {
+    background: #f1f5f9 !important;
+}
+
+/* Communication History */
+
+.bde-history li.bde-history-row {
+    background-color: var(--history-bg) !important;
+    color: #000000 !important;
+}
+
+.bde-history li.bde-history-row strong {
+    font-weight: 700;
+}
+
+.bde-history li.bde-history-row small,
+.bde-history li.bde-history-row p {
+    color: #000000 !important;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+/* Row separation */
+
+.bde-followup-coloured .bde-table tbody td {
+    border-bottom: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+/* END BDE_UNIFORM_DARK_PALETTE_V2 */
