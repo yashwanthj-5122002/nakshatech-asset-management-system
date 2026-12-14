@@ -26,7 +26,6 @@ type Client = {
   is_active: boolean
   created_at: string
   updated_at: string
-  can_request_project: boolean
   assigned_bd_name?: string | null
 }
 
@@ -73,15 +72,7 @@ const emptyForm: ClientForm = {
   contact_person_email: '', contact_person_phone: '', work_description: '',
 }
 
-type AdditionalProjectRequest = {
-  id: number; management_client_id: number; client_code: string; client_name: string
-  source_person_name: string; project_name: string; scope_text: string
-  expected_start_date: string | null; remarks: string | null
-  project_type: 'regular' | 'pilot'; pilot_payment_type: 'free' | 'paid' | null
-  status: 'PENDING' | 'CREATED'; created_project_code: string | null; created_at: string
-}
 const endpoint = '/management/client-register'
-const requestEndpoint = `${endpoint}/additional-project-requests`
 type StageKey = 'production' | 'qc' | 'qa' | 'delivery'
 type Stage = { completed: number; total: number; percent: number; in_progress: number }
 type TrackingSummary = {
@@ -285,16 +276,6 @@ export function ManagementClientRegisterPage() {
   const [bdAssignees, setBdAssignees] = useState<{id: number; name: string; role: string}[]>([])
   const [tracking, setTracking] = useState<TrackingRegister | null>(null)
   const [trackingError, setTrackingError] = useState('')
-  const [additionalRequests, setAdditionalRequests] = useState<AdditionalProjectRequest[]>([])
-  const [requestingClientId, setRequestingClientId] = useState<number | null>(null)
-  const [requestProjectName, setRequestProjectName] = useState('')
-  const [requestProjectType, setRequestProjectType] = useState<'regular' | 'pilot'>('regular')
-  const [requestPilotPaymentType, setRequestPilotPaymentType] = useState<'free' | 'paid'>('free')
-  const [requestScope, setRequestScope] = useState('')
-  const [requestStart, setRequestStart] = useState('')
-  const [requestRemarks, setRequestRemarks] = useState('')
-  const [requestBusy, setRequestBusy] = useState(false)
-  const [requestError, setRequestError] = useState('')
   const [trackingView, setTrackingView] = useState<'clients' | 'projects'>('clients')
   const [projectTypeFilter, setProjectTypeFilter] = useState('')
   const [expandedClientId, setExpandedClientId] = useState<number | null>(null)
@@ -321,51 +302,6 @@ export function ManagementClientRegisterPage() {
   }
 
   useEffect(() => { void load() }, [])
-  // New-project requests are separate from client and operational tracking state.
-  useEffect(() => {
-    let alive = true
-    const refresh = () => {
-      if (document.visibilityState === 'hidden') return
-      void apiFetch<AdditionalProjectRequest[]>(requestEndpoint)
-        .then(rows => { if (alive) setAdditionalRequests(rows) })
-        .catch(() => undefined)
-    }
-    refresh()
-    const interval = window.setInterval(refresh, 5000)
-    return () => { alive = false; window.clearInterval(interval) }
-  }, [])
-
-  function openAdditionalRequest(client: Client) {
-    if (!client.can_request_project) return
-    setRequestingClientId(client.id)
-    setRequestProjectName('')
-    setRequestProjectType('regular')
-    setRequestPilotPaymentType('free')
-    setRequestScope('')
-    setRequestStart('')
-    setRequestRemarks('')
-    setRequestError('')
-  }
-
-  async function submitAdditionalRequest(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (requestingClientId === null || requestBusy) return
-    setRequestBusy(true); setRequestError('')
-    try {
-      await apiFetch(requestEndpoint, { method: 'POST', body: JSON.stringify({
-        management_client_id: requestingClientId,
-        project_name: requestProjectName.trim(), scope_text: requestScope.trim(),
-        project_type: requestProjectType,
-        pilot_payment_type: requestProjectType === 'pilot' ? requestPilotPaymentType : null,
-        expected_start_date: requestStart || null, remarks: requestRemarks.trim() || null,
-      }) })
-      setAdditionalRequests(await apiFetch<AdditionalProjectRequest[]>(requestEndpoint))
-      setRequestingClientId(null)
-      setNotice('Project request sent to Finance. The status will change to Project Created when Finance creates and links the new project.')
-    } catch (err) {
-      setRequestError(err instanceof Error ? err.message : 'Unable to request a project')
-    } finally { setRequestBusy(false) }
-  }
   useEffect(() => {
     let active = true
     let busy = false
@@ -558,7 +494,7 @@ export function ManagementClientRegisterPage() {
     {showForm && <section className="operations-panel">
       <header><div><span className="operations-kicker">{editingId === null ? 'NEW CLIENT' : 'EDIT CLIENT'}</span>
         <h2>{editingId === null ? 'Client Registration' : 'Update Client Details'}</h2>
-        <p>Use the same core client details as BD. Registration creates a pending Finance request. Finance creates and assigns the project.</p>
+        <p>Use the same core client details as BD. The assigned BD Employee or BD Manager creates and manages projects for this client.</p>
       </div></header>
       <form className="operations-form-grid" onSubmit={event => void saveClient(event)}>
         <label className="operations-field"><span>Client ID / Code *</span><input required maxLength={32} value={form.client_code} onChange={event => updateField('client_code', event.target.value.toUpperCase())} placeholder="CLIENT-001" /></label>
@@ -617,24 +553,6 @@ export function ManagementClientRegisterPage() {
       </form>
     </section>}
 
-    {requestingClientId !== null && <section className="operations-panel" aria-label="New project request for existing client">
-      <header><div><span className="operations-kicker">EXISTING MANAGEMENT CLIENT</span>
-        <h2>Request Another Project</h2>
-        <p>Finance will create the project under the same existing client. This request does not create a project.</p>
-      </div></header>
-      {requestError && <div className="operations-alert error" role="alert">{requestError}</div>}
-      <form className="operations-form-grid" onSubmit={event => void submitAdditionalRequest(event)}>
-        <div className="operations-field"><span>Client</span><strong>{clients.find(c => c.id === requestingClientId)?.client_name || 'Existing client'} ({clients.find(c => c.id === requestingClientId)?.client_code})</strong></div>
-        <label className="operations-field"><span>Project Type *</span><select value={requestProjectType} onChange={e => setRequestProjectType(e.target.value as 'regular' | 'pilot')}><option value="regular">Regular Project</option><option value="pilot">Pilot Project</option></select></label>
-        {requestProjectType === 'pilot' && <label className="operations-field"><span>Pilot Financial Type *</span><select value={requestPilotPaymentType} onChange={e => setRequestPilotPaymentType(e.target.value as 'free' | 'paid')}><option value="free">Free Pilot</option><option value="paid">Paid Pilot</option></select></label>}
-        <label className="operations-field"><span>Requested Project Name *</span><input required minLength={2} maxLength={255} value={requestProjectName} onChange={event => setRequestProjectName(event.target.value)} /></label>
-        <label className="operations-field operations-span-2"><span>New Project Scope / Requirements *</span><textarea required minLength={2} maxLength={5000} rows={3} value={requestScope} onChange={event => setRequestScope(event.target.value)} /></label>
-        <label className="operations-field"><span>Expected Start (optional)</span><input type="date" value={requestStart} onChange={event => setRequestStart(event.target.value)} /></label>
-        <label className="operations-field operations-span-2"><span>Remarks (optional)</span><textarea maxLength={2000} rows={2} value={requestRemarks} onChange={event => setRequestRemarks(event.target.value)} /></label>
-        <div className="operations-actions operations-span-2"><button type="submit" className="operations-button" disabled={requestBusy}>{requestBusy ? 'Sending…' : 'Send Request to Finance'}</button>
-          <button type="button" className="operations-button secondary" disabled={requestBusy} onClick={() => setRequestingClientId(null)}>Cancel</button></div>
-      </form>
-    </section>}
 
     {!showForm && selected && <section className="operations-panel">
       <header><div><span className="operations-kicker">CLIENT DETAILS · {selected.client_code}</span><h2>{selected.client_name}</h2><p>Registered by {selected.source_person_name} · {formatDate(selected.created_at)}{selected.assigned_bd_name && " | Assigned BD: " + selected.assigned_bd_name}</p></div></header>
@@ -649,12 +567,6 @@ export function ManagementClientRegisterPage() {
         <div className="operations-field"><span>Address</span><strong>{selected.address || '—'}</strong></div>
         <div className="operations-field operations-span-2"><span>Client Work / Initial Requirement</span><p>{selected.work_description || 'No work notes recorded yet.'}</p></div>
       </div>
-      {additionalRequests.filter(row => row.management_client_id === selected.id).length > 0 && <div className="operations-note" style={{ marginBottom: 12 }}>
-        <strong>Additional Project Request History</strong>
-        {additionalRequests.filter(row => row.management_client_id === selected.id).map(row =>
-          <p key={row.id}>{row.project_name} · <span style={{ color: row.status === 'CREATED' ? '#166534' : '#9f3636' }}>{row.status === 'CREATED' ? `Project Created (${row.created_project_code || 'Linked'})` : 'Awaiting Finance'}</span></p>
-        )}
-      </div>}
       <div className="operations-actions">
         <button type="button" className="operations-button secondary" onClick={() => setSelectedId(null)}><ArrowLeft size={16} /> Back to Register</button>
         <button type="button" className="operations-button" onClick={() => openEdit(selected)}><Pencil size={16} /> Edit Client</button>
@@ -683,8 +595,6 @@ export function ManagementClientRegisterPage() {
           const hasApprovableProject = clientProjects.some(project => project.can_approve)
           const hasRevocableProject = clientProjects.some(project => project.can_revoke)
           const expanded = expandedClientId === client.id
-          const latestRequest = additionalRequests.find(row => row.management_client_id === client.id)
-          const pendingRequest = additionalRequests.some(row => row.management_client_id === client.id && row.status === 'PENDING')
           return <Fragment key={client.id}>
             <tr><td><button className="mct-expand" type="button" onClick={() => setExpandedClientId(expanded ? null : client.id)} aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} projects for ${client.client_name}`}>
               {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -693,13 +603,11 @@ export function ManagementClientRegisterPage() {
               <td><button type="button" className="mct-count" onClick={() => setExpandedClientId(expanded ? null : client.id)}>{clientTracking ? `${clientTracking.project_count} ${clientTracking.project_count === 1 ? 'Project' : 'Projects'}` : '—'}</button></td>
               <td>{clientTracking && clientTracking.project_count ? <div className="mct-progress-cell"><div className={'mct-management-progress-tone mct-v8-' + managementProgressTone(clientTracking.overall_percent)}><ProgressMeter value={clientTracking.overall_percent} label={`${client.client_name} stage completion`} /></div><span>{percentText(clientTracking.overall_percent)}</span></div> : '—'}</td>
               <td><div className="operations-actions"><button type="button" className="operations-button secondary" onClick={() => { setSelectedId(client.id); setShowForm(false) }}>View</button><button type="button" className="operations-button secondary" onClick={() => openEdit(client)}><Pencil size={14} /> Edit</button>
-                {client.can_request_project && <button type="button" className="operations-button secondary" disabled={pendingRequest || requestBusy} onClick={() => openAdditionalRequest(client)}><Plus size={14} /> Request Project</button>}
-                {latestRequest && <span title={latestRequest.project_name} style={{ fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', padding: '6px 9px', borderRadius: 8, background: latestRequest.status === 'CREATED' ? '#e8f6eb' : '#fcebea', color: latestRequest.status === 'CREATED' ? '#166534' : '#a23e3e', border: `1px solid ${latestRequest.status === 'CREATED' ? '#b9dec1' : '#efc9c6'}` }}>{latestRequest.status === 'CREATED' ? `Project Created: ${latestRequest.created_project_code || ''}` : 'Awaiting Finance'}</span>}
                 {hasApprovableProject && <button type="button" className="operations-button secondary" onClick={() => setExpandedClientId(client.id)}><CheckCircle2 size={14} /> Approve</button>}{hasRevocableProject && <button type="button" className="operations-button secondary" onClick={() => setExpandedClientId(client.id)}>Revoke Approval</button>}</div></td>
             </tr>
             {expanded && <tr className="mct-expanded-row"><td colSpan={8}>
               <div className="mct-client-projects"><h3>Client Projects — {client.client_name} ({clientProjects.length})</h3>
-                {clientProjects.length === 0 ? <p>No Finance-created management projects for this client yet.</p> :
+                {clientProjects.length === 0 ? <p>No projects created for this client yet.</p> :
                   <div className="mct-projects-scroll"><table className="mct-projects-table"><thead><tr><th>Project Code</th><th>Project Name</th><th>Department</th><th>Production</th><th>QC</th><th>QA</th><th>Delivery</th><th>Status</th><th>Action</th></tr></thead>
                     <tbody>{clientProjects.map(project => <tr key={project.id}>
                       <td><strong>{project.project_code}</strong></td><td>{project.project_name}{project.project_type === 'pilot' && <span style={{ marginLeft: 8, fontWeight: 700, color: '#176d79' }}>PILOT</span>}</td><td>{project.department_label}</td>

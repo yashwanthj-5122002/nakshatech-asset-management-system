@@ -150,7 +150,7 @@ def _seed_pending_finance_approval(TestingSession, *, owner_id: int, code: str) 
 
 
 def _seed_pending_legacy_request(TestingSession, *, requested_by_id: int, finance_id: int, code: str) -> int:
-    """A pending legacy Management request: the approval Finance still acts on."""
+    """A historical legacy Management request: retired, history only."""
     from app.modules.management_clients.models import (
         ManagementAdditionalProjectRequest, ManagementClientIntake,
     )
@@ -239,11 +239,12 @@ def test_notification_stays_pending_after_read() -> None:
     """Read != Resolved: clicking Later leaves the Finance request pending in the bell."""
 
     app, TestingSession, ids = _build()
-    _seed_pending_legacy_request(
-        TestingSession, requested_by_id=ids[BD], finance_id=ids[FINANCE], code="GIS4457",
+    _seed(
+        TestingSession, recipients=[ids[BD]], event_type="approval.review",
+        requires_action=True,
     )
 
-    client = _client_for(app, TestingSession, ids[FINANCE])
+    client = _client_for(app, TestingSession, ids[BD])
     listed = client.get("/api/notifications/global").json()
     notification_id = listed[0]["id"]
     client.post(f"/api/notifications/global/{notification_id}/read")
@@ -257,34 +258,30 @@ def test_notification_stays_pending_after_read() -> None:
 
     queue = client.get("/api/notifications/global/popup-queue").json()
     assert len(queue) == 1, "the popup queue still offers the pending item"
-    assert queue[0]["event_type"] == "management.additional_project.requested"
+    assert queue[0]["event_type"] == "approval.review"
 
 
-def test_fulfilling_the_legacy_request_clears_the_finance_pending_item() -> None:
-    """Pending ends only with the real fulfillment outcome, never from the popup.
-
-    The HTTP fulfillment itself (and the stored ``resolved_at`` written in the
-    same transaction) is asserted in ``test_management_client_bd_workflow``.
-    """
+def test_retired_legacy_request_notification_is_history_only_for_finance() -> None:
+    """The retired request type keeps its history but is no longer actionable."""
     app, TestingSession, ids = _build()
     request_id = _seed_pending_legacy_request(
         TestingSession, requested_by_id=ids[BD], finance_id=ids[FINANCE], code="GIS4458",
     )
 
     client = _client_for(app, TestingSession, ids[FINANCE])
-    assert client.get("/api/notifications/global/pending-count").json()["pending_count"] == 1
-    assert len(client.get("/api/notifications/global/popup-queue").json()) == 1
+    assert client.get("/api/notifications/global/pending-count").json()["pending_count"] == 0
+    assert client.get("/api/notifications/global/popup-queue").json() == []
+
+    listed = client.get("/api/notifications/global").json()
+    assert [row["event_type"] for row in listed] == ["management.additional_project.requested"]
+    assert listed[0]["requires_action"] is False
+    assert listed[0]["category"] == "system"
 
     from app.modules.management_clients.models import ManagementAdditionalProjectRequest
 
     with TestingSession() as db:
         request = db.get(ManagementAdditionalProjectRequest, request_id)
-        request.status = "CREATED"
-        request.created_project_id = 13
-        db.commit()
-
-    assert client.get("/api/notifications/global/pending-count").json()["pending_count"] == 0
-    assert client.get("/api/notifications/global/popup-queue").json() == []
+        assert request.status == "PENDING" and request.created_project_id is None
 
 
 def test_resolve_never_creates_new_rows() -> None:

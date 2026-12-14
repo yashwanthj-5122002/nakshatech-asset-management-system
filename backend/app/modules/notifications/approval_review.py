@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import User
 from app.modules.it_activity.models import ITPurchaseRequest, ITPurchaseRequestHistory
-from app.modules.management_clients.models import ManagementAdditionalProjectRequest, ManagementClientIntake
+from app.modules.management_clients.models import ManagementClientIntake
 from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.notifications.models import GlobalNotification
 from app.modules.operations.lifecycle_models import (
@@ -24,9 +24,10 @@ from app.modules.operations.lifecycle_models import (
 )
 from app.modules.operations.models import ProjectWorkflow
 
-FINANCE_APPROVAL_EVENTS = frozenset({
-    "management.additional_project.requested",
-})
+# The legacy Management-to-Finance project request workflow is retired, so
+# Finance has no pending approval popups. Historical notifications of that
+# retired type stay in the bell as read-only information.
+FINANCE_APPROVAL_EVENTS: frozenset[str] = frozenset()
 PURCHASE_APPROVAL_EVENTS = frozenset({
     "approval.purchase_request.submitted",
     "approval.purchase_request.resubmitted",
@@ -118,12 +119,6 @@ def _pending_uncached(db: Session, row: GlobalNotification, viewer: User, role: 
         workflow = (db.scalar(select(ProjectWorkflow).where(ProjectWorkflow.project_id == project_id).limit(1))
                     if project_id else None)
         return workflow is not None and _current_finance_submission(row, workflow)
-
-    if role == "finance" and event == "management.additional_project.requested":
-        request_id = _positive_int(_meta(row).get("request_id")) or _dedupe_id(
-            row, r"mgmt_add_project_request_(\d+)")
-        request = db.get(ManagementAdditionalProjectRequest, request_id) if request_id else None
-        return bool(request and request.status == "PENDING" and request.created_project_id is None)
 
     if role == "management" and event in PURCHASE_APPROVAL_EVENTS:
         request_id = _dedupe_id(row, r"approval:purchase_request:(\d+):(?:submitted|resubmitted):.+")

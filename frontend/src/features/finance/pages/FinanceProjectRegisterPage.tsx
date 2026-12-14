@@ -1,8 +1,7 @@
-import { FilePlus2, FolderOpen, RefreshCcw, Search, X } from 'lucide-react'
+import { FolderOpen, RefreshCcw, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
-import { useAuth } from '../../../context/AuthContext'
 import { apiFetch } from '../../../lib/api'
 import type { FinanceProject } from '../../../types'
 import { ProjectDetailsPanel, ProjectRegisterFilters, ProjectRegisterTable, type RegisterProject } from '../../operations/components/ProjectRegister'
@@ -44,7 +43,6 @@ function legacyProject(row: FinanceProject): RegisterProject {
  * Billing actions live in the separate Finance Billing workflow.
  */
 export function FinanceProjectRegisterPage() {
-  const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const source = searchParams.get('source')
   const [projects, setProjects] = useState<FinanceRegisterProject[]>([])
@@ -121,7 +119,6 @@ export function FinanceProjectRegisterPage() {
       description="Search the complete project portfolio and inspect finance status, operational status plus the client feedback, rework and billing lifecycle. View-only register — billing actions are handled in Finance Billing."
       meta={<><span className="nk-meta-chip"><FolderOpen size={14} /> {projects.length} projects</span><span className="nk-meta-chip"><Search size={14} /> {rows.length} matching filters</span></>}
       actions={<>
-        {user?.role === 'finance' && <Link className="operations-button secondary" to="/finance/projects/legacy-requests"><FilePlus2 size={16} /> Legacy Management Requests</Link>}
         <button className="operations-button secondary" onClick={load}><RefreshCcw size={16} /> Refresh</button>
       </>}
     />

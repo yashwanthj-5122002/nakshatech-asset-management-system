@@ -1,35 +1,26 @@
 """Finance-only Management Projects, sharing the existing project and invoice engine."""
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator, model_validator
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth
 from app.core.database import get_db
-from app.core.departments import SUPPORTED_DEPARTMENTS, department_label, normalize_department_code
+from app.core.departments import SUPPORTED_DEPARTMENTS, department_label
 from app.models.entities import User, utc_now
-from app.modules.commercial.schemas import ProjectCommercialInput
-from app.modules.commercial.service import finalize_bd_baseline_without_finance_approval, upsert_baseline_estimate
 from app.modules.employee_portal.service import record_audit
 from app.modules.finance.models import FinanceClient, FinanceProject
-from app.modules.finance.schemas import FinanceClientCreateRequest, FinanceClientProjectCreateRequest
-from app.modules.finance.service import create_client_project, create_finance_client
+from app.modules.finance.schemas import FinanceClientCreateRequest
+from app.modules.finance.service import create_finance_client
 from app.modules.management_clients.models import (
-    ManagementClientIntake, ManagementAdditionalProjectRequest,
-    ManagementProjectClassification,
+    ManagementClientIntake, ManagementProjectClassification,
 )
 from app.modules.management_projects.models import ManagementProjectLink
-from app.modules.notifications.service import create_global_notification
-from app.modules.notifications.models import GlobalNotification
 from app.modules.operations.models import (
-    OrthoWorkPackage, ProjectWorkflow, ProjectWorkflowEvent,
-    WorkPackageItem, WorkPackageItemActivity,
+    OrthoWorkPackage, ProjectWorkflow, WorkPackageItem, WorkPackageItemActivity,
 )
 from app.modules.operations.production_items import (
     build_item_rows, file_aggregates_for_packages,
@@ -38,7 +29,6 @@ from app.modules.operations.lifecycle_models import ProjectFeedbackResponse, Pro
 from app.modules.operations.lifecycle_service import management_billing_status, management_source_approval_event
 from app.modules.operations.schemas import WorkflowPMAssignment, WorkflowDepartmentChange
 from app.modules.operations.workflow_service import (
-    WORKFLOW_FINANCE_APPROVED, assign_project_manager, email_project_manager_assignment,
     project_manager_options, change_project_department_before_work,
 )
 
@@ -50,112 +40,27 @@ def _finance_only(auth: CurrentAuth) -> None:
         raise HTTPException(status_code=403, detail="Finance access required")
 
 
- 
-class ManagementCommercialInput(ProjectCommercialInput):
-    """Commercial input for Management Projects only."""
-
-    estimated_amount: Decimal = Field(
-        ge=0,
-        max_digits=18,
-        decimal_places=2
-    )
-
-    @model_validator(mode="after")
-    def require_initial_commercial_terms(self):
-        # Override the inherited mandatory payment-terms check.
-        # ManagementProjectCreate validates the terms by project type.
-        return self
-
-
-
-class ManagementProjectCreate(BaseModel):
-    management_client_id: int = Field(gt=0)
-    additional_request_id: int | None = Field(default=None, gt=0)
-    project_code: str = Field(min_length=2, max_length=80)
-    project_name: str = Field(min_length=2, max_length=255)
-    start_date: date
-    end_date: date
-    scope_text: str = Field(min_length=2, max_length=5000)
-    performing_department_code: str
-    priority: str = Field(default="medium", pattern="^(low|medium|high|urgent)$")
-    quantity: Decimal | None = Field(default=None, ge=0)
-    quantity_unit: str = Field(default="unit", min_length=1, max_length=30)
-    description: str | None = Field(default=None, max_length=5000)
-    commercial: ManagementCommercialInput
-    project_manager_id: int | None = Field(default=None, gt=0)
-    project_type: str = Field(default="regular", pattern="^(regular|pilot)$")
-    pilot_payment_type: str | None = Field(default=None, pattern="^(free|paid)$")
-
-    @field_validator("project_code", mode="before")
-    @classmethod
-    def normalize_project_code(cls, value):
-        if not isinstance(value, str):
-            return value
-        value = value.strip().upper()
-        if any(c not in set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/. ") for c in value):
-            raise ValueError("Unsupported Project ID characters")
-        return value
-
-    @field_validator("performing_department_code")
-    @classmethod
-    def validate_department(cls, value):
-        code = normalize_department_code(value)
-        if code is None:
-            raise ValueError("Select an existing BD performing department")
-        return code
-
-    
-   
-    @model_validator(mode="after")
-    def validate_schedule(self):
-        if self.end_date < self.start_date:
-            raise ValueError(
-                "End date cannot be earlier than start date"
-            )
-
-        amount = Decimal(str(self.commercial.estimated_amount))
-
-        if self.project_type == "pilot":
-            if self.pilot_payment_type == "paid":
-                if self.additional_request_id is None:
-                    raise ValueError("Only an existing legacy request can be fulfilled as a Paid Pilot")
-                if amount <= 0 or len((self.commercial.payment_terms or "").strip()) < 2:
-                    raise ValueError("Paid Pilot requests require a positive commercial value and payment terms")
-                return self
-            if self.pilot_payment_type not in (None, "free"):
-                raise ValueError(
-                    "All Pilot Projects must be Free Pilots"
-                )
-
-            # Automatically enforce Free Pilot.
-            self.pilot_payment_type = "free"
-
-            if amount != 0:
-                raise ValueError(
-                    "Pilot Project customer contract value must be zero"
-                )
-
-        else:
-            # Preserve the existing Regular Project rules.
-            if self.pilot_payment_type is not None:
-                raise ValueError(
-                    "Regular Projects cannot have a pilot payment type"
-                )
-
-            if amount <= 0:
-                raise ValueError(
-                    "Regular Projects require a positive commercial value"
-                )
-            
-            if len((self.commercial.payment_terms or "").strip()) < 2:
-                raise ValueError(
-                    "Regular Projects require payment terms"
-                )
-
-
-        return self
-
-
+def _finance_client_for_intake(db: Session, intake: ManagementClientIntake, actor: User) -> FinanceClient:
+    # Shared with the BD creation flow: the intake is the sole authority for
+    # client/source data, so no user-supplied source is trusted.
+    client = db.scalar(select(FinanceClient).where(FinanceClient.client_code == intake.client_code).with_for_update())
+    if client is not None:
+        if client.source_team != "management":
+            raise ValueError("Client code is already owned by a non-management Finance client")
+        if not client.is_active:
+            raise ValueError("Finance client is inactive")
+        return client
+    return create_finance_client(db, actor=actor, payload=FinanceClientCreateRequest(
+        client_code=intake.client_code, client_name=intake.client_name,
+        client_email=intake.client_email, organization_email=intake.organization_email,
+        contact_person_name=intake.contact_person_name,
+        contact_person_phone=intake.contact_person_phone,
+        contact_person_email=intake.contact_person_email,
+        task=intake.work_description, address=intake.address,
+        description=intake.work_description, country=intake.country,
+        gst_number=intake.gst_number, source_team="management",
+        source_person_name=intake.source_person_name, bd_name=None,
+    ))
 
 
 def _client_payload(row: ManagementClientIntake) -> dict:
@@ -549,159 +454,19 @@ def _management_assignment_options(db: Session) -> dict:
     }
 
 
-def _finance_client_for_intake(db: Session, intake: ManagementClientIntake, actor: User) -> FinanceClient:
-    # The intake is the sole authority for client/source data. No user-supplied source is trusted.
-    client = db.scalar(select(FinanceClient).where(FinanceClient.client_code == intake.client_code).with_for_update())
-    if client is not None:
-        if client.source_team != "management":
-            raise ValueError("Client code is already owned by a non-management Finance client")
-        if not client.is_active:
-            raise ValueError("Finance client is inactive")
-        return client
-    return create_finance_client(db, actor=actor, payload=FinanceClientCreateRequest(
-        client_code=intake.client_code, client_name=intake.client_name,
-        client_email=intake.client_email, organization_email=intake.organization_email,
-        contact_person_name=intake.contact_person_name,
-        contact_person_phone=intake.contact_person_phone,
-        contact_person_email=intake.contact_person_email,
-        task=intake.work_description, address=intake.address,
-        description=intake.work_description, country=intake.country,
-        gst_number=intake.gst_number, source_team="management",
-        source_person_name=intake.source_person_name, bd_name=None,
-    ))
+@router.post("")
+def create_management_project_retired() -> dict:
+    """Retired Management project creation.
 
-
-@router.post("", status_code=status.HTTP_201_CREATED)
-def create_management_project(
-    payload: ManagementProjectCreate, request: Request,
-    db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth),
-):
-    _finance_only(auth)
-    try:
-        intake = db.get(ManagementClientIntake, payload.management_client_id)
-        if intake is None or not intake.is_active:
-            raise ValueError("Select an active management-registered client")
-        if intake.assigned_bd_user_id is not None:
-            raise HTTPException(status_code=409, detail="The assigned BD user creates projects for this client")
-        request_row = None
-        if payload.additional_request_id is not None:
-            request_row = db.scalar(select(ManagementAdditionalProjectRequest).where(
-                ManagementAdditionalProjectRequest.id == payload.additional_request_id,
-            ).with_for_update())
-            if request_row is None or request_row.management_client_id != intake.id:
-                raise HTTPException(status_code=409, detail="Project request does not belong to this client")
-            if request_row.status != "PENDING" or request_row.created_project_id is not None:
-                raise HTTPException(status_code=409, detail="Project request was already processed")
-            if payload.project_manager_id is None:
-                raise HTTPException(status_code=422, detail="Assign a Project Manager when fulfilling a legacy request")
-        if request_row is not None:
-            if (
-                (request_row.project_type or "regular") != payload.project_type
-                or request_row.pilot_payment_type != payload.pilot_payment_type
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Project classification must match the Management request",
-                )
-
-        client = _finance_client_for_intake(db, intake, auth.user)
-        project = create_client_project(db, client=client, actor=auth.user, payload=FinanceClientProjectCreateRequest(
-            project_code=payload.project_code, project_name=payload.project_name,
-            task=payload.scope_text, project_status="active", is_active=True,
-            project_source_team="management", project_source_person_name=intake.source_person_name,
-            start_date=payload.start_date, end_date=payload.end_date,
-            description=payload.description,
-        ))
-        now = utc_now()
-        workflow = ProjectWorkflow(
-            project_id=project.id, bd_owner_user_id=auth.user.id,
-            status=WORKFLOW_FINANCE_APPROVED,
-            performing_department_code=payload.performing_department_code,
-            scope_text=payload.scope_text, quantity=payload.quantity,
-            quantity_unit=payload.quantity_unit, priority=payload.priority,
-            commercial_value=payload.commercial.estimated_amount,
-            currency=payload.commercial.currency_code,
-            po_wo_number=payload.commercial.po_wo_reference,
-            attachment_references="[]",
-            created_by_id=auth.user.id, updated_by_id=auth.user.id,
-        )
-        db.add(workflow)
-        db.add(ManagementProjectLink(
-            project_id=project.id, management_client_id=intake.id,
-            finance_client_id=client.id, source_person_name=intake.source_person_name,
-            created_by_id=auth.user.id,
-        ))
-        db.add(ManagementProjectClassification(
-            project_id=project.id,
-            project_type=payload.project_type,
-            pilot_payment_type=payload.pilot_payment_type,
-        ))
-        db.flush()
-        db.add(ProjectWorkflowEvent(
-            project_id=project.id, event_type="management_finance_project_created",
-            from_status=None, to_status=WORKFLOW_FINANCE_APPROVED,
-            comments="Management-sourced project registered without Finance approval",
-            actor_user_id=auth.user.id,
-        ))
-        upsert_baseline_estimate(db, actor=auth.user, project_id=project.id, payload=payload.commercial)
-        finalize_bd_baseline_without_finance_approval(db, actor=auth.user, project_id=project.id)
-        if payload.project_manager_id is not None:
-            assign_project_manager(
-                db, actor=auth.user, project_id=project.id,
-                payload=WorkflowPMAssignment(project_manager_id=payload.project_manager_id),
-                allow_management_finance=request_row is not None,
-            )
-        record_audit(db, event_type="MANAGEMENT_PROJECT_CREATED_BY_FINANCE", request=request,
-                     user=auth.user, module="finance", target_type="finance_project",
-                     target_id=str(project.id), details={
-                         "management_client_id": intake.id, "source_person_name": intake.source_person_name,
-                         "department": payload.performing_department_code,
-                         "project_manager_id": payload.project_manager_id,
-                         "additional_request_id": request_row.id if request_row else None,
-                          "project_type": payload.project_type,
-                          "pilot_payment_type": payload.pilot_payment_type,
-                     })
-        if request_row is not None:
-            request_row.status = "CREATED"
-            request_row.created_project_id = project.id
-            request_row.completed_by_id = auth.user.id
-            request_row.completed_at = utc_now()
-            # Resolve the specific Finance action prompt when its request is fulfilled.
-            for note in db.scalars(select(GlobalNotification).where(
-                GlobalNotification.dedupe_key == f"mgmt_add_project_request_{request_row.id}",
-                GlobalNotification.resolved_at.is_(None),
-            )).all():
-                note.resolved_at = utc_now()
-                note.resolved_by_id = auth.user.id
-                note.resolution_note = "Project created"
-                note.requires_action = False
-            record_audit(db, event_type="MANAGEMENT_ADDITIONAL_PROJECT_CREATED", request=request,
-                user=auth.user, module="finance", target_type="management_additional_project_request",
-                target_id=str(request_row.id), details={"project_id": project.id, "client_id": intake.id})
-            create_global_notification(db,
-                event_type="management.additional_project.created", category="system",
-                title="Requested Management project has been created",
-                message=f"Finance created {project.project_code} for {intake.client_code} ({request_row.project_name}).",
-                target_url="/management/project-management", recipient_user_ids=[request_row.requested_by_id],
-                dedupe_key=f"mgmt_add_project_created_{request_row.id}", severity="success",
-                metadata={"request_id": request_row.id, "project_id": project.id})
-        db.commit()
-        if payload.project_manager_id is not None:
-            email_project_manager_assignment(db, project_id=project.id, pm_id=payload.project_manager_id)
-        return {"project_id": project.id, "project_code": project.project_code,
-                "workflow_status": workflow.status}
-    except HTTPException:
-        db.rollback()
-        raise
-    except (ValueError, PermissionError) as exc:
-        db.rollback()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="Client or Project ID already exists") from exc
-    except Exception:
-        db.rollback()
-        raise
+    The assigned BD Employee or BD Manager creates projects for Management
+    clients. Finance keeps read-only project, invoice and payment access, and
+    still raises invoices and records payments through the existing ledger.
+    """
+    raise HTTPException(
+        status_code=410,
+        detail="Finance project creation for Management clients is retired. "
+               "The assigned BD Employee or BD Manager creates the project.",
+    )
 
 
 @router.post("/{project_id}/change-department")
@@ -739,35 +504,3 @@ def assign_management_pm(
     db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth),
 ):
     raise HTTPException(status_code=403, detail="Finance has read-only project access; the assigned BD must assign the Project Manager")
-
-
-# NAKSHA_MGMT_NEW_PROJECT_REQUEST_V1 - Finance-only pending queue.
-@router.get("/additional-project-requests")
-def list_finance_additional_project_requests(
-    db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth),
-):
-    _finance_only(auth)
-    rows = db.scalars(select(ManagementAdditionalProjectRequest).order_by(
-        ManagementAdditionalProjectRequest.created_at.desc(),
-        ManagementAdditionalProjectRequest.id.desc(),
-    )).all()
-    result = []
-    for row in rows:
-        intake = db.get(ManagementClientIntake, row.management_client_id)
-        project = db.get(FinanceProject, row.created_project_id) if row.created_project_id else None
-        result.append({
-            "id": row.id, "management_client_id": row.management_client_id,
-            "client_code": intake.client_code if intake else "",
-            "client_name": intake.client_name if intake else "",
-            "source_person_name": intake.source_person_name if intake else "",
-            "project_name": row.project_name, "scope_text": row.scope_text,
-            "expected_start_date": row.expected_start_date.date().isoformat() if row.expected_start_date else None,
-            "remarks": row.remarks, "status": row.status,
-            "project_type": row.project_type or "regular",
-            "pilot_payment_type": row.pilot_payment_type,
-            "created_project_id": row.created_project_id,
-            "created_project_code": project.project_code if project else None,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-            "completed_at": row.completed_at.isoformat() if row.completed_at else None,
-        })
-    return result

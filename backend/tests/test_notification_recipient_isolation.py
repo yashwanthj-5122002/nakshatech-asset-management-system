@@ -119,7 +119,7 @@ def _bell(client: TestClient) -> list[dict]:
 
 
 def _raise_pending_legacy_request(TestingSession, *, requested_by_id: int, finance_id: int, code: str) -> int:
-    """Pending legacy Management request: the approval Finance still acts on."""
+    """Historical legacy Management request: retired, history only."""
     from app.modules.management_clients.models import (
         ManagementAdditionalProjectRequest, ManagementClientIntake,
     )
@@ -257,19 +257,23 @@ def test_qc_assignment_is_isolated_from_qa_and_other_departments() -> None:
         assert _bell(other) == []
 
 
-def test_finance_approval_notification_is_role_scoped_not_global() -> None:
+def test_retired_finance_request_notification_is_not_actionable_and_stays_role_scoped() -> None:
+    """A historical request notification reaches only Finance, as information."""
     app, TestingSession, ids = _build()
     _raise_pending_legacy_request(
         TestingSession, requested_by_id=ids[BD], finance_id=ids[FINANCE], code="GIS4456",
     )
 
-    finance_items = _popup(_client(app, TestingSession, ids[FINANCE]))
-    assert len(finance_items) == 1
-    assert finance_items[0]["event_type"] == "management.additional_project.requested"
+    finance = _client(app, TestingSession, ids[FINANCE])
+    assert _popup(finance) == [], "the retired request is no longer an actionable popup"
+    assert finance.get("/api/notifications/global/pending-count").json()["pending_count"] == 0
+    bell = _bell(finance)
+    assert [row["event_type"] for row in bell] == ["management.additional_project.requested"]
+    assert bell[0]["requires_action"] is False
     for email in (BD, PM_ASSIGNED, IT_USER, MANAGEMENT, EMPLOYEE_A, QC_ASSIGNED):
         other = _client(app, TestingSession, ids[email])
-        assert _popup(other) == [], f"{email} must not receive Finance's approval popup"
-        assert _bell(other) == [], f"{email} must not receive Finance's approval bell item"
+        assert _popup(other) == [], f"{email} must not receive Finance's retired request"
+        assert _bell(other) == [], f"{email} must not receive Finance's history item"
         assert other.get("/api/notifications/global/pending-count").json()["pending_count"] == 0
 
 

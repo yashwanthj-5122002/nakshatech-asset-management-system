@@ -24,84 +24,79 @@ LIFECYCLE = "/api/operations/lifecycle"
 FINANCE_MANAGEMENT = "/api/finance/management-projects"
 
 
-@pytest.mark.parametrize(("project_type", "pilot_payment_type"), [
-    ("regular", None), ("pilot", "free"), ("pilot", "paid"),
-])
-def test_finance_can_fulfil_a_legacy_request_and_assign_the_project_manager(project_type, pilot_payment_type):
+def test_retired_legacy_request_workflow_cannot_create_or_fulfil_requests():
+    """The Management-to-Finance request workflow is retired end to end.
+
+    Historical rows stay in the database, but no API can submit or list a legacy
+    request, Finance cannot create a project through the retired route, and the
+    old approval notification is history only.
+    """
     with SessionLocal() as db:
         management = make_user(db, "vinod@nakshatech.com", "management")
         finance = make_user(db, "legacy-finance@example.com", "finance")
-        pm = make_user(db, "legacy-ortho@example.com", "ortho")
         intake = ManagementClientIntake(
             client_code="LEGACY", client_name="Legacy Management Client", contact_person_name="Client contact",
             source_person_name=management.full_name, created_by_id=management.id, is_active=True,
         )
         db.add(intake)
+        db.flush()
+        pending = ManagementAdditionalProjectRequest(
+            management_client_id=intake.id, requested_by_id=management.id,
+            project_name="Legacy Project", scope_text="Complete the legacy deliverable",
+            project_type="regular", status="PENDING",
+        )
+        db.add(pending)
+        db.flush()
+        request_id, client_id = pending.id, intake.id
+        create_global_notification(
+            db, event_type="management.additional_project.requested", category="approval",
+            title="Legacy request", message="Project requested",
+            target_url="/finance/projects/legacy-requests",
+            recipient_user_ids=[finance.id], dedupe_key=f"mgmt_add_project_request_{request_id}",
+            requires_action=True, metadata={"request_id": request_id, "client_id": client_id},
+        )
         db.commit()
-        client_id = intake.id
-        management, finance, pm = [detached(db, user) for user in (management, finance, pm)]
+        management, finance = [detached(db, user) for user in (management, finance)]
 
-    if pilot_payment_type == "paid":
-        # Current registration disallows new legacy Paid Pilot requests. An old
-        # pending row still needs the same fulfillment path as other requests.
-        target_url = "/finance/management-projects"
-        with SessionLocal() as db:
-            pending = ManagementAdditionalProjectRequest(
-                management_client_id=client_id, requested_by_id=management.id,
-                project_name="Legacy Project", scope_text="Complete the legacy deliverable",
-                project_type="pilot", pilot_payment_type="paid", status="PENDING",
-            )
-            db.add(pending)
-            db.flush()
-            request_id = pending.id
-            create_global_notification(
-                db, event_type="management.additional_project.requested", category="approval",
-                title="Legacy Paid Pilot", message="Project requested", target_url=target_url,
-                recipient_user_ids=[finance.id], dedupe_key=f"mgmt_add_project_request_{request_id}",
-            )
-            db.commit()
-    else:
-        target_url = "/finance/projects/legacy-requests" + ("?type=pilot" if project_type == "pilot" else "")
-        with AuthAs(management) as api:
-            submitted = api.post(f"{REGISTER}/additional-project-requests", json={
-                "management_client_id": client_id, "project_name": "Legacy Project",
-                "scope_text": "Complete the legacy deliverable", "project_type": project_type,
-                "pilot_payment_type": pilot_payment_type,
-            })
-            assert submitted.status_code == 201, submitted.text
-            request_id = submitted.json()["id"]
-
-    free = pilot_payment_type == "free"
     body = {
         "management_client_id": client_id, "additional_request_id": request_id,
         "project_code": "LEGACY-1", "project_name": "Legacy Project",
-        "scope_text": "Complete the legacy deliverable", "project_type": project_type,
-        "pilot_payment_type": pilot_payment_type, "performing_department_code": "ortho",
+        "scope_text": "Complete the legacy deliverable", "project_type": "regular",
+        "pilot_payment_type": None, "performing_department_code": "ortho",
         "start_date": "2026-12-01", "end_date": "2026-12-24",
         "commercial": {
             "billing_type": "fixed_price", "scope_description": "Complete the legacy deliverable",
-            "payment_terms": None if free else "30 days", "currency_code": "INR",
-            "estimated_amount": 0 if free else 5000, "tax_percent": 0,
+            "payment_terms": "30 days", "currency_code": "INR", "estimated_amount": 5000,
+            "tax_percent": 0,
         },
     }
+    with AuthAs(management) as api:
+        # The retired routes are gone: the path only answers other methods.
+        assert api.get(f"{REGISTER}/additional-project-requests").status_code in {404, 405}
+        assert api.post(f"{REGISTER}/additional-project-requests", json={
+            "management_client_id": client_id, "project_name": "Another Project",
+            "scope_text": "Another scope", "project_type": "regular",
+        }).status_code in {404, 405}
     with AuthAs(finance) as api:
-        assert api.post(FINANCE_MANAGEMENT, json=body).status_code == 422
-        result = api.post(FINANCE_MANAGEMENT, json={**body, "project_manager_id": pm.id})
-        assert result.status_code == 201, result.text
-        project_id = result.json()["project_id"]
-        assert result.json()["workflow_status"] == "pm_assigned"
-        assert api.post(FINANCE_MANAGEMENT, json={**body, "project_manager_id": pm.id}).status_code == 409
-        row = api.get(f"{FINANCE_MANAGEMENT}/additional-project-requests").json()[0]
-        assert row["status"] == "CREATED" and row["created_project_id"] == project_id
-        project = next(row for row in api.get("/api/finance/report-projects").json() if row["id"] == project_id)
-        assert project["project_source_team"] == "management"
-        assert project["project_manager_id"] == pm.id
+        assert api.get(f"{FINANCE_MANAGEMENT}/additional-project-requests").status_code in {404, 405}
+        retired = api.post(FINANCE_MANAGEMENT, json=body)
+        assert retired.status_code == 410, retired.text
+        assert "BD Employee or BD Manager" in retired.json()["detail"]
     with SessionLocal() as db:
+        assert db.scalar(select(func.count(FinanceProject.id))) == 0
+        # The historical request and its notification are preserved untouched.
+        request = db.get(ManagementAdditionalProjectRequest, request_id)
+        assert request.status == "PENDING" and request.created_project_id is None
         notification = db.scalar(select(GlobalNotification).where(
             GlobalNotification.dedupe_key == f"mgmt_add_project_request_{request_id}",
         ))
-        assert notification.target_url == target_url
-        assert notification.resolved_at is not None
+        assert notification.resolved_at is None and notification.requires_action is True
+    with AuthAs(finance) as api:
+        assert api.get("/api/notifications/global/pending-count").json()["pending_count"] == 0
+        assert api.get("/api/notifications/global/popup-queue").json() == []
+        listed = api.get("/api/notifications/global").json()
+        assert [row["event_type"] for row in listed] == ["management.additional_project.requested"]
+        assert listed[0]["requires_action"] is False
 
 
 def _register(manager, assignee, code):
