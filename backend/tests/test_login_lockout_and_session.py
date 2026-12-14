@@ -108,6 +108,30 @@ def test_two_rounds_share_counter_and_block_without_leaking(client):
     assert login(client).status_code == 401
 
 
+def test_lock_headers_drive_the_login_page_without_leaking_identity(client):
+    for _ in range(5):
+        response = login(client, "wrong")
+        assert response.status_code == 401
+    assert response.headers["x-auth-lock"] == "cooldown"
+    assert 1 <= int(response.headers["retry-after"]) <= 90
+    assert response.json() == login(client, "wrong", "missing@nakshatech.com").json()
+
+    # A correct password during the cooldown is refused and must not reset the lock.
+    locked = login(client)
+    assert locked.status_code == 401
+    assert locked.headers["x-auth-lock"] == "cooldown"
+    assert 1 <= int(locked.headers["retry-after"]) <= 90
+    assert user_state()[1] is not None and user_state()[2] is None
+
+    pass_cooldown()
+    for _ in range(5):
+        response = login(client, "wrong")
+        assert response.status_code == 401
+    assert response.headers["x-auth-lock"] == "reset_required"
+    assert "retry-after" not in response.headers
+    assert response.json() == login(client, "wrong", "missing@nakshatech.com").json()
+
+
 def test_success_in_second_round_clears_state(client):
     for _ in range(5):
         login(client, "wrong")

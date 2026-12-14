@@ -17,6 +17,10 @@ import '../login-globe.css'
 
 const GEO_TOUR_REPLAY_DELAY_MS = 9000
 
+// The lock duration is never printed. The backend owns the 90 seconds.
+const LOCK_MESSAGE = 'Too many attempts. Try again later.'
+const RESET_REQUIRED_MESSAGE = 'Too many wrong passwords. Use Forgot password to reset your account by email.'
+
 const LazyNakshaGeoTourOverlay = lazy(async () => {
   const module = await import('../components/NakshaGeoTourOverlay')
   return { default: module.NakshaGeoTourOverlay }
@@ -79,7 +83,7 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
-  // Seconds left on a temporary account lock after too many wrong passwords.
+  // Seconds left on a temporary account lock. The value is not shown to the user.
   const [lockRemaining, setLockRemaining] = useState(0)
   const locked = lockRemaining > 0
   const [showGeoTour, setShowGeoTour] = useState(true)
@@ -178,6 +182,12 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
   }, [locked])
 
   useEffect(() => {
+    if (locked) return
+    // The cooldown ended; drop its message so the form is usable again.
+    setError(current => (current === LOCK_MESSAGE ? '' : current))
+  }, [locked])
+
+  useEffect(() => {
     const routeNotice = (location.state as { notice?: string } | null)?.notice
     if (routeNotice) {
       setNotice(routeNotice)
@@ -217,12 +227,17 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
         navigate(safeRequestedPath || roleHomePath(result.user.role))
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Login failed'
-      setError(message)
-      // 423 means the account is locked after too many wrong passwords.
-      if (err instanceof ApiError && err.status === 423) {
-        const seconds = Number(message.match(/(\d+)\s*second/i)?.[1] ?? 0)
-        setLockRemaining(seconds > 0 ? seconds : 90)
+      // The backend decides the lock. Only its headers are trusted here.
+      if (err instanceof ApiError && err.lockKind === 'reset_required') {
+        setLockRemaining(0)
+        setError(RESET_REQUIRED_MESSAGE)
+        setNotice('')
+      } else if (err instanceof ApiError && err.lockKind === 'cooldown') {
+        setLockRemaining(err.retryAfter ?? 0)
+        setError(LOCK_MESSAGE)
+        setNotice('')
+      } else {
+        setError(err instanceof Error ? err.message : 'Login failed')
       }
     } finally {
       setLoading(false)
@@ -333,7 +348,7 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
             {error && <div className="error-message" role="alert">{error}</div>}
 
             <button className="final-login-submit" type="submit" disabled={loading || locked}>
-              <span>{locked ? `Locked, wait ${lockRemaining}s` : loading ? 'Signing in...' : 'Login'}</span>
+              <span>{locked ? LOCK_MESSAGE : loading ? 'Signing in...' : 'Login'}</span>
               <i aria-hidden="true">→</i>
             </button>
 

@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 import hmac
+import math
 from ipaddress import ip_address
 import secrets
 
@@ -22,6 +23,16 @@ LOGIN_ERROR = (
     "wait and try again or use Forgot password to recover access."
 )
 _DUMMY_HASH = hash_password(secrets.token_urlsafe(32))
+
+
+def _lock_error(seconds: int | None = None, *, reset_required: bool = False) -> HTTPException:
+    """Keep the generic body, but tell the login page to show the lock."""
+    if reset_required:
+        headers = {"X-Auth-Lock": "reset_required"}
+    else:
+        remaining = max(1, int(seconds or 0))
+        headers = {"Retry-After": str(remaining), "X-Auth-Lock": "cooldown"}
+    return HTTPException(status_code=401, detail=LOGIN_ERROR, headers=headers)
 
 
 def _client_key(request: Request) -> str:
@@ -104,24 +115,35 @@ def authenticate_password(
         raise HTTPException(status_code=401, detail="This session is no longer valid")
     now = utc_now()
     reason = "invalid_credentials"
+    lock: HTTPException | None = None
     if not user:
         verify_password(password, _DUMMY_HASH)
     elif user.password_locked_at or (user.locked_until and user.locked_until > now):
         verify_password(password, _DUMMY_HASH)
-        reason = "account_locked" if user.password_locked_at else "cooldown_active"
+        if user.password_locked_at:
+            reason = "account_locked"
+            lock = _lock_error(reset_required=True)
+        else:
+            reason = "cooldown_active"
+            lock = _lock_error(math.ceil((user.locked_until - now).total_seconds()))
     elif verify_password(password, user.password_hash):
         if user.email.rsplit("@", 1)[-1].lower() in settings.allowed_email_domain_list:
             return user
+        lock = None
     else:
+        lock = None
         user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
         if user.failed_login_attempts >= max(1, settings.login_max_failed_attempts):
             if user.locked_until is not None:  # An elapsed timestamp marks the second round.
                 user.password_locked_at = now
                 reason = "account_locked"
+                lock = _lock_error(reset_required=True)
             else:
                 user.failed_login_attempts = 0
-                user.locked_until = now + timedelta(seconds=max(1, settings.login_lockout_seconds))
+                seconds = max(1, settings.login_lockout_seconds)
+                user.locked_until = now + timedelta(seconds=seconds)
                 reason = "cooldown_started"
+                lock = _lock_error(seconds)
     record_audit(
         db, event_type="LOGIN_FAILED", request=request, user=user, result="failed",
         module="authentication", details={"reason": reason},
@@ -129,4 +151,4 @@ def authenticate_password(
     db.commit()
     if current_session_version is not None:
         raise HTTPException(status_code=400, detail="Unable to verify the current password. Try again later or use Forgot password.")
-    raise HTTPException(status_code=401, detail=LOGIN_ERROR)
+    raise lock or HTTPException(status_code=401, detail=LOGIN_ERROR)

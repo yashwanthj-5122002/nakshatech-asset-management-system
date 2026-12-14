@@ -1,7 +1,13 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api'
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+    // Login lock: seconds left before another password try, and the lock kind.
+    readonly retryAfter: number | null = null,
+    readonly lockKind: string | null = null,
+  ) {
     super(message)
     this.name = 'ApiError'
   }
@@ -131,7 +137,13 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (!response.ok) {
     notifyExpiredSession(response.status, token, path)
     const error = await response.json().catch(() => ({ detail: 'Request failed' }))
-    throw new ApiError(response.status, apiErrorMessage(error))
+    const retryAfter = Number(response.headers.get('retry-after') ?? 0)
+    throw new ApiError(
+      response.status,
+      apiErrorMessage(error),
+      retryAfter > 0 ? retryAfter : null,
+      response.headers.get('x-auth-lock'),
+    )
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
