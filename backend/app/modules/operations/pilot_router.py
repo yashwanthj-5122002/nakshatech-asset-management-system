@@ -130,6 +130,8 @@ def create_pilot(payload: PilotCreate, db: Session = Depends(get_db), auth: Curr
     if _role(auth) == "bd_employee":
         from app.modules.bd_employee.direct_router import _owned_client
         _owned_client(db, auth.user, payload.client_id)
+    if payload.project_type == "paid_pilot":
+        raise HTTPException(422, "Use the commercial project creation endpoint for Paid Pilots")
     if not payload.project_code.strip().upper().startswith("PILOT-"):
         raise HTTPException(422, "Pilot Project ID must start with PILOT- so all departments recognize it")
     if payload.commercial is not None:
@@ -142,6 +144,7 @@ def create_pilot(payload: PilotCreate, db: Session = Depends(get_db), auth: Curr
         # The same authoritative project, PM/team assignment and QA/QC engine is used.
         # Finance commercial approval is *not* invoked for a free demo.
         normal = payload.model_copy(update={
+            "project_type": "regular",
             "commercial": None, "commercial_value": Decimal("0"),
             "po_wo_number": None, "currency": "INR", "attachment_references": [],
         })
