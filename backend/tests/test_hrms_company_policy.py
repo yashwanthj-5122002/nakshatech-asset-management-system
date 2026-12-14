@@ -33,13 +33,14 @@ def test_period_boundaries_and_weekdays():
     assert add_months(date(2024, 8, 31), 6) == date(2025, 2, 28)
 
 
-def test_hr_policy_bulk_roles_notifications_balances_and_approval_guard():
+def test_hr_policy_bulk_roles_notifications_balances_and_approval_guard(monkeypatch):
     engine = create_engine('sqlite+pysqlite:///:memory:', connect_args={'check_same_thread': False}, poolclass=StaticPool)
     User.__table__.create(engine)
     for model in (AttendanceDay, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday,
                   HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile):
         model.__table__.create(engine)
-    now = today_ist()
+    now = date(2026, 10, 19)
+    monkeypatch.setattr("app.modules.hrms.router.today_ist", lambda: now)
     with Session(engine) as db:
         first = User(email='employee@example.test', full_name='Probation Employee', password_hash='none',
                      role='employee', branch='HO', is_active=True, joining_date=add_months(now, -3))
