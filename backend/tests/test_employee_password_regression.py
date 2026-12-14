@@ -128,12 +128,15 @@ def test_change_password_old_fails_new_succeeds_and_master_intact() -> None:
         assert credential.is_confirmed is True
 
 
-def test_forgot_password_old_fails_new_succeeds_and_identity_intact() -> None:
+def test_forgot_password_old_fails_new_succeeds_and_identity_intact(monkeypatch) -> None:
+    emails = []
+    monkeypatch.setattr("app.modules.employee_portal.service.send_email", lambda **message: emails.append(message))
     _setup_user_with_master()
     with TestClient(app) as client:
         request = client.post("/api/auth/forgot-password/request-otp", json={"email": EMAIL})
         assert request.status_code == 200, request.text
-        otp = request.json()["development_otp"]
+        assert "development_otp" not in request.json()
+        otp = emails[-1]["body"].splitlines()[0].split()[-1]
         assert otp
         verify = client.post("/api/auth/forgot-password/verify-otp", json={"email": EMAIL, "otp": otp})
         assert verify.status_code == 200, verify.text

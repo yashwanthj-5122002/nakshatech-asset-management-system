@@ -25,6 +25,7 @@ import { DashboardHeader } from '../components/DashboardHeader'
 import { AssetDrilldownDrawer } from '../components/AssetDrilldownDrawer'
 import { StatCard } from '../components/StatCard'
 import { useITMonthUrl } from '../context/ITMonthContext'
+import { useDashboardGreeting } from '../hooks/useDashboardGreeting'
 import { apiFetch, downloadFile } from '../lib/api'
 import { withITMonth } from '../lib/itMonth'
 import '../printer-assets.css'
@@ -92,6 +93,7 @@ function drilldownFromQuery(
 
 export function ITDashboard() {
   const { selectedMonth, presentMonth, setSelectedMonth, returnToPresent } = useITMonthUrl()
+  const greeting = useDashboardGreeting()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedDrawer = searchParams.get('drawer')
   const requestedDrawerScope = searchParams.get('drawer_scope')
@@ -266,7 +268,7 @@ export function ITDashboard() {
         variant="ops"
         icon={HardDrive}
         eyebrow="IT DEPARTMENT"
-        title="IT Asset Dashboard"
+        title={greeting}
         description={`${data.month.label} reporting context — inventory snapshot plus all activities assigned to this month. Actual server entry time remains separately recorded.`}
         actions={<>
           <label className="dashboard-month-select">

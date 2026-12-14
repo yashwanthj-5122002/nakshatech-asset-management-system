@@ -431,7 +431,7 @@ def test_privileged_authentication_admin_correction_and_management_ticket_oversi
                 "password": "EmployeePassword@2026",
             },
         )
-        assert unauthorized_software.status_code == 403
+        assert unauthorized_software.status_code == 401
 
         vinod = _activate_privileged_account(
             client,

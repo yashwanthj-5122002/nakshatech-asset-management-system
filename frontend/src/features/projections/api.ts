@@ -49,6 +49,8 @@ export interface ProjectionMeta {
   risk_thresholds: Record<string, number>
   project_managers: Array<{ id: number; full_name: string; role: string; department?: string | null }>
   can_register: boolean
+  can_edit_technical: boolean
+  can_assign_pm: boolean
   can_export: boolean
   can_configure: boolean
   financial_access: boolean
@@ -88,6 +90,7 @@ export interface BusinessProjection {
   client_id?: number | null
   client_name?: string | null
   client_organization?: string | null
+  is_existing_client?: boolean
   country?: string | null
   project_location?: string | null
   department_code?: string | null
@@ -112,6 +115,14 @@ export interface BusinessProjection {
   expected_delivery_date?: string | null
   estimated_duration_days?: number | null
   expected_value?: number | null
+  expected_value_inr?: number | null
+  fx_rate_to_inr?: number | null
+  fx_updated_at?: string | null
+  fx_locked?: boolean
+  fx_stale?: boolean
+  pm_estimation_completed_at?: string | null
+  created_by_name?: string | null
+  origin_role?: string | null
   currency: string
   estimated_execution_cost?: number | null
   execution_cost_total?: number | null
@@ -433,10 +444,31 @@ export const fetchPayments = (filters: ProjectionFilters) =>
 export const fetchHistory = (filters: ProjectionFilters, period: string) =>
   apiFetch<HistoryPayload>(`/projections/history?${filtersQuery(filters)}&period=${period}`)
 
-export const fetchClientOptions = (search = '') =>
-  apiFetch<{ items: Array<{ id: number; client_code: string; client_name: string; country?: string }> }>(
-    `/projections/options/clients?search=${encodeURIComponent(search)}`,
+export type ClientOption = {
+  id: number
+  client_code: string
+  client_name: string
+  country?: string | null
+  source: 'master' | 'projection'
+}
+
+export const fetchClientOptions = (search = '', includeHistory = false) =>
+  apiFetch<{ items: ClientOption[] }>(
+    `/projections/options/clients?search=${encodeURIComponent(search)}&include_history=${includeHistory}`,
   )
+
+export type ClientAutofill = ClientOption & {
+  client_organization?: string | null
+  source_person_name?: string | null
+  projects: Array<{ id: number; project_code: string; project_name: string }>
+  opportunities: Array<{ id: number; name: string; stage: string; expected_value: number | null; currency: string; project_location?: string | null }>
+}
+export const fetchClientAutofill = (option: ClientOption) => apiFetch<ClientAutofill>(
+  `/projections/options/${option.source === 'projection' ? 'previous-clients' : 'clients'}/${option.id}`,
+)
+export type ExchangeRate = { currency: string; rate: number | null; updated_at: string | null; stale: boolean }
+export const fetchExchangeRate = (currency: string) =>
+  apiFetch<ExchangeRate>(`/projections/exchange-rate?currency=${encodeURIComponent(currency)}`)
 
 export const fetchBdOpportunityOptions = () =>
   apiFetch<{ items: Array<{ id: number; opportunity_code: string; title: string; client_name?: string; stage: string; expected_value?: number | null }> }>(

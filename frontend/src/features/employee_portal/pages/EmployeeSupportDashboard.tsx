@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { StatCard } from '../../../components/StatCard'
 import { useAuth } from '../../../context/AuthContext'
+import { useDashboardGreeting } from '../../../hooks/useDashboardGreeting'
 import { apiFetch } from '../../../lib/api'
 import type { ExpenseClaim, SupportTicketSummary, TicketNotification } from '../../../types'
 import { financeClaimTypeLabels, financeStatusLabels, financeStatusTone, formatInr } from '../../finance/finance-utils'
@@ -18,6 +19,7 @@ function formatTicketDepartment(department: string) {
 
 export function EmployeeSupportDashboard({ bdEmployee = false }: { bdEmployee?: boolean } = {}) {
   const { user } = useAuth()
+  const greeting = useDashboardGreeting()
   const ticketRoot = bdEmployee ? "/bd-employee/tickets" : "/tickets"
   const ticketCreate = bdEmployee ? "/bd-employee/support/new" : "/support/new"
   const [tickets, setTickets] = useState<SupportTicketSummary[]>([])
@@ -51,7 +53,7 @@ export function EmployeeSupportDashboard({ bdEmployee = false }: { bdEmployee?: 
 
   return (
     <>
-      <DashboardHeader eyebrow="EMPLOYEE SUPPORT" title={bdEmployee ? "Support Workspace" : "Support & Project Expense Workspace"} description={bdEmployee ? "Raise support tickets and track department responses." : `Raise support tickets and project-linked expense requests. Current branch: ${user?.selected_branch_name || user?.branch || 'Not selected'}.`} meta={<><span className="nk-meta-chip"><LifeBuoy size={14}/> {bdEmployee ? "Support tickets" : "Support tickets and project expense requests"}</span><span className="nk-meta-chip"><Bell size={14}/> {unread} unread updates</span><span className="nk-meta-chip"><ReceiptIndianRupee size={14}/> Branch: {user?.selected_branch_name || user?.branch || 'Not selected'}</span></>} />
+      <DashboardHeader eyebrow="EMPLOYEE SUPPORT" title={greeting} description={bdEmployee ? "Raise support tickets and track department responses." : `Raise support tickets and project-linked expense requests. Current branch: ${user?.selected_branch_name || user?.branch || 'Not selected'}.`} meta={<><span className="nk-meta-chip"><LifeBuoy size={14}/> {bdEmployee ? "Support tickets" : "Support tickets and project expense requests"}</span><span className="nk-meta-chip"><Bell size={14}/> {unread} unread updates</span><span className="nk-meta-chip"><ReceiptIndianRupee size={14}/> Branch: {user?.selected_branch_name || user?.branch || 'Not selected'}</span></>} />
       <section className="stats-grid">
         <StatCard icon={TicketCheck} label="My Tickets" value={tickets.length} />
         <StatCard icon={Clock3} label="Open" value={open} tone="orange" />

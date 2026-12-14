@@ -27,7 +27,7 @@ os.environ.update({
 })
 
 from app.core.database import Base, SessionLocal, engine  # noqa: E402
-from app.core.security import create_access_token  # noqa: E402
+from auth_helpers import issue_test_session  # noqa: E402
 from app.batch4_main import app  # noqa: E402
 from app.modules.operations import production_items  # noqa: E402
 from test_production_master_excel_allocation_v8_3 import (  # noqa: E402
@@ -50,7 +50,7 @@ def create_browser_fixture(draft: bool = False):
             draft_item = production_items.add_items(db, actor=ctx["team"]["tl"], role="employee",
                                                     work_package_id=package.id, entries=[{"item_number": "DRAFT"}])[0]
             draft_id = draft_item.id
-        actors = {key: {"id": user.id, "token": create_access_token(user.email, user.role)}
+        actors = {key: {"id": user.id, "token": issue_test_session(db, user)}
                   for key, user in ctx["team"].items()}
         result = {"projectId": ctx["project"].id, "packageId": package.id,
                   "itemId": item.id, "draftId": draft_id, "actors": actors}

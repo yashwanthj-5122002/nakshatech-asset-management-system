@@ -9,12 +9,17 @@ import {
 import { Component, lazy, Suspense, type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { ApiError, SESSION_EXPIRED_NOTICE_KEY } from '../lib/api'
 import { roleHomePath } from '../lib/roles'
 import '../management-auth.css'
 import '../login-interactive.css'
 import '../login-globe.css'
 
 const GEO_TOUR_REPLAY_DELAY_MS = 9000
+
+// The lock duration is never printed. The backend owns the 90 seconds.
+const LOCK_MESSAGE = 'Too many attempts. Try again later.'
+const RESET_REQUIRED_MESSAGE = 'Too many wrong passwords. Use Forgot password to reset your account by email.'
 
 const LazyNakshaGeoTourOverlay = lazy(async () => {
   const module = await import('../components/NakshaGeoTourOverlay')
@@ -78,6 +83,9 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
+  // Seconds left on a temporary account lock. The value is not shown to the user.
+  const [lockRemaining, setLockRemaining] = useState(0)
+  const locked = lockRemaining > 0
   const [showGeoTour, setShowGeoTour] = useState(true)
   const [geoTourRun, setGeoTourRun] = useState(0)
   const shellRef = useRef<HTMLDivElement | null>(null)
@@ -166,9 +174,29 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
   }, [employeeMode])
 
   useEffect(() => {
+    if (!locked) return
+    const timer = window.setInterval(() => {
+      setLockRemaining(value => (value <= 1 ? 0 : value - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [locked])
+
+  useEffect(() => {
+    if (locked) return
+    // The cooldown ended; drop its message so the form is usable again.
+    setError(current => (current === LOCK_MESSAGE ? '' : current))
+  }, [locked])
+
+  useEffect(() => {
     const routeNotice = (location.state as { notice?: string } | null)?.notice
     if (routeNotice) {
       setNotice(routeNotice)
+      return
+    }
+    const expiredNotice = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)
+    if (expiredNotice) {
+      setNotice(expiredNotice)
+      sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY)
       return
     }
     const message = sessionStorage.getItem('management_password_changed')
@@ -199,7 +227,18 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
         navigate(safeRequestedPath || roleHomePath(result.user.role))
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed')
+      // The backend decides the lock. Only its headers are trusted here.
+      if (err instanceof ApiError && err.lockKind === 'reset_required') {
+        setLockRemaining(0)
+        setError(RESET_REQUIRED_MESSAGE)
+        setNotice('')
+      } else if (err instanceof ApiError && err.lockKind === 'cooldown') {
+        setLockRemaining(err.retryAfter ?? 0)
+        setError(LOCK_MESSAGE)
+        setNotice('')
+      } else {
+        setError(err instanceof Error ? err.message : 'Login failed')
+      }
     } finally {
       setLoading(false)
     }
@@ -308,8 +347,8 @@ export function LoginPage({ mode = 'privileged' }: { mode?: 'privileged' | 'empl
             {notice && <div className="final-login-notice management-success-notice" role="status">{notice}</div>}
             {error && <div className="error-message" role="alert">{error}</div>}
 
-            <button className="final-login-submit" type="submit" disabled={loading}>
-              <span>{loading ? 'Signing in...' : 'Login'}</span>
+            <button className="final-login-submit" type="submit" disabled={loading || locked}>
+              <span>{locked ? LOCK_MESSAGE : loading ? 'Signing in...' : 'Login'}</span>
               <i aria-hidden="true">→</i>
             </button>
 

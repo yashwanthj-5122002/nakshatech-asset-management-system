@@ -28,7 +28,8 @@ from app.core.roles import (
     SOFTWARE_TEAM_ROLE,
 )
 from app.models.entities import User, utc_now
-from app.modules.finance.models import FinanceProject
+from app.modules.finance.models import FinanceClient, FinanceProject, FinanceProjectMasterProfile
+from app.modules.projections import exchange_rates
 from app.modules.notifications.service import create_global_notification
 from app.modules.operations.models import BDOpportunity
 from app.modules.projections.calculations import (
@@ -92,6 +93,13 @@ PM_ESTIMATION_ROLES = {
     "laser_scanning",
     "civil",
 }
+REGISTER_ROLES |= PM_ESTIMATION_ROLES
+BD_ROLES = {BD_ROLE, BD_EMPLOYEE_ROLE}
+ASSIGN_PM_ROLES = {BD_ROLE, MANAGEMENT_ROLE, ADMIN_ROLE, SOFTWARE_TEAM_ROLE}
+TECHNICAL_FIELDS = {"expected_start_date", "expected_end_date", "expected_delivery_date",
+                    "estimated_execution_cost", *COST_COMPONENT_FIELDS, "manpower"}
+QUOTATION_STAGES = {"proposal_preparation", "quotation_submitted", "negotiation",
+                    "awaiting_work_order", "confirmed"}
 FINANCE_ESTIMATION_ROLES = {FINANCE_ROLE, MANAGEMENT_ROLE, ADMIN_ROLE, SOFTWARE_TEAM_ROLE}
 REVIEW_ROLES = {BD_ROLE, MANAGEMENT_ROLE, ADMIN_ROLE, SOFTWARE_TEAM_ROLE}
 EXPORT_ROLES = {
@@ -195,15 +203,12 @@ def visible_pipeline_clause(user: User, role: str):
     if role in {MANAGEMENT_ROLE, ADMIN_ROLE, SOFTWARE_TEAM_ROLE, FINANCE_ROLE, BD_ROLE}:
         return None
     if role == BD_EMPLOYEE_ROLE:
-        return or_(
-            BusinessProjection.bd_employee_id == user.id,
-            BusinessProjection.created_by_id == user.id,
-            BusinessProjection.project_manager_id == user.id,
-        )
+        return None
     if role in PM_ESTIMATION_ROLES:
         return or_(
             BusinessProjection.project_manager_id == user.id,
-            BusinessProjection.linked_project_id.is_not(None),
+            (BusinessProjection.project_manager_id.is_(None) & (BusinessProjection.created_by_id == user.id)),
+            BusinessProjection.linked_project_id.in_(select(FinanceProjectMasterProfile.project_id).where(FinanceProjectMasterProfile.project_manager_id == user.id)),
         )
     return BusinessProjection.id.is_(None)
 
@@ -213,9 +218,9 @@ def can_view_projection(db: Session, user: User, role: str, row: BusinessProject
     if role in {MANAGEMENT_ROLE, ADMIN_ROLE, SOFTWARE_TEAM_ROLE, FINANCE_ROLE, BD_ROLE}:
         return True
     if role == BD_EMPLOYEE_ROLE:
-        return user.id in {row.bd_employee_id, row.created_by_id}
+        return True
     if role in PM_ESTIMATION_ROLES:
-        if row.project_manager_id == user.id:
+        if (row.project_manager_id == user.id or (row.project_manager_id is None and row.created_by_id == user.id)):
             return True
         if row.linked_project_id:
             project = db.get(FinanceProject, row.linked_project_id)
@@ -231,9 +236,9 @@ def can_edit_projection(user: User, role: str, row: BusinessProjection) -> bool:
     if role in {MANAGEMENT_ROLE, ADMIN_ROLE, SOFTWARE_TEAM_ROLE}:
         return True
     if role in {BD_ROLE, BD_EMPLOYEE_ROLE}:
-        return user.id in {row.bd_employee_id, row.created_by_id} or role == BD_ROLE
+        return True
     if role in PM_ESTIMATION_ROLES:
-        return row.project_manager_id == user.id
+        return (row.project_manager_id == user.id or (row.project_manager_id is None and row.created_by_id == user.id))
     if role == FINANCE_ROLE:
         return True
     return False
@@ -250,11 +255,11 @@ def can_review_projection(user: User, role: str, row: BusinessProjection, action
     if action in {"pm_estimation_complete", "start_pm_estimation"}:
         if role == MANAGEMENT_ROLE:
             return True
-        return role in PM_ESTIMATION_ROLES and row.project_manager_id == user.id
+        return role in PM_ESTIMATION_ROLES and (row.project_manager_id == user.id or (row.project_manager_id is None and row.created_by_id == user.id))
     if action == "finance_estimation_complete":
         return role in FINANCE_ESTIMATION_ROLES
     if action in {"submit", "mark_lost", "mark_cancelled"}:
-        return role in REGISTER_ROLES or user.id in {row.bd_employee_id, row.created_by_id}
+        return role in REGISTER_ROLES and can_edit_projection(user, role, row)
     return role in REVIEW_ROLES
 
 
@@ -388,6 +393,7 @@ def projection_payload(
         execution_cost_value=cost_value,
         winning_probability=row.winning_probability,
     )
+    fx_rate, fx_timestamp, fx_stale = exchange_rates.rate_for_row(row)
     recommended = suggested_probability(db, row.stage)
     payload: dict[str, Any] = {
         "id": row.id,
@@ -438,6 +444,14 @@ def projection_payload(
         "linked_project_id": row.linked_project_id,
         "confirmed_at": _iso(row.confirmed_at),
         "created_by_id": row.created_by_id,
+        "origin_role": row.origin_role,
+        "created_by_name": users.get(row.created_by_id).full_name if row.created_by_id in users else None,
+        "pm_estimation_completed_at": _iso(row.pm_estimation_completed_at),
+        "fx_rate_to_inr": _number(fx_rate) if financial else None,
+        "fx_updated_at": _iso(fx_timestamp),
+        "fx_locked": bool(row.fx_locked),
+        "fx_stale": fx_stale,
+        "expected_value_inr": _number(exchange_rates.convert(row.expected_value, fx_rate)) if financial else None,
         "created_at": _iso(row.created_at),
         "updated_at": _iso(row.updated_at),
         "manpower": [manpower_payload(item) for item in row.manpower_rows],
@@ -645,12 +659,78 @@ def _apply_milestones(db: Session, row: BusinessProjection, items) -> None:
         ))
 
 
+def _validate_mutation_fields(role: str, fields: dict) -> None:
+    role = normalize_role(role)
+    if role not in PM_ESTIMATION_ROLES and any(key in fields for key in TECHNICAL_FIELDS):
+        raise PermissionError("Only PM or Management may edit technical estimates")
+    if role not in ASSIGN_PM_ROLES and {"bd_employee_id", "bd_manager_id"}.intersection(fields):
+        raise PermissionError("Only BD Manager or Management may set BD ownership")
+    if "project_manager_id" in fields and role not in ASSIGN_PM_ROLES:
+        raise PermissionError("Only BD Manager or Management may assign Project Managers")
+
+
+def _validate_assignment(db: Session, value: int | None) -> None:
+    if value is not None:
+        manager = db.get(User, value)
+        if manager is None or not manager.is_active or normalize_role(manager.role) not in PM_ESTIMATION_ROLES:
+            raise ProjectionError("Select an active Project Manager")
+
+
+def _sync_client(db: Session, row: BusinessProjection, *, actor: User, role: str) -> None:
+    if row.client_id:
+        client = db.get(FinanceClient, row.client_id)
+        if client is None or not client.is_active:
+            raise ProjectionError("Selected client was not found or is inactive")
+        row.client_name = client.client_name
+        row.is_existing_client = True
+        row.country = client.country or row.country
+        if not row.client_organization:
+            row.client_organization = client.client_name
+    else:
+        row.is_existing_client = False
+        if row.client_name:
+            matches = db.scalars(select(FinanceClient.id).where(
+                FinanceClient.is_active.is_(True),
+                func.lower(func.trim(FinanceClient.client_name)) == row.client_name.strip().lower()
+            ).limit(2)).all()
+            if matches:
+                raise ProjectionConflict("Existing Client Master match: select Auto Fill instead")
+            # A prior visible, manually entered opportunity is also an existing
+            # client. Do not create or invent a Client Master foreign key.
+            previous = select(BusinessProjection.id).where(
+                BusinessProjection.client_id.is_(None),
+                func.lower(func.trim(BusinessProjection.client_name)) == row.client_name.strip().lower(),
+            )
+            if row.id is not None:
+                previous = previous.where(BusinessProjection.id != row.id)
+            scope = visible_pipeline_clause(actor, role)
+            if scope is not None:
+                previous = previous.where(scope)
+            row.is_existing_client = db.scalar(previous.limit(1)) is not None
+
+
+def _validate_quotation(row: BusinessProjection) -> None:
+    if row.stage == "confirmed":
+        raise ProjectionError("Confirm the opportunity by linking the confirmed project")
+    if row.stage in QUOTATION_STAGES and not row.pm_estimation_completed_at:
+        raise ProjectionError("Complete PM estimation before preparing a quotation")
+
+
 def create_business_projection(db: Session, *, actor: User, role: str, payload) -> BusinessProjection:
     if not can_register(role):
         raise PermissionError("You are not authorized to register business opportunities")
+    provided = payload.model_dump(exclude_unset=True)
+    # Empty legacy form values do not constitute an attempted assignment or estimate.
+    _validate_mutation_fields(role, {key: value for key, value in provided.items() if value is not None and value != []})
+    _validate_assignment(db, payload.project_manager_id)
     if payload.stage not in STAGE_CODES:
         raise ProjectionError("Unsupported opportunity stage")
     if payload.bd_opportunity_id:
+        source = db.get(BDOpportunity, payload.bd_opportunity_id)
+        if source is None:
+            raise ProjectionError("Selected BD opportunity was not found")
+        if (normalize_role(role) == BD_EMPLOYEE_ROLE or (normalize_role(role) in PM_ESTIMATION_ROLES and not _is_privileged(normalize_role(role)))) and source.owner_user_id != actor.id:
+            raise PermissionError("You cannot link another employee's BD opportunity")
         existing = db.scalar(select(BusinessProjection.id).where(
             BusinessProjection.bd_opportunity_id == payload.bd_opportunity_id
         ))
@@ -675,7 +755,17 @@ def create_business_projection(db: Session, *, actor: User, role: str, payload) 
         if field == "winning_probability":
             value = clamp_probability(value)
         setattr(row, field, value)
-    _link_bd_defaults(db, row)
+    if normalize_role(role) in BD_ROLES:
+        for key in TECHNICAL_FIELDS - {"manpower"}:
+            setattr(row, key, None)
+    row.origin_role = normalize_role(role)
+    if normalize_role(role) in PM_ESTIMATION_ROLES and not _is_privileged(normalize_role(role)):
+        row.opportunity_source = row.opportunity_source or "PM"
+    row.bd_employee_id = payload.bd_employee_id or (actor.id if normalize_role(role) == BD_EMPLOYEE_ROLE else None)
+    _link_bd_defaults(db, row, include_technical=normalize_role(role) in PM_ESTIMATION_ROLES)
+    _sync_client(db, row, actor=actor, role=role)
+    _validate_quotation(row)
+    exchange_rates.save_rate(row)
     if row.winning_probability is None:
         row.winning_probability = Decimal(str(suggested_probability(db, row.stage)))
     db.add(row)
@@ -690,7 +780,7 @@ def create_business_projection(db: Session, *, actor: User, role: str, payload) 
     return row
 
 
-def _link_bd_defaults(db: Session, row: BusinessProjection) -> None:
+def _link_bd_defaults(db: Session, row: BusinessProjection, *, include_technical: bool = True) -> None:
     """Reuse an existing BD opportunity/client instead of duplicating its data."""
     if not row.bd_opportunity_id:
         return
@@ -703,12 +793,13 @@ def _link_bd_defaults(db: Session, row: BusinessProjection) -> None:
     row.service_type = row.service_type or opportunity.service_type
     row.description = row.description or opportunity.requirement
     row.expected_value = money(row.expected_value if row.expected_value is not None else opportunity.expected_value)
-    row.expected_start_date = row.expected_start_date or opportunity.expected_start_date
-    row.expected_end_date = row.expected_end_date or opportunity.expected_delivery_date
-    row.expected_delivery_date = row.expected_delivery_date or opportunity.expected_delivery_date
+    if include_technical:
+        row.expected_start_date = row.expected_start_date or opportunity.expected_start_date
+        row.expected_end_date = row.expected_end_date or opportunity.expected_delivery_date
+        row.expected_delivery_date = row.expected_delivery_date or opportunity.expected_delivery_date
     row.bd_employee_id = row.bd_employee_id or opportunity.owner_user_id
     mapped_stage = BD_STAGE_MAP.get((opportunity.stage or "").strip().lower())
-    if mapped_stage and row.stage == "new_opportunity":
+    if mapped_stage and mapped_stage not in QUOTATION_STAGES and row.stage == "new_opportunity":
         row.stage = mapped_stage
 
 
@@ -725,6 +816,17 @@ def update_business_projection(
     before = _snapshot(row)
     provided = payload.model_dump(exclude_unset=True)
     revision_reason = provided.pop("revision_reason", None)
+    _validate_mutation_fields(role, provided)
+    if "project_manager_id" in provided:
+        _validate_assignment(db, provided["project_manager_id"])
+    if "bd_opportunity_id" in provided and provided["bd_opportunity_id"] != row.bd_opportunity_id:
+        raise ProjectionError("The original linked BD opportunity cannot be changed after registration")
+    currency_changed = "currency" in provided and provided["currency"] != row.currency
+    if currency_changed:
+        if provided["currency"] is None:
+            raise ProjectionError("Currency is required")
+        if any(getattr(row, field) is not None for field in ("estimated_execution_cost", *COST_COMPONENT_FIELDS)) or row.milestones:
+            raise ProjectionError("Currency cannot change while costs or billing milestones exist; clear them first to prevent reinterpreting amounts")
     if "stage" in provided and provided["stage"] not in STAGE_CODES:
         raise ProjectionError("Unsupported opportunity stage")
     for field, value in provided.items():
@@ -739,6 +841,18 @@ def update_business_projection(
                 row.probability_updated_at = utc_now()
             value = new_probability
         setattr(row, field, value)
+    if {"client_id", "client_name", "is_existing_client"} & provided.keys():
+        _sync_client(db, row, actor=actor, role=role)
+    if TECHNICAL_FIELDS & provided.keys() and row.pm_estimation_completed_at:
+        row.pm_estimation_completed_at = None
+        row.status = "pm_estimation"
+    if "stage" in provided and provided["stage"] != before.get("stage"):
+        _validate_quotation(row)
+    if {"expected_value", "currency"} & provided.keys():
+        if currency_changed:
+            row.fx_rate_to_inr = None
+            row.fx_updated_at = None
+        exchange_rates.save_rate(row)
     if row.expected_start_date and row.expected_end_date and row.expected_end_date < row.expected_start_date:
         raise ProjectionError("Expected end date cannot be before the expected start date")
     if row.expected_start_date and row.expected_delivery_date and row.expected_delivery_date < row.expected_start_date:
@@ -762,9 +876,12 @@ def update_business_projection(
 
 
 def replace_manpower(db: Session, *, actor: User, role: str, row: BusinessProjection, items) -> None:
-    if not can_edit_projection(actor, role, row):
-        raise PermissionError("You are not authorized to change manpower estimates")
+    if normalize_role(role) not in PM_ESTIMATION_ROLES or not can_edit_projection(actor, role, row):
+        raise PermissionError("Only PM or Management may change manpower estimates")
     before = _snapshot(row)
+    if row.pm_estimation_completed_at:
+        row.pm_estimation_completed_at = None
+        row.status = "pm_estimation"
     _apply_manpower(db, row, items)
     row.updated_by_id = actor.id
     row.updated_at = utc_now()
@@ -815,6 +932,14 @@ def apply_workflow_action(
         )
     if not can_review_projection(actor, role, row, action):
         raise PermissionError("You are not authorized to perform this review action")
+    if action == "pm_estimation_complete":
+        if not (row.expected_start_date and row.expected_end_date and row.expected_delivery_date):
+            raise ProjectionError("Enter start, end and delivery dates before completing PM estimation")
+        if execution_cost(row)[0] is None:
+            raise ProjectionError("Enter an execution cost before completing PM estimation")
+        if row.manpower_cost and row.manpower_cost > 0 and not row.manpower_rows:
+            raise ProjectionError("Enter manpower requirements for the estimated manpower cost")
+        row.pm_estimation_completed_at = utc_now()
     previous = row.status
     row.status = target
     row.reviewed_by_id = actor.id
@@ -909,6 +1034,7 @@ def link_confirmed_project(
     if row.status in {"lost", "cancelled"}:
         raise ProjectionError("A lost or cancelled opportunity cannot be linked to a project")
     previous = row.status
+    exchange_rates.save_rate(row, lock=True)
     row.linked_project_id = project.id
     row.status = "confirmed"
     row.stage = "confirmed"

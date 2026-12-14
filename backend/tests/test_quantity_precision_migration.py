@@ -1,9 +1,9 @@
 """Contract checks for the one-time, data-preserving precision migration."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import create_engine, inspect, text
 
 from app.core.schema_migrations import _classify_precision, run_startup_schema_migrations
 
@@ -15,10 +15,35 @@ def test_old_and_new_precision_are_the_only_supported_states():
         _classify_precision(18, 9)
 
 
-def test_non_postgres_database_is_not_modified():
-    engine = SimpleNamespace(dialect=SimpleNamespace(name="sqlite"), begin=MagicMock())
-    run_startup_schema_migrations(engine)
-    engine.begin.assert_not_called()
+def test_sqlite_skips_postgres_quantity_precision_migration():
+    engine = create_engine("sqlite:///:memory:")
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE work_package_item_activities "
+                    "(quantity_completed NUMERIC(18, 6))"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO work_package_item_activities (quantity_completed) "
+                    "VALUES (123.456789)"
+                )
+            )
+
+        run_startup_schema_migrations(engine)
+
+        quantity_column = inspect(engine).get_columns("work_package_item_activities")[0]
+        assert quantity_column["type"].precision == 18
+        assert quantity_column["type"].scale == 6
+        assert not inspect(engine).has_table("naksha_schema_migrations")
+        with engine.connect() as connection:
+            assert connection.scalar(
+                text("SELECT quantity_completed FROM work_package_item_activities")
+            ) == 123.456789
+    finally:
+        engine.dispose()
 
 
 class _Result:

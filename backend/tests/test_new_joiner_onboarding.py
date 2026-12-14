@@ -83,12 +83,13 @@ def test_hr_creates_draft() -> None:
 
 
 def test_normal_employee_cannot_create_onboarding_request_http() -> None:
-    with SessionLocal() as db:
-        _make_user(db, "random.employee@nakshatech.com", "employee")
-        db.commit()
-    from app.core.security import create_access_token
+    from auth_helpers import issue_test_session
 
-    token = create_access_token("random.employee@nakshatech.com", "employee", token_version=0)
+    with SessionLocal() as db:
+        user = _make_user(db, "random.employee@nakshatech.com", "employee")
+        db.flush()
+        token = issue_test_session(db, user)
+        db.commit()
     with TestClient(app) as client:
         response = client.post(
             "/api/onboarding/requests",

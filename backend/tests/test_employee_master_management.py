@@ -10,17 +10,17 @@ import pytest
 from sqlalchemy import select
 
 from app.core.database import Base, SessionLocal, engine
-from app.core.security import create_access_token
+from auth_helpers import issue_test_session
 from app.main import app
 from app.models.entities import User
-from app.modules.employee_portal.models import AuditEvent, Branch, EmailOTPChallenge, EmployeeMaster, EmployeeMasterPublication
+from app.modules.employee_portal.models import AuditEvent, Branch, EmailOTPChallenge, EmployeeMaster, EmployeeMasterPublication, UserSession
 
 
 @pytest.fixture(autouse=True)
 def isolated_application_database():
     """Only the tables this control flow uses; the full ERP schema is large."""
     tables = [User.__table__, Branch.__table__, EmployeeMasterPublication.__table__,
-              EmployeeMaster.__table__, EmailOTPChallenge.__table__, AuditEvent.__table__]
+              EmployeeMaster.__table__, EmailOTPChallenge.__table__, AuditEvent.__table__, UserSession.__table__]
     Base.metadata.create_all(bind=engine, tables=tables)
     try:
         yield
@@ -30,10 +30,12 @@ def isolated_application_database():
 
 def _user(email: str, role: str) -> dict[str, str]:
     with SessionLocal() as db:
-        db.add(User(email=email, full_name=role.title(), password_hash="test-only", role=role,
-                    branch="Head Office", is_active=True, account_status="active"))
+        user = User(email=email, full_name=role.title(), password_hash="test-only", role=role,
+                    branch="Head Office", is_active=True, account_status="active")
+        db.add(user)
+        db.flush()
+        token = issue_test_session(db, user)
         db.commit()
-    token = create_access_token(email, role, token_version=0)
     return {"Authorization": f"Bearer {token}"}
 
 

@@ -4,12 +4,14 @@ import { DroneIcon as Drone } from '../components/DroneIcon'
 import { Link } from 'react-router-dom'
 import { DashboardHeader } from '../components/DashboardHeader'
 import { StatCard } from '../components/StatCard'
+import { useDashboardGreeting } from '../hooks/useDashboardGreeting'
 import { apiFetch } from '../lib/api'
 import type { DashboardSummary, ExpenseClaim } from '../types'
 import { useAuth } from '../context/AuthContext'
 
 export function AdminDashboard() {
   const { user } = useAuth()
+  const greeting = useDashboardGreeting()
   const softwareTeam = user?.role === 'software_team'
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
   const [financeClaims, setFinanceClaims] = useState<ExpenseClaim[]>([])
@@ -31,7 +33,7 @@ export function AdminDashboard() {
         variant="ops"
         icon={ShieldCheck}
         eyebrow={softwareTeam ? "SOFTWARE TEAM · FULL TECHNICAL ACCESS" : "ADMIN · ORGANIZATION CONTROL"}
-        title={softwareTeam ? "Software Team Control Centre" : "Admin Control Centre"}
+        title={greeting}
         description={softwareTeam
           ? "Maintain and support every IT, drone, management, reporting and backup module without changing department workflows."
           : "Review Management, IT, Drone and Finance operations through a clear department-wise workspace. Expense claims awaiting Admin verification are surfaced here directly."}

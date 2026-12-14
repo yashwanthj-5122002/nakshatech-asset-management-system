@@ -61,7 +61,7 @@ def create_access_token(
     return create_signed_token(
         subject,
         token_type="access",
-        minutes=settings.access_token_minutes,
+        minutes=settings.session_expiry_minutes,
         role=role,
         extra=extra,
     )

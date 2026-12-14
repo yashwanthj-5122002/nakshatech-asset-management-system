@@ -6,7 +6,7 @@ from pydantic import BaseModel, EmailStr, Field
 class LoginRequest(BaseModel):
     # Accepts either the official email address or the Employee ID.
     email: str = Field(min_length=1, max_length=255)
-    password: str = Field(min_length=6)
+    password: str
     role: str | None = None
     access_mode: str | None = None
 

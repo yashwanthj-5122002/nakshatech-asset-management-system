@@ -2275,7 +2275,7 @@ def test_pending_registration_can_resume_authenticator_but_active_login_is_passw
     assert returning.json()["requires_mfa"] is False
     assert returning.json()["mfa_setup_required"] is False
 
-def test_employee_password_reset_and_software_ticket_handling(client: TestClient) -> None:
+def test_employee_password_reset_and_software_ticket_handling(client: TestClient, monkeypatch) -> None:
     from urllib.parse import parse_qs, urlparse
 
     from sqlalchemy import select
@@ -2402,9 +2402,12 @@ def test_employee_password_reset_and_software_ticket_handling(client: TestClient
     it_headers = login(client, "it", settings.seed_it_email, settings.seed_it_password)
     assert client.get(f"/api/tickets/{ticket_id}", headers=it_headers).status_code == 404
 
+    emails = []
+    monkeypatch.setattr("app.modules.employee_portal.service.send_email", lambda **message: emails.append(message))
     reset_request = client.post("/api/auth/forgot-password/request-otp", json={"email": email})
     assert reset_request.status_code == 200, reset_request.text
-    reset_otp = reset_request.json().get("development_otp")
+    assert "development_otp" not in reset_request.json()
+    reset_otp = emails[-1]["body"].splitlines()[0].split()[-1]
     assert reset_otp
     reset_verified = client.post(
         "/api/auth/forgot-password/verify-otp",

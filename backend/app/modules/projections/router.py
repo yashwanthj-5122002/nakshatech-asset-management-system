@@ -11,7 +11,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
-from sqlalchemy import or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth
@@ -20,7 +20,7 @@ from app.models.entities import User
 from app.modules.employee_portal.service import record_audit
 from app.modules.finance.models import FinanceClient, FinanceProject
 from app.modules.operations.models import BDOpportunity
-from app.modules.projections import analytics, reporting
+from app.modules.projections import analytics, reporting, exchange_rates
 from app.modules.projections import service as core
 from app.modules.projections.models import BusinessProjection
 from app.modules.projections.schemas import (
@@ -232,24 +232,133 @@ def run_alerts(request: Request, db: Session = Depends(get_db),
 # Options (reuse existing masters; no duplicate client or BD rows)
 # ---------------------------------------------------------------------------
 
+@router.get("/exchange-rate")
+def current_exchange_rate(currency: str = Query(pattern="^[A-Z]{3}$"),
+                          auth: CurrentAuth = Depends(get_current_auth)):
+    _require_module(_role(auth))
+    rate, updated, stale = exchange_rates.quote(currency)
+    return {"currency": currency, "rate": core._number(rate), "updated_at": core._iso(updated), "stale": stale}
+
+
+def _previous_clients(user: User, role: str):
+    """Unlinked client history, subject to the same visibility rules as pipeline rows."""
+    stmt = select(BusinessProjection).where(
+        BusinessProjection.client_id.is_(None),
+        func.trim(BusinessProjection.client_name) != "",
+    )
+    scope = core.visible_pipeline_clause(user, role)
+    return stmt.where(scope) if scope is not None else stmt
+
+
+def _history_items(rows):
+    return [{"id": row.id, "name": row.name, "stage": row.stage,
+             "expected_value": core._number(row.expected_value), "currency": row.currency,
+             "project_location": row.project_location}
+            for row in rows]
+
+
 @router.get("/options/clients")
 def client_options(search: str | None = None, limit: int = Query(default=50, ge=1, le=200),
+                   include_history: bool = False,
                    db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
-    if not core.can_register(_role(auth)):
+    role = _role(auth)
+    if not core.can_register(role):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="You are not authorized to register opportunities")
+    term = (search or "").strip().lower()
+    master_name = func.lower(func.trim(FinanceClient.client_name))
     stmt = select(FinanceClient).where(FinanceClient.is_active.is_(True))
-    if search:
+    if term:
         stmt = stmt.where(or_(
-            FinanceClient.client_name.ilike(f"%{search}%"),
-            FinanceClient.client_code.ilike(f"%{search}%"),
-        ))
+            master_name.contains(term, autoescape=True),
+            func.lower(FinanceClient.client_code).contains(term, autoescape=True),
+        )).order_by(case((master_name == term, 0), else_=1))
     rows = db.scalars(stmt.order_by(FinanceClient.client_name.asc()).limit(limit)).all()
-    return {"items": [
-        {"id": row.id, "client_code": row.client_code, "client_name": row.client_name,
-         "country": row.country}
-        for row in rows
-    ]}
+    items = [{"id": row.id, "client_code": row.client_code, "client_name": row.client_name,
+              "country": row.country, "source": "master"} for row in rows]
+    if include_history and term:
+        history_name = func.lower(func.trim(BusinessProjection.client_name))
+        # Do not present an unlinked snapshot as a second client if an active
+        # Client Master record already exists for that exact normalized name.
+        master_exists = select(FinanceClient.id).where(
+            FinanceClient.is_active.is_(True), master_name == history_name
+        ).correlate(BusinessProjection).exists()
+        latest_ids = _previous_clients(auth.user, role).where(
+            history_name.contains(term, autoescape=True), ~master_exists
+        ).with_only_columns(func.max(BusinessProjection.id)).group_by(history_name)
+        history = db.scalars(select(BusinessProjection).where(
+            BusinessProjection.id.in_(latest_ids)
+        ).order_by(case((history_name == term, 0), else_=1), BusinessProjection.id.desc()).limit(limit)).all()
+        items.extend({"id": row.id, "client_code": "", "client_name": row.client_name,
+                      "country": row.country, "source": "projection"} for row in history)
+        items.sort(key=lambda item: (
+            item["client_name"].strip().lower() != term, item["source"] != "master",
+            item["client_name"].lower()))
+    return {"items": items[:limit]}
+
+
+@router.get("/options/previous-clients/{projection_id}")
+def previous_client_autofill(projection_id: int, db: Session = Depends(get_db),
+                             auth: CurrentAuth = Depends(get_current_auth)):
+    role = _role(auth)
+    if not core.can_register(role):
+        raise HTTPException(status_code=403, detail="Client lookup not available for your role")
+    stmt = _previous_clients(auth.user, role)
+    row = db.scalar(stmt.where(BusinessProjection.id == projection_id))
+    if row is None:
+        raise HTTPException(status_code=404, detail="Previous client not found")
+    history = db.scalars(stmt.where(
+        func.lower(func.trim(BusinessProjection.client_name)) == row.client_name.strip().lower()
+    ).order_by(BusinessProjection.id.desc()).limit(50)).all()
+    latest = history[0]
+    projects = db.scalars(select(FinanceProject).where(
+        FinanceProject.id.in_([p.linked_project_id for p in history if p.linked_project_id])
+    ).order_by(FinanceProject.id.desc())).all()
+    return {
+        "id": latest.id, "source": "projection", "client_code": "",
+        "client_name": latest.client_name,
+        "client_organization": next((p.client_organization for p in history if p.client_organization),
+                                    latest.client_name),
+        "country": next((p.country for p in history if p.country), None),
+        "source_person_name": None,
+        "projects": [{"id": p.id, "project_code": p.project_code, "project_name": p.project_name}
+                     for p in projects],
+        "opportunities": _history_items(history),
+    }
+
+
+@router.get("/options/clients/{client_id}")
+def client_autofill(client_id: int, db: Session = Depends(get_db),
+                    auth: CurrentAuth = Depends(get_current_auth)):
+    if not core.can_register(_role(auth)):
+        raise HTTPException(status_code=403, detail="Client lookup not available for your role")
+    client = db.get(FinanceClient, client_id)
+    if client is None or not client.is_active:
+        raise HTTPException(status_code=404, detail="Client not found")
+    projects = db.scalars(select(FinanceProject).where(
+        FinanceProject.client_id == client_id).order_by(FinanceProject.id.desc()).limit(50)).all()
+    projections = analytics._pipeline_rows(db, auth.user, _role(auth), DashboardFilters(client_id=client_id),
+                                          include_closed=True)
+    # Recover pre-registration history for an unambiguous Client Master name.
+    same_name = func.lower(func.trim(FinanceClient.client_name)) == client.client_name.strip().lower()
+    if db.scalar(select(func.count()).select_from(FinanceClient).where(
+        FinanceClient.is_active.is_(True), same_name
+    )) == 1:
+        previous = db.scalars(_previous_clients(auth.user, _role(auth)).where(
+            func.lower(func.trim(BusinessProjection.client_name)) == client.client_name.strip().lower()
+        ).order_by(BusinessProjection.id.desc()).limit(50)).all()
+        projections = sorted([*projections, *previous], key=lambda row: row.id, reverse=True)
+    return {
+        "id": client.id, "source": "master", "client_code": client.client_code, "client_name": client.client_name,
+        "client_organization": client.client_name,
+        "country": client.country, "source_person_name": client.source_person_name,
+        "contact_person_name": client.contact_person_name if _role(auth) in {core.MANAGEMENT_ROLE, core.ADMIN_ROLE} else None,
+        "contact_person_phone": client.contact_person_phone if _role(auth) in {core.MANAGEMENT_ROLE, core.ADMIN_ROLE} else None,
+        "client_email": client.client_email if _role(auth) in {core.MANAGEMENT_ROLE, core.ADMIN_ROLE} else None,
+        "projects": [{"id": project.id, "project_code": project.project_code,
+                      "project_name": project.project_name} for project in projects],
+        "opportunities": _history_items(projections[:50]),
+    }
 
 
 @router.get("/options/bd-opportunities")
@@ -266,7 +375,7 @@ def bd_opportunity_options(search: str | None = None, limit: int = Query(default
         BDOpportunity.linked_project_id.is_(None),
         BusinessProjection.id.is_(None),
     )
-    if role == core.BD_EMPLOYEE_ROLE:
+    if role == core.BD_EMPLOYEE_ROLE or (role in core.PM_ESTIMATION_ROLES and not core._is_privileged(role)):
         stmt = stmt.where(BDOpportunity.owner_user_id == auth.user.id)
     if search:
         stmt = stmt.where(or_(

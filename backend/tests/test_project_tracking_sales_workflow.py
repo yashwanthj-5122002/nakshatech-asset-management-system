@@ -17,13 +17,14 @@ from decimal import Decimal
 from io import BytesIO
 
 import pytest
+from sqlalchemy import select
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.api.dependencies import get_current_auth
 from app.core.database import SessionLocal
-from app.core.security import create_access_token
+from auth_helpers import issue_test_session
 from app.models.entities import User
 from app.modules.commercial.models import (
     ProjectCommercialEstimateRevision,
@@ -477,7 +478,11 @@ def api():
 
 
 def _token(email: str, role: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {create_access_token(email, role)}"}
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        token = issue_test_session(db, user, role)
+        db.commit()
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _report(start=PERIOD_START, end=PERIOD_END):

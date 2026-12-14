@@ -93,6 +93,11 @@ class BusinessProjection(Base):
 
     expected_value: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="INR")
+    origin_role: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    fx_rate_to_inr: Mapped[Decimal | None] = mapped_column(Numeric(28, 12), nullable=True)
+    fx_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    fx_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    pm_estimation_completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Explicit total wins over the component sum to prevent double counting.
     estimated_execution_cost: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     manpower_cost: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)

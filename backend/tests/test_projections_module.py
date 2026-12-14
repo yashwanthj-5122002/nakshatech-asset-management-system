@@ -169,17 +169,18 @@ def _payload(project_manager_id: int) -> dict:
         "name": "LiDAR corridor survey 2027",
         "expected_project_name": "NH-48 corridor",
         "client_id": None,
-        "client_name": "Projection Client",
+        "client_name": "New Projection Client",
         "is_existing_client": False,
         "country": "India",
         "department_code": "lidar",
         "service_type": "lidar",
         "project_type": "regular",
-        "stage": "quotation_submitted",
+        "stage": "new_opportunity",
         "project_manager_id": project_manager_id,
         "expected_work_order_date": (date.today() + timedelta(days=10)).isoformat(),
         "expected_start_date": (date.today() + timedelta(days=20)).isoformat(),
         "expected_end_date": (date.today() + timedelta(days=80)).isoformat(),
+        "expected_delivery_date": (date.today() + timedelta(days=85)).isoformat(),
         "expected_value": "5000000.00",
         "currency": "INR",
         "manpower_cost": "2000000.00",
@@ -203,6 +204,7 @@ def test_business_projection_lifecycle_permissions_and_link(context):
     api = context["client"]
     ids = context["ids"]
 
+    _as(context, "management", "management")
     created = api.post("/api/projections/opportunities", json=_payload(ids["pm"]))
     assert created.status_code == 201, created.text
     body = created.json()
@@ -226,16 +228,16 @@ def test_business_projection_lifecycle_permissions_and_link(context):
     revisions = api.get(f"/api/projections/opportunities/{projection_id}/revisions").json()["items"]
     assert any(item["action"] == "updated" for item in revisions)
 
-    # Another business projection must not see this one.
-    _as(context, "bd", "bd")
+    # All BD users can see every shared pipeline opportunity.
+    _as(context, "management", "management")
     second = api.post("/api/projections/opportunities", json={
         **_payload(ids["pm"]), "name": "Second opportunity",
     })
     assert second.status_code == 201, second.text
     _as(context, "bd_employee", "bd_employee")
     listed = api.get("/api/projections/opportunities").json()
-    assert listed["total"] == 1
-    assert listed["items"][0]["id"] == projection_id
+    assert listed["total"] == 2
+    assert projection_id in {item["id"] for item in listed["items"]}
 
     # Review workflow in order.
     def action(name: str, expected: int = 200):
@@ -292,11 +294,12 @@ def test_business_projection_lifecycle_permissions_and_link(context):
 def test_permissions_and_financial_visibility(context):
     api = context["client"]
     ids = context["ids"]
-    _as(context, "bd_employee", "bd_employee")
+    _as(context, "management", "management")
     created = api.post("/api/projections/opportunities", json=_payload(ids["pm"]))
     assert created.status_code == 201, created.text
     projection_id = created.json()["id"]
 
+    _as(context, "bd_employee", "bd_employee")
     # BD employee cannot read company-wide financial projections.
     assert api.get("/api/projections/financial").status_code == 403
     assert api.get("/api/projections/payments").status_code == 403
@@ -395,3 +398,103 @@ def test_manpower_dashboard_and_report(context):
     assert report.status_code == 200, report.text
     assert report.headers["content-type"] == "application/pdf"
     assert report.content.startswith(b"%PDF")
+
+
+def test_bd_pm_permissions_and_client_autofill(context):
+    api = context["client"]
+    ids = context["ids"]
+    _as(context, "bd_employee", "bd_employee")
+    payload = {"name": "New BD opportunity", "client_id": ids["client"], "expected_value": 100}
+    assert api.post("/api/projections/opportunities", json={**payload, "survey_cost": 10}).status_code == 403
+    assert api.post("/api/projections/opportunities", json={**payload, "project_manager_id": ids["pm"]}).status_code == 403
+    assert api.post("/api/projections/opportunities", json={**payload, "stage": "quotation_submitted"}).status_code == 422
+    created = api.post("/api/projections/opportunities", json=payload)
+    assert created.status_code == 201, created.text
+    assert created.json()["client_name"] == "Projection Client"
+    assert created.json()["expected_value_inr"] == 100
+    assert api.get(f"/api/projections/options/clients/{ids['client']}").json()["projects"]
+    project_id = created.json()["id"]
+    assert api.put(f"/api/projections/opportunities/{project_id}/manpower", json=[]).status_code == 403
+    assert api.patch(f"/api/projections/opportunities/{project_id}", json={"expected_start_date": None}).status_code == 403
+    _as(context, "pm", "ortho")
+    originated = api.post("/api/projections/opportunities", json={"name":"PM originated", "expected_value": 500, "survey_cost": 120})
+    assert originated.status_code == 201, originated.text
+    pm_id = originated.json()["id"]
+    _as(context, "bd_employee", "bd_employee")
+    assert pm_id in {item["id"] for item in api.get("/api/projections/opportunities").json()["items"]}
+    edit = api.patch(f"/api/projections/opportunities/{pm_id}", json={"expected_value": 600})
+    assert edit.status_code == 200, edit.text
+    assert edit.json()["cost_breakdown"]["survey_cost"] == 120
+    assert api.patch(f"/api/projections/opportunities/{pm_id}", json={"survey_cost": 0}).status_code == 403
+
+
+def test_currency_live_and_locked(monkeypatch):
+    from app.modules.projections import exchange_rates as fx
+    from datetime import datetime
+    from types import SimpleNamespace
+    row = SimpleNamespace(currency="USD", status="draft", expected_value=Decimal("100"),
+                          fx_locked=False, fx_rate_to_inr=None, fx_updated_at=None)
+    monkeypatch.setattr(fx, "quote", lambda currency: (Decimal("90"), datetime(2026, 12, 10), False))
+    fx.save_rate(row)
+    assert fx.convert(row.expected_value, fx.rate_for_row(row)[0]) == Decimal("9000.00")
+    monkeypatch.setattr(fx, "quote", lambda currency: (Decimal("91"), datetime(2026, 12, 11), False))
+    assert fx.convert(row.expected_value, fx.rate_for_row(row)[0]) == Decimal("9100.00")
+    fx.save_rate(row, lock=True)
+    monkeypatch.setattr(fx, "quote", lambda currency: (Decimal("92"), datetime(2026, 12, 12), False))
+    assert fx.convert(row.expected_value, fx.rate_for_row(row)[0]) == Decimal("9100.00")
+
+
+def test_autofill_previous_manual_client(context):
+    api = context["client"]
+    _as(context, "bd_employee", "bd_employee")
+    old = api.post("/api/projections/opportunities", json={
+        "name": "First mapping opportunity", "client_name": "TEST - GeoVision Infrastructure",
+        "client_organization": "GeoVision Group", "country": "Canada",
+        "project_location": "Toronto", "expected_value": 100,
+    })
+    assert old.status_code == 201, old.text
+    old_id = old.json()["id"]
+    assert not old.json()["is_existing_client"]
+    matches = api.get("/api/projections/options/clients", params={
+        "search": " test - geovision infrastructure ", "include_history": True
+    }).json()["items"]
+    assert [(m["source"], m["id"]) for m in matches] == [("projection", old_id)]
+    detail = api.get(f"/api/projections/options/previous-clients/{old_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["country"] == "Canada"
+    assert detail.json()["client_organization"] == "GeoVision Group"
+    assert detail.json()["opportunities"][0]["name"] == "First mapping opportunity"
+    assert detail.json()["opportunities"][0]["project_location"] == "Toronto"
+
+    _as(context, "pm", "ortho")
+    assert api.get(f"/api/projections/options/previous-clients/{old_id}").status_code == 404
+    assert not api.get("/api/projections/options/clients", params={
+        "search": "geovision", "include_history": True
+    }).json()["items"]
+    _as(context, "bd", "bd")
+    second = api.post("/api/projections/opportunities", json={
+        "name": "Second mapping opportunity", "client_name": "TEST - GeoVision Infrastructure",
+        "is_existing_client": True, "country": "Canada", "expected_value": 500
+    })
+    assert second.status_code == 201, second.text
+    assert second.json()["is_existing_client"]
+    assert second.json()["client_id"] is None
+    assert len(api.get(f"/api/projections/options/previous-clients/{old_id}").json()["opportunities"]) == 2
+    master = api.get("/api/projections/options/clients", params={
+        "search": "Projection Client", "include_history": True
+    }).json()["items"]
+    assert [(m["source"], m["id"]) for m in master] == [("master", context["ids"]["client"])]
+
+
+    # Once the historical client is registered, prefer its real master ID
+    # and still show its earlier manually entered opportunities.
+    with SessionLocal() as db:
+        client = db.get(FinanceClient, context["ids"]["client"])
+        client.client_name = "TEST - GeoVision Infrastructure"
+        db.commit()
+    matches = api.get("/api/projections/options/clients", params={
+        "search": "GeoVision Infrastructure", "include_history": True
+    }).json()["items"]
+    assert [(m["source"], m["id"]) for m in matches] == [("master", context["ids"]["client"])]
+    master_detail = api.get(f"/api/projections/options/clients/{context['ids']['client']}").json()
+    assert old_id in {p["id"] for p in master_detail["opportunities"]}

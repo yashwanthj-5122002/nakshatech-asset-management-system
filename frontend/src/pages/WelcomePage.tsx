@@ -29,8 +29,8 @@ export function WelcomePage() {
             <div className="space-welcome__eyebrow">  <span aria-hidden="true" /></div>
 
             <h1 id="space-welcome-title">
-              <span>Organization</span>
-              <strong className="space-welcome__title-gradient">Improvement Process</strong>
+              <span>0rganization</span>
+              <strong className="space-welcome__title-gradient">Process Improvement </strong>
             </h1>
 
             {/* <p className="space-welcome__description">

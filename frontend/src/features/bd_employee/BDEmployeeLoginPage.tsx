@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BriefcaseBusiness, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { SESSION_EXPIRED_NOTICE_KEY } from '../../lib/api'
 import './bd-employee.css'
 
 export function BDEmployeeLoginPage() {
@@ -13,6 +14,14 @@ export function BDEmployeeLoginPage() {
   const [remember, setRemember] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const notice = sessionStorage.getItem(SESSION_EXPIRED_NOTICE_KEY)
+    if (notice) {
+      setError(notice)
+      sessionStorage.removeItem(SESSION_EXPIRED_NOTICE_KEY)
+    }
+  }, [])
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -56,6 +65,7 @@ export function BDEmployeeLoginPage() {
         {error && <p className="bde-error" role="alert">{error}</p>}
         <button className="bde-primary" disabled={pending} type="submit">{pending ? 'Signing in…' : 'Sign in to BD workspace'}</button>
       </form>
+      <Link className="bde-back" to="/forgot-password">Forgot password?</Link>
       <Link className="bde-back" to="/login">Other department login</Link>
     </div>
   </main>

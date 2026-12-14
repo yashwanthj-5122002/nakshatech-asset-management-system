@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
-import { AUTH_EXPIRED_EVENT, apiFetch, getToken } from '../lib/api'
+import { AUTH_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE, SESSION_EXPIRED_NOTICE_KEY, apiFetch, getToken, isSessionExpired, tokenSessionId } from '../lib/api'
+import { useSessionActivity } from './useSessionActivity'
 import type { AuthLoginResponse, AuthUser, Branch, Role } from '../types'
 
 interface PendingAuthenticatorSetup {
@@ -27,11 +28,19 @@ interface AuthContextValue {
   logout: () => void
 }
 
+const SESSION_ENDED_KEY = 'asset_session_ended'
+
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 function readStoredUser(): AuthUser | null {
-  // A cached user alone is not a valid login session.
-  if (!getToken()) return null
+  // A cached user alone is not a valid login session. An expired token is removed here.
+  const token = getToken()
+  if (!token) return null
+  if (isSessionExpired(token)) {
+    clearAuthStorage()
+    sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE)
+    return null
+  }
   const raw = localStorage.getItem('asset_user') ?? sessionStorage.getItem('asset_user')
   if (!raw) return null
   try { return JSON.parse(raw) as AuthUser } catch { return null }
@@ -62,18 +71,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [needsBranchSelection, setNeedsBranchSelection] = useState(readBranchSelectionRequired)
   const [pendingAuthenticatorSetup, setPendingAuthenticatorSetup] = useState<PendingAuthenticatorSetup | null>(readPendingAuthenticatorSetup)
 
-  useEffect(() => {
-    const expireSession = () => {
-      clearAuthStorage()
-      sessionStorage.removeItem('asset_pending_authenticator_setup')
-      setUser(null)
-      setNeedsBranchSelection(false)
-      setPendingAuthenticatorSetup(null)
+  const token = user ? getToken() : null
+  const sessionId = tokenSessionId(token)
+
+  function endSession(expired: boolean, notifyTabs: boolean) {
+    if (notifyTabs && sessionId !== null) {
+      localStorage.setItem(SESSION_ENDED_KEY, JSON.stringify({ sessionId, expired, at: Date.now() }))
     }
-    // 401 from a protected API: stop all authenticated background polling.
+    if (expired) sessionStorage.setItem(SESSION_EXPIRED_NOTICE_KEY, SESSION_EXPIRED_MESSAGE)
+    clearAuthStorage()
+    sessionStorage.removeItem('asset_pending_authenticator_setup')
+    setUser(null)
+    setNeedsBranchSelection(false)
+    setPendingAuthenticatorSetup(null)
+  }
+
+  useEffect(() => {
+    if (!token) return
+    const expireSession = () => endSession(true, true)
     const handleStorage = (event: StorageEvent) => {
-      // Also handle logout in another tab using a remembered (localStorage) token.
-      if (event.key === 'asset_token' && !getToken()) expireSession()
+      if (event.key === SESSION_ENDED_KEY && event.newValue) {
+        try {
+          const ended = JSON.parse(event.newValue) as { sessionId: number; expired: boolean }
+          if (ended.sessionId === sessionId && (!getToken() || tokenSessionId(getToken()) === sessionId)) {
+            endSession(ended.expired, false)
+          }
+        } catch { /* The server also rejects an ended session. */ }
+      }
+      if (event.key === 'asset_token' && event.newValue && getToken() !== token) {
+        // A remembered session can receive a replacement token after branch selection.
+        setUser(readStoredUser())
+        setNeedsBranchSelection(readBranchSelectionRequired())
+      }
+      if (event.key === 'asset_token' && !getToken()) endSession(false, false)
     }
     window.addEventListener(AUTH_EXPIRED_EVENT, expireSession)
     window.addEventListener('storage', handleStorage)
@@ -81,7 +111,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(AUTH_EXPIRED_EVENT, expireSession)
       window.removeEventListener('storage', handleStorage)
     }
-  }, [])
+  }, [token, sessionId])
+
+  const { warning, continueSession } = useSessionActivity(token, () => endSession(true, true))
 
   function savePendingAuthenticatorSetup(pending: PendingAuthenticatorSetup | null) {
     setPendingAuthenticatorSetup(pending)
@@ -121,9 +153,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!result.access_token || !result.user) throw new Error('Authentication response is incomplete')
     clearAuthStorage()
     const storage = remember ? localStorage : sessionStorage
-    storage.setItem('asset_token', result.access_token)
     storage.setItem('asset_user', JSON.stringify(result.user))
     storage.setItem('asset_branch_required', String(result.branch_selection_required))
+    storage.setItem('asset_token', result.access_token)
     setUser(result.user)
     setNeedsBranchSelection(result.branch_selection_required)
     savePendingAuthenticatorSetup(null)
@@ -186,12 +218,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
-    void apiFetch('/auth/logout', { method: 'POST' }).catch(() => undefined)
-    clearAuthStorage()
-    sessionStorage.removeItem('asset_pending_authenticator_setup')
-    setUser(null)
-    setNeedsBranchSelection(false)
-    setPendingAuthenticatorSetup(null)
+    void apiFetch('/auth/logout', { method: 'POST', keepalive: true }).catch(() => undefined)
+    endSession(false, true)
   }
 
   const value = useMemo(
@@ -211,7 +239,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [user, needsBranchSelection, pendingAuthenticatorSetup],
   )
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {user && warning && (
+        <aside className="session-idle-warning" aria-label="Session expiring">
+          <p role="alert">Your session will expire soon.</p>
+          <button type="button" onClick={continueSession}>Continue session</button>
+        </aside>
+      )}
+    </AuthContext.Provider>
+  )
 }
 
 export function useAuth() {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { StatCard } from '../../../components/StatCard'
-import { useAuth } from '../../../context/AuthContext'
+import { useDashboardGreeting } from '../../../hooks/useDashboardGreeting'
 import { apiFetch } from '../../../lib/api'
 import '../operations.css'
 
@@ -23,14 +23,8 @@ type Dashboard = {
 
 function label(value:string){return value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())}
 
-function greetingFor(name:string){
-  const hour = new Date().getHours()
-  const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  return `${part}, ${name}`
-}
-
 export function BDDashboardPage(){
-  const { user } = useAuth()
+  const greeting = useDashboardGreeting()
   const [data,setData]=useState<Dashboard|null>(null)
   const [error,setError]=useState('')
   const [loading,setLoading]=useState(true)
@@ -50,10 +44,8 @@ export function BDDashboardPage(){
       .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,10)
   },[data])
 
-  const firstName = (user?.full_name || '').trim().split(/\s+/)[0] || 'there'
-
   return <div className="operations-page">
-    <DashboardHeader variant="ops" icon={BriefcaseBusiness} eyebrow="BUSINESS DEVELOPMENT · PROJECT OPERATIONS" title={greetingFor(firstName)} description="Here is your portfolio at a glance — clients, live projects and projects shared with Finance for review." actions={<button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>} summary={data?<><StatCard icon={Building2} label="Total Clients" value={data.clients.length} note="Registered BD clients"/><StatCard icon={BriefcaseBusiness} label="Total Projects" value={data.summary.total} tone="blue" note="Across the V8.1 workflow"/><StatCard icon={Clock3} label="Legacy Finance Queue" value={data.summary.pending_finance} tone="orange" note="Can proceed to PM assignment"/><StatCard icon={CheckCircle2} label="Submitted / Active" value={data.summary.approved} tone="green" note="No Finance approval required"/></>:undefined} meta={<><span className="nk-meta-chip"><BriefcaseBusiness size={14}/> Portfolio overview</span><span className="nk-meta-chip"><Workflow size={14}/> BD → Finance → PM → Delivery</span>{data&&<span className="nk-meta-chip"><Building2 size={14}/> {data.clients.length} clients · {data.summary.total} projects</span>}</>}/>
+    <DashboardHeader variant="ops" icon={BriefcaseBusiness} eyebrow="BUSINESS DEVELOPMENT · PROJECT OPERATIONS" title={greeting} description="Here is your portfolio at a glance — clients, live projects and projects shared with Finance for review." actions={<button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>} summary={data?<><StatCard icon={Building2} label="Total Clients" value={data.clients.length} note="Registered BD clients"/><StatCard icon={BriefcaseBusiness} label="Total Projects" value={data.summary.total} tone="blue" note="Across the V8.1 workflow"/><StatCard icon={Clock3} label="Legacy Finance Queue" value={data.summary.pending_finance} tone="orange" note="Can proceed to PM assignment"/><StatCard icon={CheckCircle2} label="Submitted / Active" value={data.summary.approved} tone="green" note="No Finance approval required"/></>:undefined} meta={<><span className="nk-meta-chip"><BriefcaseBusiness size={14}/> Portfolio overview</span><span className="nk-meta-chip"><Workflow size={14}/> BD → Finance → PM → Delivery</span>{data&&<span className="nk-meta-chip"><Building2 size={14}/> {data.clients.length} clients · {data.summary.total} projects</span>}</>}/>
 
     {error&&<div className="operations-alert error" aria-live="polite">{error}<button className="operations-button secondary" onClick={load} style={{marginLeft:'8px'}}><RefreshCw size={14}/> Retry</button></div>}
     {loading&&<section className="operations-panel"><div className="operations-empty"><span className="spinner"/> Loading BD summary…</div></section>}

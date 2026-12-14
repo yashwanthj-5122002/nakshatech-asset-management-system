@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -95,7 +96,12 @@ class Settings(BaseSettings):
 
     jwt_secret: str = "change-this-secret-before-production"
     jwt_algorithm: str = "HS256"
-    access_token_minutes: int = 480
+    # Session expiry: lifetime of a sign-in token (env: SESSION_EXPIRY_MINUTES).
+    session_expiry_minutes: int = 480
+    session_idle_minutes: int = Field(default=30, ge=1)
+    # First round cools down, second round requires email password recovery.
+    login_max_failed_attempts: int = 5
+    login_lockout_seconds: int = 90
     cors_origins: str = "http://localhost:3100,http://localhost:8088"
     trusted_hosts: str = "localhost,127.0.0.1"
 

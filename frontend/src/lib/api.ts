@@ -1,7 +1,13 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api'
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+    // Login lock: seconds left before another password try, and the lock kind.
+    readonly retryAfter: number | null = null,
+    readonly lockKind: string | null = null,
+  ) {
     super(message)
     this.name = 'ApiError'
   }
@@ -78,10 +84,44 @@ export function getToken(): string | null {
 // The backend must continue enforcing 401. Only the frontend session is reset.
 export const AUTH_EXPIRED_EVENT = 'naksha:auth-expired'
 
+// Session expiry: the login page shows this message after the token lifetime ends.
+export const SESSION_EXPIRED_NOTICE_KEY = 'asset_session_expired'
+export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Sign in again.'
+
+/** Expiry time of a JWT in milliseconds, or null when it cannot be read. */
+function tokenClaims(token: string | null): { exp?: unknown; sid?: unknown } | null {
+  if (!token) return null
+  const payloadPart = token.split('.')[1]
+  if (!payloadPart) return null
+  try {
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+    return JSON.parse(atob(padded)) as { exp?: unknown; sid?: unknown }
+  } catch {
+    return null
+  }
+}
+
+export function tokenExpiresAt(token: string | null): number | null {
+  const exp = tokenClaims(token)?.exp
+  return typeof exp === 'number' ? exp * 1000 : null
+}
+
+export function tokenSessionId(token: string | null): number | null {
+  const sid = tokenClaims(token)?.sid
+  return typeof sid === 'number' ? sid : null
+}
+
+export function isSessionExpired(token: string | null): boolean {
+  const expiresAt = tokenExpiresAt(token)
+  return expiresAt !== null && expiresAt <= Date.now()
+}
+
 function notifyExpiredSession(status: number, requestToken: string | null, path: string): void {
   // Wrong credentials on login/setup pages are not an expired ERP session.
   // Ignore stale 401 responses from a previous account after a new login.
-  if (status !== 401 || !requestToken || path.startsWith('/auth/') || getToken() !== requestToken) return
+  const publicAuth = /^\/auth\/(login$|register\/|forgot-password\/|mfa\/|(?:management|privileged)\/complete-setup$)/
+  if (status !== 401 || !requestToken || publicAuth.test(path) || getToken() !== requestToken) return
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
 }
 
@@ -97,7 +137,13 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   if (!response.ok) {
     notifyExpiredSession(response.status, token, path)
     const error = await response.json().catch(() => ({ detail: 'Request failed' }))
-    throw new ApiError(response.status, apiErrorMessage(error))
+    const retryAfter = Number(response.headers.get('retry-after') ?? 0)
+    throw new ApiError(
+      response.status,
+      apiErrorMessage(error),
+      retryAfter > 0 ? retryAfter : null,
+      response.headers.get('x-auth-lock'),
+    )
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

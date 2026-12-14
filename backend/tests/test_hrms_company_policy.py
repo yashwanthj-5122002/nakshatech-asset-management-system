@@ -13,7 +13,7 @@ from app.api.dependencies import get_current_auth
 from app.core.database import get_db
 from app.models.entities import User
 from app.modules.hrms.models import AttendanceDay, AbsenceExplanation, LeaveRequest, LeaveEntitlement, HRHoliday, HRLeaveNoticeRead, HRLeavePolicy, HRWorkerProfile
-from app.modules.hrms.router import router, today_ist
+from app.modules.hrms.router import router
 from app.modules.hrms.policy import add_months, chargeable_days, paid_entitlement
 
 
