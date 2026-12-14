@@ -171,6 +171,7 @@ class OrthoDeliveryRequest(BaseModel):
 
 # V8 authoritative BD -> Finance -> Ortho workflow schemas.
 class WorkflowProjectCreate(BaseModel):
+    project_type: Literal["regular", "free_pilot", "paid_pilot"] = "regular"
     client_id: int = Field(gt=0)
     project_code: str = Field(min_length=2, max_length=80)
     project_name: str = Field(min_length=2, max_length=255)

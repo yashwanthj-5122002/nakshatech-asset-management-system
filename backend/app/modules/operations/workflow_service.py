@@ -471,6 +471,23 @@ def create_bd_project(
         client = db.get(FinanceClient, payload.client_id)
         if client is None or not client.is_active or client.source_team == "management":
             raise ValueError("Select an active BD client ID before creating the project")
+    direct_paid_pilot = (
+        management_intake is None
+        and payload.project_type == "paid_pilot"
+    )
+
+    if management_intake is None and payload.project_type == "free_pilot":
+        raise ValueError("Use the dedicated Free Pilot creation endpoint")
+
+    if direct_paid_pilot:
+        if (
+            payload.commercial is None
+            or payload.commercial_value is None
+            or payload.commercial_value <= 0
+            or payload.commercial.estimated_amount <= 0
+        ):
+            raise ValueError("Paid Pilot requires positive commercial terms")
+
     free_pilot = management_intake is not None and management_project_type == "free_pilot"
     if free_pilot and (payload.commercial is not None or payload.commercial_value not in (None, 0)):
         raise ValueError("Free Pilots cannot have billable commercial terms")
@@ -517,6 +534,12 @@ def create_bd_project(
         db.add(ManagementProjectClassification(
             project_id=project.id, project_type="regular" if management_project_type == "regular" else "pilot",
             pilot_payment_type={"free_pilot": "free", "paid_pilot": "paid"}.get(management_project_type),
+        ))
+    elif direct_paid_pilot:
+        db.add(ManagementProjectClassification(
+            project_id=project.id,
+            project_type="pilot",
+            pilot_payment_type="paid",
         ))
     db.flush()
     db.add(ProjectWorkflowEvent(

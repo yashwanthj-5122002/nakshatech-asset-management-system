@@ -187,6 +187,11 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
     clearError();setNotice('')
     if(!automaticPriority){showError('Select valid Start Date and End Date to calculate Priority.');return}
     if(!delivery.performing_department_code){showError('Select the Performing Department before saving or submitting this project.');return}
+    if (!managementSelected && projectType === 'paid_pilot' &&
+        !(Number(commercial.estimated_amount) > 0)) {
+      showError('Paid Pilot contract value must be greater than zero.')
+      return
+    }
     const problems=freePilot ? [] : commercialFormProblems(commercial)
     if(problems.length){showError(problems[0]);return}
     setBusy(true)
@@ -201,7 +206,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
         po_wo_number:freePilot ? null : commercial.po_wo_reference.trim()||null,
         attachment_references:[],description:projectForm.description||null,
         commercial:freePilot ? null : commercialFormToPayload(commercial),
-        ...(managementSelected ? {project_type: projectType} : {}),
+        project_type: projectType,
       })})
       if(managementSelected) refreshManagementClientPending()
       if(conversionPilotId!==null){
@@ -316,7 +321,27 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
 
       {selected.is_active&&showProjectForm&&<section className="operations-panel"><header><div><span className="operations-kicker">{conversionPilotId?`PAID PROJECT FROM PILOT ${conversionPilotId}`:`NEW PROJECT · ${selected.client_code}`}</span><h2>{selected.client_name}</h2><p>One process: project information, delivery details, commercial &amp; billing details and supporting documents are submitted to Finance together. Client context is fixed for this Project.</p></div></header><form className="operations-form-grid" onSubmit={event=>{event.preventDefault();void createProject(false)}}>
         <div className="operations-span-2"><span className="operations-kicker">PROJECT INFORMATION</span></div>
-        {managementSelected && <label className="operations-field"><span>Project Type</span><select value={projectType} onChange={e=>setProjectType(e.target.value)}><option value="regular">Regular</option><option value="free_pilot">Free Pilot</option><option value="paid_pilot">Paid Pilot</option></select></label>}
+        {conversionPilotId === null && <label className="operations-field">
+          <span>Project Type</span>
+          <select
+            value={projectType}
+            disabled={busy}
+            onChange={e => {
+              const nextType = e.target.value
+              if (!managementSelected && nextType === 'free_pilot') {
+                setProjectType('free_pilot')
+                setShowProjectForm(false)
+                setShowPilotForm(true)
+                return
+              }
+              setProjectType(nextType)
+            }}
+          >
+            <option value="regular">Regular</option>
+            <option value="free_pilot">Free Pilot</option>
+            <option value="paid_pilot">Paid Pilot</option>
+          </select>
+        </label>}
         <label className="operations-field"><span>Project ID * (manual)</span><input required value={projectForm.project_code} onChange={e=>setProjectForm({...projectForm,project_code:e.target.value.toUpperCase()})}/></label>
         <label className="operations-field"><span>Project Name / Short Title *</span><input required value={projectForm.project_name} onChange={e=>setProjectForm({...projectForm,project_name:e.target.value})}/></label>
         <label className="operations-field"><span>Start Date *</span><input required type="date" value={projectForm.start_date} onChange={e=>setProjectForm({...projectForm,start_date:e.target.value})}/></label>
