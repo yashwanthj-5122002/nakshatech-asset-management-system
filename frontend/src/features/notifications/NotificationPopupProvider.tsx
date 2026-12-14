@@ -83,6 +83,17 @@ export function NotificationPopupProvider({ children }: { children: ReactNode })
   const seenRef = useRef<Record<string, number>>(readSession(seenStorageKey))
   const activeSeenKeyRef = useRef(seenStorageKey)
   const reminderRef = useRef<number | null>(null)
+  const [popupPausedUntil, setPopupPausedUntil] = useState(0)
+
+  useEffect(() => {
+    if (!popupPausedUntil) return
+
+    const timer = window.setTimeout(() => {
+      setPopupPausedUntil(0)
+    }, Math.max(0, popupPausedUntil - Date.now()))
+
+    return () => window.clearTimeout(timer)
+  }, [popupPausedUntil])
 
   // ---- logout / login: never leak one user's popups into another's session ----
   useEffect(() => {
@@ -91,6 +102,7 @@ export function NotificationPopupProvider({ children }: { children: ReactNode })
     writeSession({})
     writeSession({}, activeSeenKeyRef.current)
     activeSeenKeyRef.current = SESSION_KEY
+    setPopupPausedUntil(0)
     setQueue([])
     setFeedback(null)
     if (reminderRef.current !== null) {
@@ -185,6 +197,7 @@ export function NotificationPopupProvider({ children }: { children: ReactNode })
   const popupQueue = useMemo(() => filterAutomaticPopupQueue(queue, user), [queue, user])
 
   const current = useMemo(() => {
+    if (popupPausedUntil > Date.now()) return null
     const now = Date.now()
     const eligible = popupQueue.filter(item => {
       if (item.is_resolved) return false
@@ -192,9 +205,19 @@ export function NotificationPopupProvider({ children }: { children: ReactNode })
       return stamp === undefined || now - stamp >= 24 * 60 * 60_000
     })
     return eligible[0] ?? null
-  }, [popupQueue])
+  }, [popupQueue, popupPausedUntil])
 
-  const queueRemaining = useMemo(() => popupQueue.filter(item => !item.is_resolved).length, [popupQueue])
+  const queueRemaining = useMemo(() => {
+    if (!current) return 0
+
+    const now = Date.now()
+
+    return popupQueue.filter(item => {
+      if (item.is_resolved || item.id === current.id) return false
+      const stamp = seenRef.current[String(item.id)]
+      return stamp === undefined || now - stamp >= 24 * 60 * 60_000
+    }).length
+  }, [popupQueue, current])
 
   // Finance/Management approvals remain visible until explicitly dismissed.
   // Reading or dismissing never resolves the underlying business approval.
@@ -211,9 +234,14 @@ export function NotificationPopupProvider({ children }: { children: ReactNode })
       writeSession(seenRef.current, activeSeenKeyRef.current)
       void apiFetch(`/notifications/global/${current.id}/read`, { method: 'POST' }).catch(() => undefined)
     }
-    setQueue(rows => rows.filter(item => item.id !== current?.id))
-    void load()
-  }, [current, deferApprovalPopupSeen, load])
+    if (!current) return
+
+    const minutes = settings?.overdue_popup_reminder_minutes ||
+      settings?.default_minutes || 10
+
+    setPopupPausedUntil(Date.now() + minutes * 60_000)
+    setQueue(rows => rows.filter(item => item.id !== current.id))
+  }, [current, deferApprovalPopupSeen, settings])
 
   const showFeedback = useCallback((payload: FeedbackPayload) => setFeedback(payload), [])
   const clearFeedback = useCallback(() => setFeedback(null), [])
