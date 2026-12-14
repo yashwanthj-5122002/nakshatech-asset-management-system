@@ -4,8 +4,8 @@ import {
   IndianRupee, Layers3, Plus, RefreshCcw, Search, Send, ShieldCheck,
   SlidersHorizontal, UsersRound, Wallet, X,
 } from 'lucide-react'
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { apiFetch } from '../../../lib/api'
 import { commercialFormProblems, commercialFormToPayload, emptyCommercialForm, type CommercialFormState } from '../../commercial/commercial-form'
 import { CommercialDetailsSection } from '../../commercial/components/CommercialDetailsSection'
@@ -36,13 +36,6 @@ type ManagementProject = {
   project_value: number | null; currency: string; source_approved: boolean; bd_managed?: boolean
   project_type: 'regular' | 'pilot'; pilot_payment_type: 'free' | 'paid' | null
   feedback_status?: string | null
-}
-type AdditionalProjectRequest = {
-  id: number; management_client_id: number; client_code: string; client_name: string
-  source_person_name: string; project_name: string; scope_text: string
-  expected_start_date: string | null; remarks: string | null; status: 'PENDING' | 'CREATED'
-  created_project_id: number | null; created_project_code: string | null; created_at: string
-  project_type: 'regular' | 'pilot'; pilot_payment_type: 'free' | 'paid' | null
 }
 type Register = { clients: ManagementClient[]; projects: ManagementProject[] }
 type PM = { id: number; full_name: string; employee_id?: string | null }
@@ -149,7 +142,7 @@ const INVOICE_STATES = new Set([
   'PARTIALLY_PAID', 'PAYMENT_OVERDUE', 'CLOSED',
 ])
 const WORKFLOW_STEPS = [
-  { label: 'Create Project', sub: 'Finance', icon: FilePlus2 },
+  { label: 'Create Project', sub: 'BD Employee / Manager', icon: FilePlus2 },
   { label: 'Assign Department', sub: 'Project Manager', icon: UsersRound },
   { label: 'Production', sub: 'Execution', icon: Layers3 },
   { label: 'QC / QA', sub: 'Quality Checks', icon: ClipboardCheck },
@@ -227,11 +220,9 @@ function ReadOnlyProjectBilling({ detail, error }: { detail: Project360 | null; 
   </div>
 }
 
-export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = false }: {
+export function FinanceManagementProjectsPage({ bdRole }: {
   bdRole?: 'bd' | 'bd_employee'
-  legacyRequestsOnly?: boolean
 } = {}) {
-  const [searchParams] = useSearchParams()
   const bdMode = Boolean(bdRole)
   const displayStatus = (status: string, approved = false) => bdMode && status.toLowerCase() === 'finance_approved'
     ? 'Ready for PM Assignment' : managementStatusLabel(status, approved)
@@ -245,9 +236,6 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
   const workflowSteps = bdMode ? WORKFLOW_STEPS.map((step, index) => index === 0
     ? { ...step, sub: 'Assigned BD' }
     : index === 5 ? { ...step, label: 'Feedback & Billing', sub: 'BD feedback, then Finance' } : step) : WORKFLOW_STEPS
-
-  const [selectedPilotRequest, setSelectedPilotRequest] = useState<AdditionalProjectRequest | null>(null)
-  const pilotDialogRef = useRef<HTMLDialogElement>(null)
 
   const [data, setData] = useState<Register>({ clients: [], projects: [] })
   const [options, setOptions] = useState<Options>({ departments: [], project_managers_by_department: {} })
@@ -264,20 +252,13 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
   const [showClientHistory, setShowClientHistory] = useState(false)
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
   const [showCreate, setShowCreate] = useState(false)
-  const [additionalRequests, setAdditionalRequests] = useState<AdditionalProjectRequest[]>([])
-  const [selectedRequestId, setSelectedRequestId] = useState<number | null>(null)
-  const [requestSearch, setRequestSearch] = useState('')
-  const [requestFetchError, setRequestFetchError] = useState('')
   const [project, setProject] = useState<ProjectForm>(emptyProject)
   const [projectType, setProjectType] = useState<'regular' | 'pilot'>('regular')
   const [pilotPaymentType, setPilotPaymentType] = useState<'free' | 'paid'>('free')
   const [projectTypeFilter, setProjectTypeFilter] = useState('')
   const [commercial, setCommercial] = useState<CommercialFormState>(emptyCommercialForm)
   const [departmentEdit, setDepartmentEdit] = useState<{ projectId:number; department:string; manager:string; reason:string } | null>(null)
-  const [activeTab, setActiveTab] = useState<MainTab>(legacyRequestsOnly ? (searchParams.get('type') === 'pilot' ? 'pilot' : 'requests') : 'projects')
-  useEffect(() => {
-    if (legacyRequestsOnly) setActiveTab(searchParams.get('type') === 'pilot' ? 'pilot' : 'requests')
-  }, [legacyRequestsOnly, searchParams])
+  const [activeTab, setActiveTab] = useState<MainTab>('projects')
   const [detailTab, setDetailTab] = useState<DetailTab>('overview')
   const [search, setSearch] = useState('')
   const [departmentFilter, setDepartmentFilter] = useState('')
@@ -306,15 +287,6 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
     } finally { setLoading(false) }
   }
 
-  useEffect(() => {
-    if (!selectedPilotRequest) return
-    pilotDialogRef.current?.showModal()
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = previousOverflow
-    }
-  }, [selectedPilotRequest])
   useEffect(() => { void load(); void apiFetch<CurrencyPayload>('/commercial/currencies').then(setCurrencies).catch(() => undefined) }, [])
   // Refresh only management records and their existing financial ledger every 15 seconds.
   useEffect(() => {
@@ -328,21 +300,6 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
       }).catch(() => undefined)
     }, 15000)
     return () => window.clearInterval(timer)
-  }, [])
-
-  // The independent Finance request queue refreshes even when the normal project tab is open.
-  useEffect(() => {
-    if (bdMode) return
-    let alive = true
-    const refresh = () => {
-      if (document.visibilityState === 'hidden') return
-      void apiFetch<AdditionalProjectRequest[]>('/finance/management-projects/additional-project-requests')
-        .then(rows => { if (alive) { setAdditionalRequests(rows); setRequestFetchError('') } })
-        .catch(err => { if (alive) setRequestFetchError(err instanceof Error ? err.message : 'Request list unavailable') })
-    }
-    refresh()
-    const interval = window.setInterval(refresh, 5000)
-    return () => { alive = false; window.clearInterval(interval) }
   }, [])
 
   // File-level tracking is a separate read-only Finance endpoint. Do not let a
@@ -414,7 +371,6 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
   const isFreePilot = selectedProject?.project_type === 'pilot' && selectedProject.pilot_payment_type === 'free'
   const canOpenInvoices = !isFreePilot && INVOICE_STATES.has(billingStatus.toUpperCase()) &&
     (Boolean(selectedProject?.bd_managed || selectedProject?.source_approved) || selectedFinancial.invoice_count > 0)
-  const pmOptions = options.project_managers_by_department[project.performing_department_code] ?? []
   const clientById = useMemo(() => new Map(data.clients.map(row => [row.id, row])), [data.clients])
   const lifecycleById = useMemo(() => new Map((lifecycle?.projects ?? []).map(row => [row.id, row])), [lifecycle])
   const sources = useMemo(() => [...new Set(data.clients.map(row => row.source_person_name).filter(Boolean))].sort(), [data.clients])
@@ -459,8 +415,8 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
   const activeProjects = data.projects.filter(row => !['CLOSED', 'COMPLETED'].includes((lifecycleById.get(row.id)?.workflow_status ?? row.workflow_status).toUpperCase())).length
   const total = summary?.totals ?? { ...EMPTY_FINANCIAL, collection_rate: 0 }
 
-  function openCreate(client?: ManagementClient, requestRow?: AdditionalProjectRequest) {
-    const chosen = requestRow ? eligibleClients.find(item => item.id === requestRow.management_client_id) : client ?? eligibleClients[0]
+  function openCreate(client?: ManagementClient) {
+    const chosen = client ?? eligibleClients[0]
     if (!chosen) {
       setActiveTab('clients')
       setNotice('No active management clients yet. Vinod Sir or Chethan Sir must register a client first.')
@@ -468,14 +424,10 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
     }
     setSelectedClientId(chosen.id)
     setClientLookup(''); setShowClientHistory(false)
-    setSelectedRequestId(requestRow?.id ?? null)
-    setProjectType(requestRow?.project_type ?? 'regular')
-    setPilotPaymentType(requestRow?.pilot_payment_type ?? 'free')
+    setProjectType('regular')
+    setPilotPaymentType('free')
     setProject({ ...emptyProject(),
-      project_name: requestRow?.project_name ?? '',
-      scope_text: requestRow?.scope_text ?? chosen.work_description ?? '',
-      start_date: requestRow?.expected_start_date ?? '',
-      description: requestRow?.remarks ?? '',
+      scope_text: chosen.work_description ?? '',
     })
     setCommercial(emptyCommercialForm())
     setDocuments([])
@@ -518,10 +470,6 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selectedClient || busy) return
-    if (legacyRequestsOnly && (selectedRequestId === null || !project.project_manager_id)) {
-      setError('Select the Project Manager before completing the legacy request.')
-      return
-    }
     const submitNow = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'submit'
 
     if (!project.performing_department_code) {
@@ -596,22 +544,14 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
         project_id: number
         project_code: string
         commercial?: { baseline?: { id: number } | null }
-      }>(bdMode ? registerApi + '/projects' : registerApi, {
+      }>(registerApi + '/projects', {
         method: 'POST',
         body: JSON.stringify({
-          ...(bdMode ? {
-            client_id: selectedClient.id,
-            project_type: projectType === 'regular' ? 'regular' : isFreePilot ? 'free_pilot' : 'paid_pilot',
-            commercial_value: commercialPayload.estimated_amount,
-            currency: commercialPayload.currency_code,
-            po_wo_number: commercialPayload.po_wo_reference,
-          } : {
-            management_client_id: selectedClient.id,
-            additional_request_id: selectedRequestId,
-            project_type: projectType,
-            pilot_payment_type: projectType === 'pilot' ? pilotPaymentType : null,
-            project_manager_id: project.project_manager_id ? Number(project.project_manager_id) : null,
-          }),
+          client_id: selectedClient.id,
+          project_type: projectType === 'regular' ? 'regular' : isFreePilot ? 'free_pilot' : 'paid_pilot',
+          commercial_value: commercialPayload.estimated_amount,
+          currency: commercialPayload.currency_code,
+          po_wo_number: commercialPayload.po_wo_reference,
 
           project_code: project.project_code,
           project_name: project.project_name,
@@ -631,15 +571,11 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
       })
 
       setShowCreate(false)
-      setSelectedRequestId(null)
-      if (!bdMode) void apiFetch<AdditionalProjectRequest[]>(
-        '/finance/management-projects/additional-project-requests'
-      ).then(setAdditionalRequests).catch(() => undefined)
       setManagerId('')
 
       setSelectedProjectId(result.project_id)
       setDetailTab('overview')
-      setActiveTab(legacyRequestsOnly ? (projectType === 'pilot' ? 'pilot' : 'requests') : 'projects')
+      setActiveTab('projects')
 
       if (bdMode) {
         try {
@@ -658,16 +594,6 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
         }
         return
       }
-
-      setNotice(
-        legacyRequestsOnly
-          ? `${result.project_code} created and assigned to the Project Manager.`
-          : isFreePilot
-          ? `${result.project_code} created as a Free Pilot. Customer invoicing is prohibited.`
-          : `${result.project_code} created and Finance-approved.`
-      )
-
-      await load()
     } catch (err) {
       setError(
         err instanceof Error
@@ -699,32 +625,13 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
     } finally { setBusy(false) }
   }
 
-  function pendingForTab(tab: MainTab) {
-    return additionalRequests.filter(row =>
-      row.status === 'PENDING' &&
-      (tab === 'pilot'
-        ? row.project_type === 'pilot'
-        : row.project_type !== 'pilot')
-    ).length
-  }
-
-  const requestsForActiveTab = additionalRequests.filter(row =>
-    activeTab === 'pilot'
-      ? row.project_type === 'pilot'
-      : row.project_type !== 'pilot'
-  )
-  const filteredRequests = requestsForActiveTab.filter(row =>
-    !requestSearch.trim() || [row.client_code, row.client_name, row.project_name, row.source_person_name]
-      .some(value => (value || '').toLowerCase().includes(requestSearch.trim().toLowerCase()))
-  ).sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'))
-
   const tabs: Array<{ id: MainTab; label: string; icon: typeof FolderKanban }> = [
     { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'clients', label: 'Clients', icon: UsersRound },
     { id: 'invoices', label: 'Invoices', icon: FileText },
     { id: 'payments', label: 'Payments', icon: Wallet },
     { id: 'tracking', label: 'Tracking', icon: Activity },
-    { id: 'requests', label: bdMode ? 'Drafts & Submissions' : 'Project Requests', icon: FilePlus2 },
+    { id: 'requests', label: 'Drafts & Submissions', icon: FilePlus2 },
     { id: 'pilot', label: 'Pilot Projects', icon: Layers3 },
   ]
 
@@ -734,143 +641,34 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
         <div className="mp-heading-icon"><Layers3 size={25}/></div>
         <div>
           <span className="mp-eyebrow">{bdMode ? "BUSINESS DEVELOPMENT / MANAGEMENT PROJECTS" : "FINANCE / MANAGEMENT PROJECTS"}</span>
-          <h1>{legacyRequestsOnly ? "Legacy Management Requests" : "Management Projects"}</h1>
-          <p>{legacyRequestsOnly ? "Review and complete outstanding requests for legacy Management clients." : bdMode ? "Your assigned Management clients and their projects" : "Management-origin projects and their financial status"}</p>
+          <h1>Management Projects</h1>
+          <p>{bdMode ? "Your assigned Management clients and their projects" : "Management-origin projects and their financial status"}</p>
         </div>
       </div>
       <div className="mp-heading-actions">
-        {legacyRequestsOnly && <Link className="mp-button mp-button-muted" to="/finance/projects?source=management">Back to Project Register</Link>}
         <button className="mp-button mp-button-muted" type="button" disabled={loading} onClick={() => void load()}><RefreshCcw size={16}/> Refresh</button>
-        {!legacyRequestsOnly && <button className="mp-button mp-button-primary" type="button" disabled={!eligibleClients.length} onClick={() => openCreate()}><Plus size={18}/> Create Management Project</button>}
+        {bdMode && <button className="mp-button mp-button-primary" type="button" disabled={!eligibleClients.length} onClick={() => openCreate()}><Plus size={18}/> Create Management Project</button>}
       </div>
     </header>
 
-    {error && !(bdMode && selectedProject) && !((bdMode || legacyRequestsOnly) && showCreate) && <div className="operations-alert error" role="alert">{error}</div>}
+    {error && !(bdMode && selectedProject) && !(bdMode && showCreate) && <div className="operations-alert error" role="alert">{error}</div>}
     {notice && <div className="operations-alert success" role="status">{notice}</div>}
     {loading && <div className="mp-loading" role="status">Refreshing management clients, projects and financial totals…</div>}
 
-    {!legacyRequestsOnly && <div className="mp-stats">
+    <div className="mp-stats">
       <div className="mp-stat mp-stat-blue"><div className="mp-stat-label"><UsersRound size={19}/> Management Clients</div><strong>{data.clients.length}</strong><small>{sources.map(source => `${source}: ${data.clients.filter(c => c.source_person_name === source).length}`).join('  ·  ') || 'No clients registered'}</small></div>
       <div className="mp-stat mp-stat-green"><div className="mp-stat-label"><FolderKanban size={19}/> Total Projects</div><strong>{data.projects.length}</strong><small>Active: {activeProjects} · Closed: {data.projects.length - activeProjects}</small></div>
       <div className="mp-stat mp-stat-gold"><div className="mp-stat-label"><FileText size={19}/> Total Invoiced (INR)</div><strong>{money(total.invoiced_inr)}</strong><small>{total.invoice_count} invoice record(s), including drafts</small></div>
       <div className="mp-stat mp-stat-cyan"><div className="mp-stat-label"><Wallet size={19}/> Amount Received (INR)</div><strong>{money(total.received_inr)}</strong><small>Outstanding: {money(total.outstanding_inr)}</small></div>
       <div className="mp-stat mp-stat-purple"><div className="mp-stat-label"><BadgeIndianRupee size={19}/> Collection Rate</div><strong>{total.collection_rate.toFixed(1)}%</strong><div className="mp-progress mp-stat-progress"><span style={{ width: `${Math.max(0, Math.min(100, total.collection_rate))}%` }}/></div><small>Invoice-value settlement basis</small></div>
-    </div>}
-    {!legacyRequestsOnly && total.missing_fx_rows > 0 && <p className="mp-fx-note">Some foreign-currency invoice/payment rows have no recorded INR FX value ({total.missing_fx_rows}). INR totals exclude those amounts; see the existing Finance ledger for reconciliation.</p>}
+    </div>
+    {total.missing_fx_rows > 0 && <p className="mp-fx-note">Some foreign-currency invoice/payment rows have no recorded INR FX value ({total.missing_fx_rows}). INR totals exclude those amounts; see the existing Finance ledger for reconciliation.</p>}
 
-    <nav className="mp-tabs" aria-label={legacyRequestsOnly ? "Legacy request types" : "Management Projects sections"}>
-      {tabs.filter(tab => !legacyRequestsOnly || tab.id === "requests" || tab.id === "pilot").map(({ id, label, icon: Icon }) => <button key={id} type="button" className={activeTab === id ? 'mp-tab active' : 'mp-tab'} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSelectedProjectId(null) }}><Icon size={16}/>{label}{(id === 'requests' || id === 'pilot') && pendingForTab(id) > 0 && <span style={{ marginLeft: 4, background: '#fcebea', color: '#a23e3e', borderRadius: 9, padding: '2px 6px', fontSize: 11 }}>{pendingForTab(id)}</span>}</button>)}
+    <nav className="mp-tabs" aria-label="Management Projects sections">
+      {tabs.filter(tab => bdMode || tab.id !== 'requests').map(({ id, label, icon: Icon }) => <button key={id} type="button" className={activeTab === id ? 'mp-tab active' : 'mp-tab'} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSelectedProjectId(null) }}><Icon size={16}/>{label}</button>)}
     </nav>
 
-{!bdMode && activeTab === 'pilot' && (
-  <section className="mp-panel naksha-pilot-requests">
-    <div className="mp-panel-heading">
-      <div>
-        <h2>Pilot Project Requests</h2>
-        <p>Pilot requests submitted by Management</p>
-      </div>
-
-      <span>
-        {additionalRequests.filter(
-          row =>
-            row.project_type === 'pilot' &&
-            row.status === 'PENDING'
-        ).length} awaiting Finance
-      </span>
-    </div>
-
-    {requestFetchError && (
-      <p role="alert">{requestFetchError}</p>
-    )}
-
-    <label className="mp-search" style={{ marginBottom: 12 }}><Search size={17}/><input aria-label="Search pilot project requests" placeholder="Search client, project or Management source…" value={requestSearch} onChange={e => setRequestSearch(e.target.value)}/></label>
-    <div className="naksha-pilot-list">
-      {filteredRequests
-        .map(row => (
-          <div className="naksha-pilot-row" key={row.id}>
-            <div className="naksha-pilot-client">
-              <strong>{row.client_code}</strong>
-              <span>{row.client_name}</span>
-            </div>
-
-            <div className="naksha-pilot-project">
-              <strong>
-                {row.project_name ||
-                  'Project details pending Finance'}
-              </strong>
-              <span>Pilot Project · {row.pilot_payment_type === 'paid' ? 'Paid' : 'Free'}</span>
-            </div>
-
-            <div className="naksha-pilot-status">
-              <span className={
-                row.status === 'PENDING'
-                  ? 'naksha-status-pending'
-                  : 'naksha-status-created'
-              }>
-                {row.status === 'PENDING'
-                  ? 'Awaiting Finance'
-                  : 'Project Created'}
-              </span>
-            </div>
-
-            <div className="naksha-pilot-actions">
-              <button
-                type="button"
-                className="mp-button mp-button-muted mp-button-small"
-                onClick={() => setSelectedPilotRequest(row)}
-              >
-                Details
-              </button>
-
-              {row.status === 'PENDING' && (
-                <button
-                  type="button"
-                  className="mp-button mp-button-primary mp-button-small"
-                  disabled={
-                    !eligibleClients.some(client => client.id === row.management_client_id)
-                  }
-                  onClick={() =>
-                    openCreate(
-                      clientById.get(row.management_client_id),
-                      row
-                    )
-                  }
-                >
-                  Create Project
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-    </div>
-
-    {filteredRequests.length === 0 && !requestFetchError && (
-      <div className="mp-empty">
-        No matching Pilot Project requests.
-      </div>
-    )}
-  </section>
-)}
-
-
-    {!bdMode && activeTab === 'requests' && <section className="mp-panel" aria-label="Existing client project requests">
-      <div className="mp-panel-heading"><h2>Regular Project Requests</h2><span>{requestsForActiveTab.filter(r => r.status === 'PENDING').length} awaiting Finance</span></div>
-      <p style={{ margin: '8px 0 12px', color: '#46647c', fontSize: 13 }}>When Vinod Sir or Chethan Sir requests another project for an existing client, it appears here. Use the normal Create Project form to complete it.</p>
-      {requestFetchError && <p role="alert" style={{ color: '#a23e3e' }}>{requestFetchError}</p>}
-      <label className="mp-search" style={{ display: 'block', marginBottom: 12 }}><Search size={17}/><input aria-label="Search project requests" placeholder="Search client, project or Management source…" value={requestSearch} onChange={e => setRequestSearch(e.target.value)}/></label>
-      <div className="mp-table-scroll"><table className="mp-table"><thead><tr><th>Client</th><th>Requested Project</th><th>Management Source</th><th>Requested</th><th>Status</th><th>Action</th></tr></thead><tbody>
-        {filteredRequests.map(row =>
-          <tr key={row.id}><td><strong>{row.client_code}</strong><small>{row.client_name}</small></td>
-            <td><strong>{row.project_name || 'Project details pending Finance'}</strong>{row.project_type === 'pilot' && <small style={{ color: '#176d79', fontWeight: 700 }}>PILOT · {row.pilot_payment_type?.toUpperCase()}</small>}<small>{row.scope_text}</small>{row.remarks && <small>Notes: {row.remarks}</small>}</td>
-            <td>{row.source_person_name}</td><td>{row.created_at ? new Date(row.created_at).toLocaleDateString('en-IN') : '—'}</td>
-            <td><span style={{ display: 'inline-block', fontSize: 12, fontWeight: 500, borderRadius: 8, padding: '6px 9px', background: row.status === 'CREATED' ? '#e8f6eb' : '#fcebea', border: `1px solid ${row.status === 'CREATED' ? '#b9dec1' : '#efc9c6'}`, color: row.status === 'CREATED' ? '#166534' : '#a23e3e' }}>{row.status === 'CREATED' ? `Project Created: ${row.created_project_code || ''}` : 'Awaiting Finance'}</span></td>
-            <td>{row.status === 'PENDING' ? <button className="mp-button mp-button-primary mp-button-small" type="button" disabled={!eligibleClients.some(client => client.id === row.management_client_id)} onClick={() => openCreate(clientById.get(row.management_client_id), row)}><Plus size={14}/> Create Project</button> : row.created_project_code}</td></tr>
-        )}</tbody></table></div>
-      {filteredRequests.length === 0 && !requestFetchError && <div className="mp-empty">No matching project requests.</div>}
-    </section>}
-
-    
-    {!bdMode && !legacyRequestsOnly && activeTab === 'pilot' && (
+    {!bdMode && activeTab === 'pilot' && (
       <section className="mp-panel">
         <div className="mp-panel-heading">
           <h2>Created Pilot Projects</h2>
@@ -922,7 +720,7 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
       </section>
     )}
 
-{!legacyRequestsOnly && (bdMode || (activeTab !== 'requests' && activeTab !== 'pilot')) && <>
+{(bdMode || (activeTab !== 'requests' && activeTab !== 'pilot')) && <>
     <div className="mp-toolbar">
       <label className="mp-search"><Search size={17}/><input aria-label="Search management projects or clients" placeholder="Search by project, client or code…" value={search} onChange={e => setSearch(e.target.value)}/></label>
       {activeTab !== 'clients' && <select aria-label="Department filter" value={departmentFilter} onChange={e => setDepartmentFilter(e.target.value)}><option value="">All Departments</option>{options.departments.map(d => <option key={d.code} value={d.code}>{d.label}</option>)}</select>}
@@ -934,10 +732,10 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
     </div>
 
     <section className="mp-panel" aria-label={`${activeTab} register`}>
-      <div className="mp-panel-heading"><h2>{({ projects: 'Management Project Register', clients: 'Registered Management Clients', invoices: 'Management Project Invoices', payments: 'Payments & Collections', tracking: 'Project Tracking', requests: bdMode ? 'Drafts & Submissions' : 'Project Requests', pilot: 'Pilot Projects' })[activeTab]}</h2><span>{activeTab === 'clients' ? filteredClients.length : filteredProjects.length} records</span></div>
+      <div className="mp-panel-heading"><h2>{({ projects: 'Management Project Register', clients: 'Registered Management Clients', invoices: 'Management Project Invoices', payments: 'Payments & Collections', tracking: 'Project Tracking', requests: 'Drafts & Submissions', pilot: 'Pilot Projects' })[activeTab]}</h2><span>{activeTab === 'clients' ? filteredClients.length : filteredProjects.length} records</span></div>
       <div className="mp-table-scroll">
         {activeTab === 'clients' ? <table className="mp-table"><thead><tr><th>Client Code</th><th>Client</th><th>Source</th><th>Projects</th><th>Action</th></tr></thead><tbody>
-          {paginatedClients.map(client => <tr key={client.id}><td className="mp-code">{client.client_code}</td><td><strong>{client.client_name}</strong><small>{client.contact_person_name}</small>{bdMode && <small>{[client.contact_person_email || client.client_email, client.contact_person_phone].filter(Boolean).join(" | ")}</small>}</td><td><span className="mp-source">{client.source_person_name}</span></td><td>{data.projects.filter(p => p.management_client_id === client.id).length}</td><td><button type="button" className="mp-button mp-button-primary mp-button-small" disabled={!eligibleClients.some(eligible => eligible.id === client.id)} onClick={() => openCreate(client)}><Plus size={14}/> Create Project</button></td></tr>)}
+          {paginatedClients.map(client => <tr key={client.id}><td className="mp-code">{client.client_code}</td><td><strong>{client.client_name}</strong><small>{client.contact_person_name}</small>{bdMode && <small>{[client.contact_person_email || client.client_email, client.contact_person_phone].filter(Boolean).join(" | ")}</small>}</td><td><span className="mp-source">{client.source_person_name}</span></td><td>{data.projects.filter(p => p.management_client_id === client.id).length}</td><td>{bdMode && <button type="button" className="mp-button mp-button-primary mp-button-small" disabled={!eligibleClients.some(eligible => eligible.id === client.id)} onClick={() => openCreate(client)}><Plus size={14}/> Create Project</button>}</td></tr>)}
         </tbody></table> : <table className="mp-table"><thead><tr><th>Project Code</th><th>Client / Source</th><th>Project Name</th><th>Department</th>{activeTab === 'payments' || activeTab === 'invoices' ? <><th>Invoiced (INR)</th><th>Received (INR)</th><th>Outstanding (INR)</th></> : <><th>Project Value</th><th>Status</th><th>Progress</th></>}<th>Action</th></tr></thead><tbody>
           {(activeTab === 'projects' ? paginatedProjects : filteredProjects).filter(row => activeTab !== 'invoices' || (summary?.projects[String(row.id)]?.invoice_count ?? 0) > 0 || INVOICE_STATES.has((lifecycleById.get(row.id)?.workflow_status ?? row.workflow_status).toUpperCase())).map(row => {
             const client = clientById.get(row.management_client_id)
@@ -966,7 +764,7 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
         </div>
       </nav>}
       {activeTab === 'clients' && filteredClients.length === 0 && <div className="mp-empty">No management clients match these filters. Vinod Sir and Chethan Sir register clients from their existing Client Register.</div>}
-      {activeTab !== 'clients' && filteredProjects.length === 0 && <div className="mp-empty">No management projects match these filters. Select an active management client to create one.</div>}
+      {activeTab !== 'clients' && filteredProjects.length === 0 && <div className="mp-empty">No management projects match these filters. The assigned BD owner creates new projects from the BD workspace.</div>}
       {activeTab === 'invoices' && filteredProjects.length > 0 && !filteredProjects.some(row => (summary?.projects[String(row.id)]?.invoice_count ?? 0) > 0 || INVOICE_STATES.has((lifecycleById.get(row.id)?.workflow_status ?? row.workflow_status).toUpperCase())) && <div className="mp-empty">No management project invoices yet. Invoicing becomes available once a project reaches Ready For Billing.</div>}
     </section>
 
@@ -1026,51 +824,31 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
       </form>
     </DepartmentChangeDialog>}
 
-    {!legacyRequestsOnly && <section className="mp-panel mp-workflow-panel">
-      <div className="mp-panel-heading"><div><h2>Management Project Workflow</h2><p>{bdMode ? "Project creation, delivery, client feedback, and financial closure" : "End-to-end flow from Finance project creation to invoice settlement and closure"}</p></div><span><FileCheck2 size={17}/> Existing ERP lifecycle</span></div>
+    <section className="mp-panel mp-workflow-panel">
+      <div className="mp-panel-heading"><div><h2>Management Project Workflow</h2><p>{bdMode ? "Project creation, delivery, client feedback, and financial closure" : "End-to-end flow from BD project creation to invoice settlement and closure"}</p></div><span><FileCheck2 size={17}/> Existing ERP lifecycle</span></div>
       <div className="mp-workflow-steps">{workflowSteps.map(({ label, sub, icon: Icon }, index) => <div className="mp-workflow-step" key={label}><div className="mp-workflow-icon"><Icon size={20}/></div><strong>{label}</strong><small>{sub}</small>{index < WORKFLOW_STEPS.length - 1 && <ArrowRight className="mp-workflow-arrow" size={15}/>}</div>)}</div>
       <p className="mp-workflow-disclaimer">Projects created by the assigned BD owner enter the Finance review queue, then return to BD for feedback after delivery.</p>
-    </section>}
+    </section>
 
-    {selectedPilotRequest && <dialog ref={pilotDialogRef} className="naksha-pilot-modal" aria-labelledby="pilot-request-title" onCancel={() => setSelectedPilotRequest(null)}>
-      <div className="naksha-pilot-modal-header">
-        <div><p>{selectedPilotRequest.client_code} · {selectedPilotRequest.client_name}</p><h2 id="pilot-request-title">Pilot Request Details</h2></div>
-        <button type="button" className="mp-icon-button" aria-label="Close pilot request details" onClick={() => setSelectedPilotRequest(null)}><X size={19}/></button>
-      </div>
-      <div className="naksha-pilot-modal-content">
-        {[
-          ['Project', selectedPilotRequest.project_name || 'Project details pending Finance'],
-          ['Management Source', selectedPilotRequest.source_person_name],
-          ['Payment Type', selectedPilotRequest.pilot_payment_type === 'paid' ? 'Paid' : 'Free'],
-          ['Requested', shortDate(selectedPilotRequest.created_at)],
-          ['Expected Start', shortDate(selectedPilotRequest.expected_start_date || '')],
-          ['Status', selectedPilotRequest.status === 'PENDING' ? 'Awaiting Finance' : `Project Created: ${selectedPilotRequest.created_project_code || '—'}`],
-          ['Scope', selectedPilotRequest.scope_text || '—'],
-          ['Remarks', selectedPilotRequest.remarks || '—'],
-        ].map(([label, value]) => <div className="naksha-detail-field" key={label}><strong>{label}</strong><p>{value}</p></div>)}
-      </div>
-      <div className="naksha-pilot-modal-footer"><button type="button" className="mp-button mp-button-muted" onClick={() => setSelectedPilotRequest(null)}>Close</button></div>
-    </dialog>}
-
-    {showCreate && selectedClient && <div className="mp-overlay" role="presentation"><aside className="mp-create-dialog" role="dialog" aria-modal="true" aria-label="Create Management Project">
+    {bdMode && showCreate && selectedClient && <div className="mp-overlay" role="presentation"><aside className="mp-create-dialog" role="dialog" aria-modal="true" aria-label="Create Management Project">
       <div className="mp-dialog-heading"><div><span className="mp-eyebrow">{bdMode ? "BUSINESS DEVELOPMENT" : "FINANCE DEPARTMENT"}</span><h2>Create Management Project</h2><p>Choose a management client, assign department, then save.</p></div><button type="button" className="mp-icon-button" aria-label="Close project form" disabled={busy} onClick={() => setShowCreate(false)}><X size={19}/></button></div>
       <form className="mp-dialog-body" onSubmit={event => void createProject(event)}>
-        {(bdMode || legacyRequestsOnly) && error && <div className="operations-alert error" role="alert">{error}</div>}
+        {error && <div className="operations-alert error" role="alert">{error}</div>}
         <div className="mp-form-section"><h3>1. Client Information</h3>
-          {selectedRequestId === null && <label className="mp-field"><span>Find existing client by name or code</span><input value={clientLookup} onChange={e => setClientLookup(e.target.value)} /></label>}
-          {selectedRequestId === null && clientLookup.trim().length >= 2 && (
+          <label className="mp-field"><span>Find existing client by name or code</span><input value={clientLookup} onChange={e => setClientLookup(e.target.value)} /></label>
+          {clientLookup.trim().length >= 2 && (
             <div>{eligibleClients.filter(c => (c.client_name + ' ' + c.client_code).toLowerCase().includes(clientLookup.trim().toLowerCase())).map(c =>
               <button key={c.id} type="button" className="mp-button mp-button-muted" onClick={() => {
-                setSelectedClientId(c.id); setShowClientHistory(true)
+                setSelectedClientId(c.id); setProject(prev => ({ ...prev, scope_text: c.work_description || prev.scope_text })); setShowClientHistory(true)
               }}>{c.client_code} · {c.client_name}</button>)}</div>
           )}
-          <label className="mp-field"><span>Management Client *</span><select value={selectedClientId ?? ''} disabled={selectedRequestId !== null} onChange={e => { const id = Number(e.target.value); const chosen = data.clients.find(c => c.id === id); setSelectedClientId(id); if (chosen) setShowClientHistory(true) }}>{eligibleClients.map(c => <option key={c.id} value={c.id}>{c.client_name}</option>)}</select></label><div className="mp-readonly-pair"><div><span>Client Source</span><strong>{selectedClient.source_person_name}</strong></div><div><span>Client Code</span><strong>{selectedClient.client_code}</strong></div></div>
+          <label className="mp-field"><span>Management Client *</span><select value={selectedClientId ?? ''} onChange={e => { const id = Number(e.target.value); const chosen = data.clients.find(c => c.id === id); setSelectedClientId(id); if (chosen) { setProject(prev => ({ ...prev, scope_text: chosen.work_description || prev.scope_text })); setShowClientHistory(true) } }}>{eligibleClients.map(c => <option key={c.id} value={c.id}>{c.client_name}</option>)}</select></label><div className="mp-readonly-pair"><div><span>Client Source</span><strong>{selectedClient.source_person_name}</strong></div><div><span>Client Code</span><strong>{selectedClient.client_code}</strong></div></div>
           <button type="button" className="mp-button mp-button-muted" onClick={() => setShowClientHistory(v => !v)}>Auto Fill</button>
           {showClientHistory && <div className="mp-readonly-pair" role="group" aria-label="Existing client found">
             <div><strong>{selectedClient.client_name}</strong><p>{selectedClient.contact_person_name}</p><p>{selectedClient.address || '—'}</p><p>{selectedClient.client_email || '—'}</p></div>
             <div><strong>Previous projects</strong><ul>{data.projects.filter(p => p.management_client_id === selectedClient.id).map(p => <li key={p.id}>{p.project_code} · {p.project_name}</li>)}</ul>
               <button type="button" className="mp-button mp-button-primary" onClick={() => {
-                if (selectedRequestId === null) setProject(prev => ({ ...prev, scope_text: prev.scope_text || selectedClient.work_description || '' }))
+                setProject(prev => ({ ...prev, scope_text: prev.scope_text || selectedClient.work_description || '' }))
                 setShowClientHistory(false)
               }}>Confirm Auto Fill</button>
             </div>
@@ -1079,15 +857,15 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
         <div className="mp-form-section"><h3>Project Classification</h3>
           <div className="mp-form-grid">
             <label className="mp-field"><span>Project Type *</span>
-              <select value={projectType} disabled={selectedRequestId !== null} onChange={e => setProjectType(e.target.value as 'regular' | 'pilot')}>
+              <select value={projectType} onChange={e => setProjectType(e.target.value as 'regular' | 'pilot')}>
                 <option value="regular">Regular Project</option>
                 <option value="pilot">Pilot Project</option>
               </select>
             </label>
             {projectType === 'pilot' && <label className="mp-field"><span>Pilot Financial Type *</span>
-              <select value={pilotPaymentType} disabled={selectedRequestId !== null} onChange={e => setPilotPaymentType(e.target.value as 'free' | 'paid')}>
+              <select value={pilotPaymentType} onChange={e => setPilotPaymentType(e.target.value as 'free' | 'paid')}>
                 <option value="free">Free Pilot</option>
-                {(bdMode || (selectedRequestId !== null && pilotPaymentType === "paid")) && <option value="paid">Paid Pilot</option>}
+                {bdMode && <option value="paid">Paid Pilot</option>}
                 
               </select>
             </label>}
@@ -1095,12 +873,12 @@ export function FinanceManagementProjectsPage({ bdRole, legacyRequestsOnly = fal
           {projectType === 'pilot' && <p className="mp-form-help">{pilotPaymentType === 'free' ? 'Set estimated commercial value to zero. Finance tracks costs, but no customer invoice may be raised.' : 'Enter a positive commercial value. The existing Finance billing process applies.'}</p>}
         </div>
         <div className="mp-form-section"><h3>2. Project Details</h3><div className="mp-form-grid"><label className="mp-field"><span>Project Code *</span><input required minLength={2} value={project.project_code} onChange={e => setProject({ ...project, project_code: e.target.value.toUpperCase() })} placeholder="MGT-PRJ-001"/></label><label className="mp-field"><span>Project Name *</span><input required minLength={2} value={project.project_name} onChange={e => setProject({ ...project, project_name: e.target.value })} placeholder="Enter project name"/></label><label className="mp-field mp-full"><span>Project Description / Scope of Work *</span><textarea required minLength={2} value={project.scope_text} onChange={e => setProject({ ...project, scope_text: e.target.value })} placeholder="Describe deliverables"/></label><label className="mp-field"><span>Start Date *</span><input required type="date" value={project.start_date} onChange={e => setProject({ ...project, start_date: e.target.value, priority: automaticProjectPriority(e.target.value, project.end_date) })}/></label><label className="mp-field"><span>Expected Delivery *</span><input required type="date" min={project.start_date || undefined} value={project.end_date} onChange={e => setProject({ ...project, end_date: e.target.value, priority: automaticProjectPriority(project.start_date, e.target.value) })}/></label><label className="mp-field mp-full"><span>{bdMode ? "Project Notes" : "Finance Notes"}</span><textarea value={project.description} onChange={e => setProject({ ...project, description: e.target.value })}/></label></div></div>
-        <div className="mp-form-section"><h3>3. Department Assignment · Same as BD</h3><div className="mp-form-grid"><label className="mp-field"><span>Assign Department *</span><select required value={project.performing_department_code} onChange={e => setProject({ ...project, performing_department_code: e.target.value, project_manager_id: '' })}><option value="">Select Department</option>{options.departments.map(dept => <option key={dept.code} value={dept.code}>{dept.label}</option>)}</select></label>{!bdMode && <label className="mp-field"><span>Department Project Manager{legacyRequestsOnly ? " *" : ""}</span><select required={legacyRequestsOnly} value={project.project_manager_id} onChange={e => setProject({ ...project, project_manager_id: e.target.value })} disabled={!project.performing_department_code}><option value="">Assign after creation</option>{pmOptions.map(pm => <option key={pm.id} value={pm.id}>{pm.employee_id ? `${pm.employee_id} · ` : ''}{pm.full_name}</option>)}</select></label>}<label className="mp-field"><span>Priority</span><select className={`mp-auto-priority mp-auto-priority--${project.priority || "unset"}`} value={project.priority} disabled style={{
+        <div className="mp-form-section"><h3>3. Department Assignment · Same as BD</h3><div className="mp-form-grid"><label className="mp-field"><span>Assign Department *</span><select required value={project.performing_department_code} onChange={e => setProject({ ...project, performing_department_code: e.target.value, project_manager_id: '' })}><option value="">Select Department</option>{options.departments.map(dept => <option key={dept.code} value={dept.code}>{dept.label}</option>)}</select></label><label className="mp-field"><span>Priority</span><select className={`mp-auto-priority mp-auto-priority--${project.priority || "unset"}`} value={project.priority} disabled style={{
   backgroundColor: project.priority === 'high' ? '#FFF1F2' : project.priority === 'medium' ? '#FFFBEB' : project.priority === 'low' ? '#F0FDF4' : undefined,
   borderColor: project.priority === 'high' ? '#FECACA' : project.priority === 'medium' ? '#FDE68A' : project.priority === 'low' ? '#BBF7D0' : undefined,
   opacity: 1,
   WebkitTextFillColor: '#334155'
-}}><option value="">Select dates first</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label className="mp-field"><span>Planned Quantity</span><input type="number" min="0" step="0.001" value={project.quantity} onChange={e => setProject({ ...project, quantity: e.target.value })}/></label><label className="mp-field"><span>Quantity Unit</span><input value={project.quantity_unit} onChange={e => setProject({ ...project, quantity_unit: e.target.value })}/></label></div><p className="mp-form-help">{bdMode ? "Submit the project, then assign its Project Manager." : "The existing BD department/PM assignment and notification mechanism is reused. Finance approves the project on creation."}</p></div>
+}}><option value="">Select dates first</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label className="mp-field"><span>Planned Quantity</span><input type="number" min="0" step="0.001" value={project.quantity} onChange={e => setProject({ ...project, quantity: e.target.value })}/></label><label className="mp-field"><span>Quantity Unit</span><input value={project.quantity_unit} onChange={e => setProject({ ...project, quantity_unit: e.target.value })}/></label></div><p className="mp-form-help">Submit the project, then assign its Project Manager.</p></div>
         <div className="mp-form-section">
   
 

@@ -66,7 +66,7 @@ assert(feedback.includes('{inFeedbackStage && <div className="operations-daily-c
 // Required actions
 assert(feedback.includes('Send Feedback Request'), 'the Send Feedback Request action must exist')
 assert(feedback.includes('Client Accepted / Positive'), 'the offline Positive action must exist')
-assert(feedback.includes('Negative Feedback'), 'the Negative Feedback action must exist')
+assert(feedback.includes('Rework Project'), 'the Rework Project action must exist')
 assert(feedback.includes('No Feedback Received'), 'the No Feedback action must exist')
 
 // ---------------------------------------------------------------------------
@@ -102,7 +102,7 @@ assert(
   'the offline Positive/Negative must reuse the existing accepted/correction response types',
 )
 assert(
-  feedback.includes('Record Client Acceptance (offline)') && feedback.includes('Record Negative Client Feedback (offline)'),
+  feedback.includes('Record Client Acceptance (offline)') && feedback.includes('Record Project Rework (Offline)'),
   'both offline dialogs must be labelled',
 )
 
