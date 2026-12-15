@@ -201,9 +201,14 @@ def build_production_workbook(
             raise ValueError("Select a project before downloading its workbook")
         if project_id not in projects:
             raise ValueError("Project not visible to your role")
-        _render_project_workbook(db, workbook, projects, workflows, packages, users)
+        summary = _render_project_workbook(db, workbook, projects, workflows, packages, users)
         project_code = getattr(projects.get(project_id), "project_code", None) or project_id
-        return _finish(workbook), f"Naksha_{project_code}_Production_Workbook.xlsx"
+        workflow = workflows.get(project_id)
+        return _finish_project_workbook(
+            workbook, summary, project_code=project_code,
+            workflow_status=workflow.status if workflow else None,
+            filtered=bool(search and search.strip()) or role == EMPLOYEE_ROLE,
+        ), f"Naksha_{project_code}_Production_Workbook.xlsx"
     result = _render_sheets(workbook, report_type, projects, workflows, packages, users)
     if result is not None:
         return result
@@ -416,6 +421,33 @@ def _fmt_duration(seconds: int | None) -> str | None:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
+def _productivity_duration(seconds: int | None) -> tuple[float | None, str | None]:
+    """Return a numeric Excel duration and a display format for this export cell."""
+    if seconds is None:
+        return None, None
+    seconds = max(0, int(seconds))
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = []
+    if hours:
+        parts.append('[h]" hr"')
+    if minutes:
+        parts.append(('m' if hours else '[m]') + '" min"')
+    if secs or not parts:
+        parts.append(('s' if parts else '[s]') + '" sec"')
+    return seconds / 86400.0, ' '.join(parts)
+
+
+def _set_duration_cells(sheet, values: dict[int, int | None]) -> None:
+    """Write numeric Excel durations into the current report row only."""
+    for column, seconds in values.items():
+        value, number_format = _productivity_duration(seconds)
+        cell = sheet.cell(row=sheet.max_row, column=column)
+        cell.value = value
+        if number_format is not None:
+            cell.number_format = number_format
+
+
 def _date_part(iso: str | None) -> str | None:
     return iso[:10] if iso else None
 
@@ -548,7 +580,7 @@ def _render_file_activity(workbook, db, projects, packages, item_rows) -> None:
             _time_part(row["production_start"]),
             _date_part(row["production_end"]),
             _time_part(row["production_end"]),
-            _fmt_duration(row["production_duration_seconds"]),
+            None,
             row["production_quantity"],
             row["production_status"],
             row["production_deadline"].get("status"),
@@ -564,7 +596,7 @@ def _render_file_activity(workbook, db, projects, packages, item_rows) -> None:
             _time_part(row["qc_start"]),
             _date_part(row["qc_end"]),
             _time_part(row["qc_end"]),
-            _fmt_duration(row["qc_duration_seconds"]),
+            None,
             row["qc_status"],
             row["qc_deadline"].get("status"),
             row["qc_remarks"],
@@ -574,7 +606,7 @@ def _render_file_activity(workbook, db, projects, packages, item_rows) -> None:
             _time_part(row["qa_start"]),
             _date_part(row["qa_end"]),
             _time_part(row["qa_end"]),
-            _fmt_duration(row["qa_duration_seconds"]),
+            None,
             row["qa_status"],
             row["qa_deadline"].get("status"),
             row["qa_remarks"],
@@ -585,6 +617,11 @@ def _render_file_activity(workbook, db, projects, packages, item_rows) -> None:
             row["delivery_status"],
             row["delivery_remarks"],
         ])
+        _set_duration_cells(sheet, {
+            FILE_ACTIVITY_HEADERS.index("PRODUCTION DURATION") + 1: row["production_duration_seconds"],
+            FILE_ACTIVITY_HEADERS.index("QC DURATION") + 1: row["qc_duration_seconds"],
+            FILE_ACTIVITY_HEADERS.index("QA DURATION") + 1: row["qa_duration_seconds"],
+        })
 
 
 def _render_employee_productivity(workbook, db, projects, packages, rows) -> None:
@@ -628,10 +665,7 @@ def _render_employee_productivity(workbook, db, projects, packages, rows) -> Non
             files_worked,
             row["quantity_completed"],
             row["unit"],
-            _fmt_duration(row["production_seconds"]),
-            _fmt_duration(row["qc_seconds"]),
-            _fmt_duration(row["qa_seconds"]),
-            _fmt_duration(row["total_seconds"]),
+            None, None, None, None,
             round(quantity / hours, 3) if hours else None,
             round(files_worked / hours, 3) if hours else None,
             row["on_time_count"],
@@ -640,6 +674,12 @@ def _render_employee_productivity(workbook, db, projects, packages, rows) -> Non
             row["system_malfunction_count"],
             row["remarks"] or None,
         ])
+        _set_duration_cells(sheet, {
+            EMPLOYEE_PRODUCTIVITY_HEADERS.index("PRODUCTION TIME") + 1: row["production_seconds"],
+            EMPLOYEE_PRODUCTIVITY_HEADERS.index("QC TIME") + 1: row["qc_seconds"],
+            EMPLOYEE_PRODUCTIVITY_HEADERS.index("QA TIME") + 1: row["qa_seconds"],
+            EMPLOYEE_PRODUCTIVITY_HEADERS.index("TOTAL TRACKED TIME") + 1: row["total_seconds"],
+        })
 
 
 _STAGE_STATUS_LABELS = {
@@ -693,7 +733,7 @@ def _render_activity_history(workbook, db, projects, packages) -> None:
             act["date"],
             _iso_time(act["started_at"]),
             _iso_time(act["ended_at"]),
-            _fmt_duration(act["duration_seconds"]),
+            None,
             act["quantity_completed"],
             act["unit"],
             _activity_label(act["stage"], act["status"]),
@@ -703,6 +743,9 @@ def _render_activity_history(workbook, db, projects, packages) -> None:
             "YES" if act["system_malfunction"] else "NO",
             act["remarks"],
         ])
+        _set_duration_cells(sheet, {
+            ACTIVITY_HISTORY_HEADERS.index("TIME TAKEN") + 1: act["duration_seconds"],
+        })
 
 
 def _render_legacy_tile_activity(workbook, db, projects, packages) -> None:
@@ -722,14 +765,17 @@ def _render_legacy_tile_activity(workbook, db, projects, packages) -> None:
             act["employee"],
             _iso_time(act["started_at"]),
             _iso_time(act["ended_at"]),
-            _fmt_duration(act["duration_seconds"]),
+            None,
             _activity_label(act["stage"], act["status"]),
             act["quantity_completed"] if act["stage"] == "production" else None,
             act["remarks"],
         ])
+        _set_duration_cells(sheet, {
+            LEGACY_TILE_ACTIVITY_HEADERS.index("TIME TAKEN") + 1: act["duration_seconds"],
+        })
 
 
-def _render_project_workbook(db, workbook, projects, workflows, packages, users) -> None:
+def _render_project_workbook(db, workbook, projects, workflows, packages, users) -> dict:
     from app.modules.operations.production_items import (
         build_item_rows,
         employee_productivity_rows,
@@ -744,12 +790,141 @@ def _render_project_workbook(db, workbook, projects, workflows, packages, users)
         items_by_pkg.setdefault(row["work_package_id"], []).append(row)
     _render_area_master(workbook, packages, users, agg, items_by_pkg)
     _render_file_activity(workbook, db, projects, packages, item_rows)
-    _render_employee_productivity(
-        workbook, db, projects, packages, employee_productivity_rows(db, package_ids)
-    )
+    productivity_rows = list(employee_productivity_rows(db, package_ids))
+    _render_employee_productivity(workbook, db, projects, packages, productivity_rows)
     _render_activity_history(workbook, db, projects, packages)
     _render_legacy_tile_activity(workbook, db, projects, packages)
+    return _project_completion_totals(packages, agg, items_by_pkg, productivity_rows)
 
 
+def _project_completion_totals(packages, agg, items_by_pkg, productivity_rows) -> dict:
+    """Summarize the same exported scope, without mixing units or counting QC as production."""
+    quantities: dict[str, dict[str, Decimal]] = {}
+
+    def add_quantity(unit, kind, quantity):
+        if quantity is None:
+            return
+        unit = str(unit or "UNSPECIFIED").strip().upper() or "UNSPECIFIED"
+        group = quantities.setdefault(unit, {})
+        group[kind] = group.get(kind, Decimal("0")) + Decimal(str(quantity))
+
+    expected = completed = legacy_files = 0
+    legacy_areas = 0
+    for package in packages:
+        add_quantity(package.area_unit, "planned", package.area)
+        file_agg = agg.get(package.id, {})
+        file_count = int(file_agg.get("files_expected", 0) or 0)
+        if file_count:
+            expected += file_count
+            completed += int(file_agg.get("files_production_done", 0) or 0)
+            # One cumulative production quantity per active file, including saved progress.
+            # File activity uses planned_unit for the file's actual quantity too.
+            for item in items_by_pkg.get(package.id, []):
+                if item["is_active"]:
+                    add_quantity(item.get("planned_unit") or package.area_unit,
+                                 "actual", item["production_quantity"] or 0)
+        else:
+            legacy_areas += 1
+            total, files = _package_totals(package)
+            add_quantity(package.area_unit, "actual", total)
+            legacy_files += files
+
+    stage_keys = ("production_seconds", "qc_seconds", "qa_seconds")
+    seconds = {key: 0 for key in stage_keys}
+    known = {key: False for key in stage_keys}
+    missing = False
+    for row in productivity_rows:
+        for key in stage_keys:
+            value = row.get(key)
+            if value is None:
+                missing = True
+                continue
+            known[key] = True
+            seconds[key] += max(0, int(value))
+    return {
+        "quantities": quantities, "expected": expected, "completed": completed,
+        "legacy_files": legacy_files, "legacy_areas": legacy_areas,
+        "seconds": {key: seconds[key] if known[key] else None for key in stage_keys},
+        "overall_seconds": sum(seconds.values()) if any(known.values()) else None,
+        "missing_time": missing or not all(known.values()),
+        "area_count": len(packages),
+    }
 
 
+def _append_project_completion_summary(sheet, summary, *, project_code, workflow_status, filtered):
+    """Append a clearly separate footer AFTER the data-table formatting is finalized."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    row = sheet.max_row + 3
+    sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=8)
+    heading = sheet.cell(row, 1, "PROJECT COMPLETION SUMMARY" if not filtered else "EXPORTED SCOPE SUMMARY")
+    heading.font = Font(bold=True, color="FFFFFF", size=13)
+    for col in range(1, 9):
+        sheet.cell(row, col).fill = PatternFill("solid", fgColor="15536A")
+    sheet.row_dimensions[row].height = 25
+
+    def entry(label, value, *, duration=False, quantity=False, highlight=False):
+        nonlocal row
+        row += 1
+        sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
+        sheet.merge_cells(start_row=row, start_column=4, end_row=row, end_column=8)
+        label_cell = sheet.cell(row, 1, label)
+        label_cell.font = Font(bold=True, color="153D4C")
+        label_cell.alignment = Alignment(vertical="center", wrap_text=True)
+        cell = sheet.cell(row, 4)
+        if duration:
+            numeric, number_format = _productivity_duration(value)
+            cell.value = numeric if numeric is not None else "Not recorded"
+            if number_format is not None:
+                cell.number_format = number_format
+        else:
+            cell.value = value
+            if quantity and value is not None:
+                cell.number_format = '#,##0.##########'
+        cell.alignment = Alignment(vertical="center", wrap_text=True)
+        sheet.row_dimensions[row].height = 29
+        if highlight:
+            cell.font = Font(bold=True, color="153D4C")
+            for col in range(1, 9):
+                sheet.cell(row, col).fill = PatternFill("solid", fgColor="DCEEF3")
+
+    entry("Project", str(project_code))
+    entry("Project workflow status", str(workflow_status or "Not recorded"))
+    entry("Export scope", "Filtered / authorized areas only" if filtered else "All exported project areas")
+    entry("Areas included", summary["area_count"])
+    for unit, group in sorted(summary["quantities"].items()):
+        for kind, label in (("planned", "Planned quantity"), ("actual", "Actual production quantity")):
+            value = group.get(kind)
+            if value is not None:
+                entry(f"{label} ({unit})", float(value), quantity=True)
+    entry("Production files completed / expected", f'{summary["completed"]} / {summary["expected"]}'
+          if summary["expected"] else "No file-tracked areas")
+    if summary["legacy_areas"]:
+        entry("Legacy files reported completed", summary["legacy_files"])
+    for key, label in (("production_seconds", "Total Production Time"),
+                       ("qc_seconds", "Total QC Time"), ("qa_seconds", "Total QA Time")):
+        entry(label, summary["seconds"][key], duration=True)
+    entry("Overall Tracked Time", summary["overall_seconds"], duration=True, highlight=True)
+    entry("Time basis", "Recorded Production + QC + QA employee time; not elapsed calendar time.")
+    entry("Quantity basis", "Actual production, including saved progress; QC/QA do not add quantity.")
+    if summary["missing_time"] or summary["legacy_areas"]:
+        entry("Coverage note", "Missing or legacy time is not estimated; totals reflect recorded time only.")
+
+
+def _finish_project_workbook(workbook, summary, *, project_code, workflow_status, filtered):
+    # Existing helper styles and filters the detail tables. Add the footer to the
+    # already-finished workbook so its rows are outside the existing filter range.
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    finished = load_workbook(BytesIO(_finish(workbook)))
+    try:
+        _append_project_completion_summary(
+            finished["AREA MASTER"], summary, project_code=project_code,
+            workflow_status=workflow_status, filtered=filtered,
+        )
+        output = BytesIO()
+        finished.save(output)
+        return output.getvalue()
+    finally:
+        finished.close()
