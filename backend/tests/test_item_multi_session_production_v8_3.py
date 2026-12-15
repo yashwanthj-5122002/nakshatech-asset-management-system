@@ -330,7 +330,7 @@ def test_workbook_area_rollup_and_activity_history_and_legacy_sheets():
         assert [r[qty_idx] for r in session_rows] == [0.4, 0.3, 0.5]
         fin_idx = headers.index("FINALIZED")
         assert [r[fin_idx] for r in session_rows] == ["NO", "NO", "YES"]
-        assert session_rows[2][headers.index("TIME TAKEN")] == "02:30:00"
+        assert session_rows[2][headers.index("TIME TAKEN")] == timedelta(hours=2, minutes=30)
 
         # LEGACY TILE ACTIVITY: production rows with Length, accurate data only
         legacy = workbook["LEGACY TILE ACTIVITY"]
