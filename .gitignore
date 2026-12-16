@@ -62,3 +62,15 @@ recovery-vault/
 recovery.key
 *.dump.enc
 *.tar.enc
+
+# Credential files and readable exports: never commit
+cpanel/backend.env
+env.copy
+*.pfx
+*.p12
+credentials.json
+secrets.json
+service-account*.json
+NakshaTech_Readable_Backup/
+NakshaTech_Safety_Backup_*/
+ERP_Data_RP_*.xlsx
