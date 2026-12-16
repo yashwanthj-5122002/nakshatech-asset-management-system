@@ -72,7 +72,7 @@ Scheduled mode creates:
 ## Retention
 
 - Daily Excel/manifests: `BACKUP_DAILY_RETENTION_DAYS`, default 90.
-- Daily database dumps: `BACKUP_DATABASE_RETENTION_DAYS`, default 30.
+- Daily database dumps: `BACKUP_DATABASE_RETENTION_DAYS`, default 365.
 - Monthly, yearly and financial-year files are not automatically deleted.
 
 ## Safety controls
@@ -84,3 +84,7 @@ Scheduled mode creates:
 - Stored-file downloads resolve only paths inside `BACKUP_ROOT`.
 - Database restore is not exposed through the browser.
 - Restore requires the exact CLI confirmation phrase `RESTORE-NAKSHATECH`.
+
+## Complete recovery
+
+These files are not enough to rebuild the ERP. Hourly encrypted recovery points, office PC transfer and restore steps are in [RECOVERY_VAULT.md](RECOVERY_VAULT.md).

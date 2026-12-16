@@ -34,6 +34,14 @@ if ([string]::IsNullOrWhiteSpace($driveRoot) -or -not (Test-Path $driveRoot)) {
     throw "The backup drive does not exist: $driveRoot"
 }
 
+$defaultVault = 'E:\NakshaTech_ERP_Recovery_Vault'
+$recoveryVault = ''
+if ((Read-Host 'Also download complete encrypted recovery archives every hour? (y/N)').Trim() -match '^(y|yes)$') {
+    $recoveryVault = (Read-Host "Recovery archive folder [$defaultVault]").Trim()
+    if ([string]::IsNullOrWhiteSpace($recoveryVault)) { $recoveryVault = $defaultVault }
+    New-Item -ItemType Directory -Path $recoveryVault -Force | Out-Null
+}
+
 $secureToken = Read-Host 'Paste the LOCAL_BACKUP_AGENT_TOKEN configured on the deployed server' -AsSecureString
 $tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
 try {
@@ -60,6 +68,7 @@ $config = [ordered]@{
     ApplicationUrl = $applicationUrl
     ApiBaseUrl = $apiBaseUrl
     BackupRoot = $backupRoot
+    RecoveryVaultRoot = $recoveryVault
     HealthCheckMinutes = 5
     HourlyBackupMinute = 55
     ComputerName = $env:COMPUTERNAME
@@ -84,6 +93,18 @@ schtasks.exe /Delete /TN $healthTask /F 2>$null | Out-Null
 schtasks.exe /Delete /TN $backupTask /F 2>$null | Out-Null
 schtasks.exe /Create /TN $healthTask /TR $healthCommand /SC MINUTE /MO 5 /RU SYSTEM /RL HIGHEST /F | Out-Null
 schtasks.exe /Create /TN $backupTask /TR $backupCommand /SC HOURLY /MO 1 /ST 00:55 /RU SYSTEM /RL HIGHEST /F | Out-Null
+
+$recoveryTask = 'NakshaTech Recovery Archive Pull'
+if ($recoveryVault) {
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Mode Recovery"
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(10) -RepetitionInterval (New-TimeSpan -Hours 1)
+    # StartWhenAvailable runs a missed download as soon as the PC is back on.
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 12)
+    Register-ScheduledTask -TaskName $recoveryTask -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+}
+else {
+    Unregister-ScheduledTask -TaskName $recoveryTask -Confirm:$false -ErrorAction SilentlyContinue
+}
 
 # Public Desktop shortcut points to the real E: drive backup folder.
 $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')

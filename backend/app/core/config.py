@@ -180,10 +180,17 @@ class Settings(BaseSettings):
     backup_database_enabled: bool = True
     backup_minio_enabled: bool = False
     backup_daily_retention_days: int = 90
-    backup_database_retention_days: int = 30
+    backup_database_retention_days: int = 365
     backup_command_timeout_seconds: int = 1800
     backup_stale_lock_seconds: int = 21600
     pg_dump_bin: str = "pg_dump"
+
+    # Encrypted recovery points are created by scripts/recovery_worker.py, which
+    # reads its own environment. The backend only reads the vault.
+    recovery_vault_root: str = ""
+    recovery_interval_minutes: int = 60
+    # Lets the office backup PC download encrypted points with the agent token.
+    recovery_transfer_enabled: bool = False
 
     minio_endpoint: str = "minio:9000"
     minio_root_user: str = "minioadmin"

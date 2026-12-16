@@ -13,6 +13,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 schtasks.exe /Delete /TN 'NakshaTech Local Backup Health' /F 2>$null | Out-Null
 schtasks.exe /Delete /TN 'NakshaTech Local Backup Hourly' /F 2>$null | Out-Null
+schtasks.exe /Delete /TN 'NakshaTech Recovery Archive Pull' /F 2>$null | Out-Null
 
 $shortcutPath = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'NakshaTech Backups.lnk'
 if (Test-Path $shortcutPath) { Remove-Item -LiteralPath $shortcutPath -Force }

@@ -1248,6 +1248,36 @@ export interface BackupRun {
   completed_at?: string
 }
 
+export interface RecoveryPoint {
+  id: string
+  created_at: string
+  duration_seconds: number
+  trigger: string
+  size_bytes: number
+  tables: number
+  rows: number
+  documents?: number | null
+  consistency: 'consistent' | 'incomplete' | 'documents_not_included'
+  missing_documents: number
+  checksum_mismatches: number
+  retained_as: string[]
+}
+
+export interface RecoveryOverview {
+  health: 'healthy' | 'warning' | 'critical' | 'not_configured'
+  reasons: string[]
+  vault_path?: string | null
+  worker_state?: string | null
+  worker_seen_at?: string | null
+  interval_minutes: number
+  retention: { hourly_hours?: number; daily_days?: number; monthly_months?: number }
+  total_points: number
+  total_bytes: number
+  free_bytes?: number | null
+  points: RecoveryPoint[]
+  failures: { at: string; error: string }[]
+}
+
 export interface BackupStatus {
   root_configured: boolean
   storage_root?: string

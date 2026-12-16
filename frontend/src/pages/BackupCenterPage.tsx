@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { DashboardHeader } from '../components/DashboardHeader'
+import { RecoveryVaultPanel } from '../components/RecoveryVaultPanel'
 import { useAuth } from '../context/AuthContext'
 import { isFullAccessRole } from '../lib/roles'
 import { apiFetch, downloadFile } from '../lib/api'
@@ -169,6 +170,8 @@ export function BackupCenterPage() {
       {message && <div className="success-message">{message}</div>}
       {error && <div className="error-message">{error}</div>}
 
+      {canChooseScope && <RecoveryVaultPanel />}
+
       <section className="backup-health-grid">
         <article className="backup-health-card">
           <span className="backup-health-icon success"><ShieldCheck size={22} /></span>
@@ -184,7 +187,7 @@ export function BackupCenterPage() {
         </article>
         <article className="backup-health-card">
           <span className="backup-health-icon info"><RefreshCw size={22} /></span>
-          <div><span>Automatic schedule</span><strong>Daily server cron</strong><small>{status?.timezone || 'Asia/Kolkata'}</small></div>
+          <div><span>Excel report schedule</span><strong>Server cron, when configured</strong><small>{status?.timezone || 'Asia/Kolkata'}</small></div>
         </article>
       </section>
 
@@ -255,7 +258,7 @@ export function BackupCenterPage() {
 
       <section className="backup-note-grid">
         <article><CheckCircle2 size={20} /><div><strong>Safe location</strong><span>Production backups must be stored under the cPanel account home, outside public_html and outside the application directory.</span></div></article>
-        <article><AlertTriangle size={20} /><div><strong>Full recovery</strong><span>Excel is for viewing and audit. Restore the PostgreSQL dump during disaster recovery; never restore from the browser.</span></div></article>
+        <article><AlertTriangle size={20} /><div><strong>Full recovery</strong><span>Excel is for viewing and audit. Restore a verified recovery point into a new database during disaster recovery; never restore from the browser.</span></div></article>
       </section>
     </>
   )

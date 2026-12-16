@@ -1,52 +1,45 @@
 #!/usr/bin/env python3
-"""Manual PostgreSQL restore helper with explicit confirmation.
+"""Restore a Backup Center .dump file into a NEW PostgreSQL database.
 
-Run only during maintenance. This script never runs automatically.
+The live database is never touched: the target is created by this script, and
+an existing database name is refused. After checking the restored copy, point
+DATABASE_URL at it during a maintenance window.
+
+For encrypted recovery points use scripts/recovery_worker.py restore.
 """
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
-if str(BACKEND_ROOT) not in sys.path:
-    sys.path.insert(0, str(BACKEND_ROOT))
-
-from sqlalchemy.engine import make_url  # noqa: E402
-from app.core.config import settings  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app" / "modules" / "backup"))
+import recovery  # noqa: E402
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Restore NakshaTech PostgreSQL custom-format dump")
+    parser = argparse.ArgumentParser(description="Restore a NakshaTech .dump into a new database")
     parser.add_argument("dump", type=Path)
+    parser.add_argument("--new-database", required=True, help="created by this script; refused if it exists")
     parser.add_argument("--confirm", required=True, help="Must be exactly RESTORE-NAKSHATECH")
     parser.add_argument("--pg-restore-bin", default="pg_restore")
     args = parser.parse_args()
     if args.confirm != "RESTORE-NAKSHATECH":
         print("Confirmation phrase is incorrect.", file=sys.stderr)
         return 2
-    if not args.dump.exists():
+    if not args.dump.is_file():
         print(f"Dump not found: {args.dump}", file=sys.stderr)
         return 2
-    url = make_url(settings.database_url)
-    if not url.drivername.startswith("postgresql"):
-        print("Restore helper currently supports PostgreSQL only.", file=sys.stderr)
-        return 2
-    binary = shutil.which(args.pg_restore_bin) or (args.pg_restore_bin if Path(args.pg_restore_bin).exists() else None)
-    if not binary:
-        print("pg_restore not found.", file=sys.stderr)
-        return 2
-    database_url = url.set(drivername="postgresql").render_as_string(hide_password=False)
-    environment = os.environ.copy()
-    if url.password:
-        environment["PGPASSWORD"] = str(url.password)
-    command = [str(binary), "--clean", "--if-exists", "--no-owner", "--no-privileges", "--dbname", database_url, str(args.dump)]
-    result = subprocess.run(command, env=environment)
-    return result.returncode
+    try:
+        cfg = recovery.Config.from_env()
+        cfg.pg_restore = args.pg_restore_bin
+        with args.dump.open("rb") as source:
+            counts = recovery.restore_dump(cfg, cfg.database_url, args.new_database, source)
+    except recovery.RecoveryError as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
+    print(f"Restored {len(counts)} tables, {sum(counts.values())} rows into {args.new_database}.")
+    return 0
 
 
 if __name__ == "__main__":

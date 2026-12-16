@@ -35,3 +35,7 @@ PostgreSQL remains the live source of truth. The hourly workbooks contain curren
 - Password hashes are excluded from Excel.
 - The Windows token/config folder is restricted to SYSTEM and local Administrators.
 - The PC opens an outbound HTTPS connection. No inbound port or fixed PC IP address is required.
+
+## Complete recovery
+
+These files are not enough to rebuild the ERP. Hourly encrypted recovery points, office PC transfer and restore steps are in [RECOVERY_VAULT.md](RECOVERY_VAULT.md).

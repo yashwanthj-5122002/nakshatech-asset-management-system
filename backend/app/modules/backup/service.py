@@ -35,6 +35,7 @@ from app.models.entities import (
     utc_now,
 )
 from app.modules.backup.models import BackupRun
+from app.modules.backup.recovery import connection_info, pg_environment
 from app.modules.it_activity.models import ITHandoverRecord, ITPurchaseRecord
 from app.modules.drone.models import (
     DroneAssetKit,
@@ -59,6 +60,7 @@ EXCEL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 VALID_BACKUP_TYPES = {"daily", "monthly", "current_month", "yearly", "financial_year", "full"}
 VALID_SCOPES = {"all", "it", "drone"}
 MAX_EXCEL_TEXT = 32000
+NO_BUCKET = "MinIO bucket does not exist yet"
 
 
 @dataclass(frozen=True)
@@ -425,10 +427,8 @@ def _database_dump(output_path: Path) -> tuple[Path | None, str | None]:
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = output_path.with_suffix(output_path.suffix + ".tmp")
-    database_url = url.set(drivername="postgresql").render_as_string(hide_password=False)
-    environment = os.environ.copy()
-    if url.password:
-        environment["PGPASSWORD"] = str(url.password)
+    # Credentials travel by environment only, never on the visible command line.
+    environment = pg_environment(connection_info(url.render_as_string(hide_password=False)))
     command = [
         str(binary),
         "--format=custom",
@@ -436,7 +436,6 @@ def _database_dump(output_path: Path) -> tuple[Path | None, str | None]:
         "--no-privileges",
         "--file",
         str(temporary),
-        database_url,
     ]
     try:
         completed = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=settings.backup_command_timeout_seconds, check=False)
@@ -467,7 +466,8 @@ def _minio_dump(output_path: Path) -> tuple[Path | None, str | None]:
     )
     try:
         if not client.bucket_exists(settings.minio_bucket):
-            return None, f"MinIO bucket does not exist: {settings.minio_bucket}"
+            # The ERP creates the bucket on first upload, so there is nothing to lose yet.
+            return None, f"{NO_BUCKET}: {settings.minio_bucket}"
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = output_path.with_suffix(output_path.suffix + ".tmp")
         with tarfile.open(temporary, "w:gz") as archive:
@@ -543,6 +543,7 @@ def create_backup(
     db.refresh(run)
 
     warnings: list[str] = []
+    recovery_failed = False
     try:
         stream, resolved_period, row_counts, workbook_warnings = build_backup_workbook(
             db, backup_type, scope, period_value, created_by, include_admin_data=include_admin_data
@@ -560,6 +561,7 @@ def create_backup(
             database_path, warning = _database_dump(database_target)
             if warning:
                 warnings.append(warning)
+                recovery_failed |= settings.backup_database_enabled
 
         minio_path = None
         if include_minio and scope == "all":
@@ -567,6 +569,7 @@ def create_backup(
             minio_path, warning = _minio_dump(minio_target)
             if warning:
                 warnings.append(warning)
+                recovery_failed |= settings.backup_minio_enabled and not warning.startswith(NO_BUCKET)
 
         checksums = {"excel": file_checksum(excel_path)}
         if database_path:
@@ -593,7 +596,8 @@ def create_backup(
         manifest_path = directory / "Manifests" / f"{prefix}_{timestamp}.json"
         _atomic_write(manifest_path, json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8"))
 
-        run.status = "completed_with_warnings" if warnings else "completed"
+        # A requested dump that failed is a failed backup, even though the Excel file exists.
+        run.status = "failed" if recovery_failed else "completed_with_warnings" if warnings else "completed"
         run.excel_filename = _relative(root, excel_path)
         run.database_filename = _relative(root, database_path)
         run.minio_filename = _relative(root, minio_path)

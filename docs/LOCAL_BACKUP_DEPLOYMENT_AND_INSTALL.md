@@ -73,3 +73,7 @@ E:\NakshaTech_Backups
 ## 4. Important limitation
 
 When the deployed API/database is already unreachable, it cannot generate a new workbook at that exact moment. The crash package therefore preserves the latest previously validated hourly workbooks and records the outage. The agent refreshes immediately after recovery.
+
+## Complete recovery
+
+These files are not enough to rebuild the ERP. Hourly encrypted recovery points, office PC transfer and restore steps are in [RECOVERY_VAULT.md](RECOVERY_VAULT.md).

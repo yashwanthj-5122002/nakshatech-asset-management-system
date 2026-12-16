@@ -30,6 +30,41 @@ class BackupRunResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RecoveryPointResponse(BaseModel):
+    id: str
+    created_at: datetime
+    duration_seconds: float
+    trigger: str
+    size_bytes: int
+    tables: int
+    rows: int
+    documents: int | None
+    consistency: str
+    missing_documents: int
+    checksum_mismatches: int
+    retained_as: list[str]
+
+
+class RecoveryFailure(BaseModel):
+    at: datetime
+    error: str
+
+
+class RecoveryOverviewResponse(BaseModel):
+    health: str
+    reasons: list[str]
+    vault_path: str | None
+    worker_state: str | None
+    worker_seen_at: datetime | None
+    interval_minutes: int
+    retention: dict[str, int]
+    total_points: int
+    total_bytes: int
+    free_bytes: int | None
+    points: list[RecoveryPointResponse]
+    failures: list[RecoveryFailure]
+
+
 class BackupStatusResponse(BaseModel):
     root_configured: bool
     storage_root: str | None

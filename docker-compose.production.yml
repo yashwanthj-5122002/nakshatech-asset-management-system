@@ -60,8 +60,12 @@ services:
       LOCAL_TEST_AUTH_BYPASS: "false"
       DOCS_ENABLED: "false"
       BACKUP_ROOT: /backups
+      RECOVERY_VAULT_ROOT: /vault
     command: [uvicorn, app.batch4_main:app, --host, 0.0.0.0, --port, "8000", --proxy-headers, --forwarded-allow-ips, "*"]
-    volumes: [uploads:/app/uploads, backups:/backups]
+    volumes:
+      - uploads:/app/uploads
+      - backups:/backups
+      - ${RECOVERY_VAULT_HOST_PATH:-../NakshaTech_ERP_Recovery_Vault}:/vault:ro
     networks: [private, outbound]
     depends_on:
       db: {condition: service_healthy}
@@ -72,6 +76,29 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+  # Optional: docker compose --profile recovery up -d backup-worker
+  backup-worker:
+    <<: *defaults
+    profiles: [recovery]
+    image: nakshatech-backup-worker:${RELEASE_SHA:?required}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backup-worker
+    init: true
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      RECOVERY_VAULT_ROOT: /vault
+      RECOVERY_KEY_FILE: /keys/recovery.key
+    volumes:
+      - ${RECOVERY_VAULT_HOST_PATH:-../NakshaTech_ERP_Recovery_Vault}:/vault
+      - ${RECOVERY_KEY_HOST_DIR:-../NakshaTech_ERP_Recovery_Key}:/keys:ro
+    networks: [private]
+    depends_on:
+      db: {condition: service_healthy}
+      minio: {condition: service_healthy}
   frontend:
     <<: *defaults
     image: nakshatech-frontend:${RELEASE_SHA:?required}

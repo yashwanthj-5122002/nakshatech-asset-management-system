@@ -54,3 +54,11 @@ id_ed25519*
 
 # Native cPanel deployment metadata written into the Git checkout
 .deployment/
+
+
+# Encrypted recovery vault and its key: never commit
+NakshaTech_ERP_Recovery_*/
+recovery-vault/
+recovery.key
+*.dump.enc
+*.tar.enc
