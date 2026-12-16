@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
+import shutil
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
@@ -14,7 +14,13 @@ from app.core.database import get_db
 from app.core.roles import is_admin_equivalent
 from app.models.entities import User
 from app.modules.backup.models import BackupRun
-from app.modules.backup.schemas import BackupRunResponse, BackupStatusResponse
+from app.modules.backup import recovery
+from app.modules.backup.schemas import (
+    BackupRunResponse,
+    BackupStatusResponse,
+    RecoveryOverviewResponse,
+    RecoveryPointResponse,
+)
 from app.modules.backup.service import (
     EXCEL_MIME,
     VALID_BACKUP_TYPES,
@@ -84,6 +90,61 @@ def backup_status(
         database_backup_enabled=settings.backup_database_enabled,
         minio_backup_enabled=settings.backup_minio_enabled,
         notes=notes,
+    )
+
+
+@router.get("/recovery", response_model=RecoveryOverviewResponse)
+def recovery_overview(
+    limit: int = Query(default=50, ge=1, le=500),
+    user: User = Depends(require_roles("admin", "management")),
+) -> RecoveryOverviewResponse:
+    """Report what is really in the recovery vault. Read-only: restores are never exposed here."""
+    full_access = is_admin_equivalent(user.role)
+    configured = settings.recovery_vault_root.strip()
+    vault = Path(configured) if configured else None
+    points, problems = recovery.list_points(vault) if vault else ([], [])
+    worker = recovery.read_status(vault) if vault else {}
+    interval = worker.get("interval_minutes") or settings.recovery_interval_minutes
+    now = recovery.utcnow()
+    health, reasons = recovery.assess_health(points, problems, worker, now, interval)
+    retention = worker.get("retention") or {}
+    tiers = recovery.retention_tiers(
+        points, now, recovery.Config("", vault or Path(), Path(), tz=settings.backup_timezone, **retention)
+    )
+    try:
+        free = shutil.disk_usage(vault).free if vault else None
+    except OSError:
+        free = None
+    return RecoveryOverviewResponse(
+        health=health,
+        # Error text can name hosts and paths, so only full-access roles see it.
+        reasons=reasons if full_access else [r for r in reasons if not r.startswith("Last attempt failed")],
+        vault_path=configured if full_access and configured else None,
+        worker_state=worker.get("state"),
+        worker_seen_at=worker.get("heartbeat_at"),
+        interval_minutes=interval,
+        retention=retention,
+        total_points=len(points),
+        total_bytes=sum(f["bytes"] for p in points for f in p["files"].values()),
+        free_bytes=free,
+        points=[
+            RecoveryPointResponse(
+                id=p["id"],
+                created_at=p["created_at"],
+                duration_seconds=p["duration_seconds"],
+                trigger=p["trigger"],
+                size_bytes=sum(f["bytes"] for f in p["files"].values()),
+                tables=p["database"]["tables"],
+                rows=p["database"]["rows"],
+                documents=p["documents"]["objects"] if p["documents"] else None,
+                consistency=p["consistency"]["status"],
+                missing_documents=p["consistency"].get("missing_documents", 0),
+                checksum_mismatches=p["consistency"].get("checksum_mismatches", 0),
+                retained_as=tiers.get(p["id"], []),
+            )
+            for p in points[:limit]
+        ],
+        failures=worker.get("failures", []) if full_access else [],
     )
 
 

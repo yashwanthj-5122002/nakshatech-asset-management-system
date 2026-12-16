@@ -603,6 +603,52 @@ def publish_version(db, policy, version, user, notify=True):
             set_reminder_clock(db, employee.id, now)
 
 
+def send_reminder(db, user_id, now):
+    """
+    Keep one reminder row per employee: re-arm the latest one
+    instead of inserting a new row on every reminder interval.
+    """
+    title = "Policy Acknowledgement Pending"
+    message = (
+        "You have organisation policies awaiting "
+        "acknowledgement. Please open Organisation Policies "
+        "and review all pending documents."
+    )
+
+    row = db.scalar(
+        select(GlobalNotification)
+        .where(
+            GlobalNotification.recipient_user_id == user_id,
+            GlobalNotification.event_type == REMINDER_EVENT,
+        )
+        .order_by(GlobalNotification.id.desc())
+        .limit(1)
+    )
+
+    if row:
+        row.title = title
+        row.message = message
+        row.is_read = False
+        row.read_at = None
+        row.resolved_at = None
+        row.resolved_by_id = None
+        row.resolution_note = None
+        row.created_at = now
+        return
+
+    create_global_notification(
+        db,
+        event_type=REMINDER_EVENT,
+        title=title,
+        message=message,
+        category="system",
+        target_url="/organisation-policies",
+        recipient_user_ids=[user_id],
+        dedupe_key="organisation-policy:reminder",
+        is_reminder=True,
+    )
+
+
 def run_policy_reminders():
     """
     Runs on the backend independently of whether employees
@@ -654,25 +700,7 @@ def run_policy_reminders():
                 user_id=employee.id,
             )
 
-            create_global_notification(
-                db,
-                event_type=REMINDER_EVENT,
-                title="Policy Acknowledgement Pending",
-                message=(
-                    "You have organisation policies awaiting "
-                    "acknowledgement. Please open Organisation Policies "
-                    "and review all pending documents."
-                ),
-                category="system",
-                target_url="/organisation-policies",
-                recipient_user_ids=[employee.id],
-                dedupe_key=(
-                    "organisation-policy:reminder:"
-                    + now.strftime("%Y%m%d%H%M%S")
-                ),
-                is_reminder=True,
-            )
-
+            send_reminder(db, employee.id, now)
             set_reminder_clock(db, employee.id, now)
 
         db.commit()

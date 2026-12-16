@@ -119,12 +119,15 @@ services:
       BACKUP_ROOT: /backups
       BACKUP_TIMEZONE: Asia/Kolkata
       BACKUP_DATABASE_ENABLED: "true"
-      BACKUP_MINIO_ENABLED: "false"
-      BACKUP_DAILY_RETENTION_DAYS: 90
-      BACKUP_DATABASE_RETENTION_DAYS: 30
+      BACKUP_MINIO_ENABLED: ${BACKUP_MINIO_ENABLED:-false}
+      BACKUP_DAILY_RETENTION_DAYS: ${BACKUP_DAILY_RETENTION_DAYS:-90}
+      BACKUP_DATABASE_RETENTION_DAYS: ${BACKUP_DATABASE_RETENTION_DAYS:-365}
       BACKUP_COMMAND_TIMEOUT_SECONDS: 1800
       PG_DUMP_BIN: pg_dump
-      LOCAL_BACKUP_AGENT_ENABLED: "false"
+      RECOVERY_VAULT_ROOT: /vault
+      RECOVERY_INTERVAL_MINUTES: ${RECOVERY_INTERVAL_MINUTES:-60}
+      RECOVERY_TRANSFER_ENABLED: ${RECOVERY_TRANSFER_ENABLED:-false}
+      LOCAL_BACKUP_AGENT_ENABLED: ${LOCAL_BACKUP_AGENT_ENABLED:-false}
       LOCAL_BACKUP_AGENT_TOKEN: ${LOCAL_BACKUP_AGENT_TOKEN}
       NAKSHA_COPILOT_ENABLED: ${NAKSHA_COPILOT_ENABLED:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -149,6 +152,7 @@ services:
     volumes:
       - ./backend:/app
       - ./local-backups:/backups
+      - ${RECOVERY_VAULT_HOST_PATH:-../NakshaTech_ERP_Recovery_Vault}:/vault:ro
       # ReportLab cannot resolve a browser URL. Mount the same official frontend
       # brand asset read-only so generated A4 PDFs embed the real NakshaTech logo.
       - ./frontend/public/nakshatech-logo.png:/app/app/nakshatech-logo.png:ro
@@ -166,6 +170,36 @@ services:
       timeout: 5s
       retries: 30
 
+  # Encrypted hourly recovery points. Depends on the database and MinIO only, so
+  # it keeps working while the ERP backend is stopped. See docs/RECOVERY_VAULT.md
+  backup-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backup-worker
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      BACKUP_TIMEZONE: Asia/Kolkata
+      RECOVERY_VAULT_ROOT: /vault
+      RECOVERY_KEY_FILE: /keys/recovery.key
+      RECOVERY_INTERVAL_MINUTES: ${RECOVERY_INTERVAL_MINUTES:-60}
+      RECOVERY_HOURLY_RETENTION_HOURS: ${RECOVERY_HOURLY_RETENTION_HOURS:-48}
+      RECOVERY_DAILY_RETENTION_DAYS: ${RECOVERY_DAILY_RETENTION_DAYS:-365}
+      RECOVERY_MONTHLY_RETENTION_MONTHS: ${RECOVERY_MONTHLY_RETENTION_MONTHS:-12}
+      RECOVERY_MIN_FREE_GB: ${RECOVERY_MIN_FREE_GB:-5}
+    volumes:
+      # Default: beside the repository, i.e. E:\NakshaTech_ERP_Recovery_Vault
+      - ${RECOVERY_VAULT_HOST_PATH:-../NakshaTech_ERP_Recovery_Vault}:/vault
+      - ${RECOVERY_KEY_HOST_DIR:-../NakshaTech_ERP_Recovery_Key}:/keys:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
 
   frontend:
     build:

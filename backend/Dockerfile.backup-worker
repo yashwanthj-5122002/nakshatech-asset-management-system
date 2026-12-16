@@ -1,0 +1,23 @@
+# Independent backup worker: contains the recovery engine only, not the ERP.
+FROM python:3.12-slim-bookworm
+
+# Must match the PostgreSQL server major version; newer dumps may not load into older servers.
+ARG PG_MAJOR=16
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates postgresql-common \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}" \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir "psycopg[binary]>=3.2,<4.0" "minio>=7.2,<8.0" "cryptography>=50.0.2,<51.0" tzdata
+
+WORKDIR /worker
+COPY app/modules/backup/recovery.py app/modules/backup/recovery.py
+COPY scripts/recovery_worker.py scripts/recovery_worker.py
+
+HEALTHCHECK --interval=60s --timeout=10s --start-period=60s --retries=3 \
+    CMD ["python", "scripts/recovery_worker.py", "alive"]
+ENTRYPOINT ["python", "scripts/recovery_worker.py"]
+CMD ["loop"]

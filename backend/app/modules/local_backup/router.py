@@ -2,15 +2,17 @@ from __future__ import annotations
 
 from hmac import compare_digest
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.entities import Asset
+from app.modules.backup import recovery
 from app.modules.drone.models import DroneSurveyAsset
 from app.modules.local_backup.service import (
     EXCEL_MIME,
@@ -65,6 +67,31 @@ def local_backup_health(db: Session = Depends(get_db)) -> dict:
             "month_close": "local current file is frozen at the month boundary",
         },
     }
+
+
+def _transfer_vault() -> Path:
+    if not settings.recovery_transfer_enabled or not settings.recovery_vault_root.strip():
+        raise HTTPException(status_code=503, detail="Recovery archive transfer is disabled")
+    return Path(settings.recovery_vault_root)
+
+
+@router.get("/recovery-points", dependencies=[Depends(require_backup_agent_token)])
+def list_recovery_points() -> dict:
+    """Encrypted archives available to the office backup PC. The key is never served."""
+    points, _ = recovery.list_points(_transfer_vault())
+    return {"points": [{"id": p["id"], "created_at": p["created_at"], "files": p["files"]} for p in points]}
+
+
+@router.get("/recovery-points/{point_id}/{filename}", dependencies=[Depends(require_backup_agent_token)])
+def download_recovery_file(point_id: str, filename: str) -> FileResponse:
+    vault = _transfer_vault()
+    if not recovery.POINT_RE.match(point_id) or filename not in recovery.DOWNLOADABLE:
+        raise HTTPException(status_code=404, detail="Recovery file not found")
+    path = vault / "points" / point_id / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Recovery file not found")
+    return FileResponse(path, media_type="application/octet-stream", filename=filename,
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.get("/export.xlsx", dependencies=[Depends(require_backup_agent_token)])

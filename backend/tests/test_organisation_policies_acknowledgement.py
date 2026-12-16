@@ -17,7 +17,6 @@ source of truth for acknowledgement state:
 from __future__ import annotations
 
 import os
-import time
 from collections.abc import Generator
 from datetime import timedelta
 
@@ -397,10 +396,6 @@ def test_reminders_stop_once_current_version_is_acknowledged():
                 users["bd"],
             }
 
-            # Reminder dedupe keys carry second granularity, so step past the
-            # second in which the first reminder round was created.
-            time.sleep(1.1)
-
             _age_reminder_clock(session_factory)
             policy_router.run_policy_reminders()
             with session_factory() as db:
@@ -417,6 +412,45 @@ def test_reminders_stop_once_current_version_is_acknowledged():
                 users["employee"],
                 users["bd"],
             }
+    finally:
+        _restore(restore)
+
+
+def test_repeated_reminders_reuse_one_row_per_employee():
+    app, session_factory, users, identity, restore = _build_context()
+    try:
+        with TestClient(app) as client:
+            _publish_policy(client, identity, users)
+
+            def run_round():
+                _age_reminder_clock(session_factory)
+                policy_router.run_policy_reminders()
+                with session_factory() as db:
+                    return db.scalars(
+                        select(GlobalNotification)
+                        .where(GlobalNotification.is_reminder.is_(True))
+                        .order_by(GlobalNotification.id)
+                    ).all()
+
+            first = run_round()
+            assert len(first) == 2
+
+            # The employee reads the reminder before the next round.
+            with session_factory() as db:
+                db.execute(
+                    update(GlobalNotification)
+                    .where(GlobalNotification.is_reminder.is_(True))
+                    .values(is_read=True, read_at=utc_now())
+                )
+                db.commit()
+
+            second = run_round()
+            assert [n.id for n in second] == [n.id for n in first]
+            assert all(not n.is_read and n.read_at is None for n in second)
+            assert all(
+                new.created_at > old.created_at
+                for new, old in zip(second, first)
+            )
     finally:
         _restore(restore)
 

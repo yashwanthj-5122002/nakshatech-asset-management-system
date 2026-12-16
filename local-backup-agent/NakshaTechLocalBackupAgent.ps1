@@ -1,18 +1,19 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Health', 'Backup', 'Initial')]
-    [string]$Mode = 'Health'
+    [ValidateSet('Health', 'Backup', 'Initial', 'Recovery')]
+    [string]$Mode = 'Health',
+    [string]$AgentDirectory = (Join-Path $env:ProgramData 'NakshaTech\LocalBackupAgent')
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$AgentDirectory = Join-Path $env:ProgramData 'NakshaTech\LocalBackupAgent'
 $ConfigPath = Join-Path $AgentDirectory 'config.json'
 $TokenPath = Join-Path $AgentDirectory 'backup-token.txt'
 $StatePath = Join-Path $AgentDirectory 'state.json'
-$LockPath = Join-Path $AgentDirectory 'agent.lock'
+# Large archive downloads use their own lock so they never block health checks.
+$LockPath = Join-Path $AgentDirectory $(if ($Mode -eq 'Recovery') { 'recovery.lock' } else { 'agent.lock' })
 
 if (-not (Test-Path $ConfigPath)) {
     throw "Backup agent config was not found: $ConfigPath"
@@ -173,7 +174,7 @@ function Archive-Completed-Months([string]$CurrentMonth) {
             $destination = Join-Path $monthlyDirectory "NakshaTech_${display}_Monthly_${fileMonth}.xlsx"
             if (-not (Test-Path $destination)) {
                 Move-Item -LiteralPath $_.FullName -Destination $destination
-                Write-AgentLog "Finalized $display monthly backup for $fileMonth: $destination"
+                Write-AgentLog "Finalized $display monthly backup for ${fileMonth}: $destination"
             }
             else {
                 $existingHash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
@@ -395,6 +396,104 @@ function Invoke-HealthCheck($State) {
     Write-AgentLog "Health check failed. Application=$($appResult.Message); BackupAPI=$($apiResult.Message)" 'ERROR'
 }
 
+# --- Encrypted recovery archives -------------------------------------------
+# Pulls complete PostgreSQL + document archives from a hosted ERP. They stay
+# encrypted on this PC; the decryption key is never downloaded.
+$PointPattern = '^RP_\d{8}T\d{6}Z$'
+$RecoveryFiles = @('database.dump.enc', 'documents.tar.enc', 'manifest.json')
+
+function Get-PointTime([string]$Id) {
+    return [DateTime]::ParseExact($Id.Substring(3, 15), 'yyyyMMddTHHmmss', [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
+}
+
+# Same policy as the server: 48 hourly hours, 365 daily days, 12 months, newest 24 always.
+function Get-RetainedPoints([string[]]$Ids) {
+    $now = [DateTime]::UtcNow
+    $today = $now.ToLocalTime().Date
+    $days = @{}; $months = @{}; $keep = @{}; $position = 0
+    foreach ($id in @($Ids | Sort-Object -Descending -Unique)) {
+        $time = Get-PointTime $id
+        $local = $time.ToLocalTime().Date
+        $month = $local.ToString('yyyy-MM')
+        $age = ($today.Year - $local.Year) * 12 + $today.Month - $local.Month
+        if (($now - $time).TotalHours -le 48 -or $position -lt 24 -or
+            (-not $days.ContainsKey($local) -and ($today - $local).TotalDays -le 365) -or
+            (-not $months.ContainsKey($month) -and $age -le 12)) { $keep[$id] = $true }
+        $days[$local] = $true; $months[$month] = $true; $position++
+    }
+    return $keep
+}
+
+function Save-RemoteFile([string]$Url, [string]$Path) {
+    # Streams to disk: Invoke-WebRequest would hold the whole archive in memory.
+    $request = [Net.HttpWebRequest]::Create($Url)
+    $request.Headers.Add('X-Naksha-Backup-Token', $token)
+    $request.AllowAutoRedirect = $false
+    $request.Timeout = 60000
+    $request.ReadWriteTimeout = 300000
+    $response = $request.GetResponse()
+    try {
+        if ([int]$response.StatusCode -ne 200) { throw "Unexpected HTTP status $([int]$response.StatusCode)" }
+        $output = [IO.File]::Create($Path)
+        try { $response.GetResponseStream().CopyTo($output, 1MB) } finally { $output.Dispose() }
+    }
+    finally { $response.Dispose() }
+}
+
+function Invoke-RecoveryPull {
+    $setting = $config.PSObject.Properties['RecoveryVaultRoot']
+    if (-not $setting -or [string]::IsNullOrWhiteSpace([string]$setting.Value)) {
+        throw 'RecoveryVaultRoot is not configured in config.json.'
+    }
+    $points = Join-Path ([string]$setting.Value) 'points'
+    New-Item -ItemType Directory -Path $points -Force | Out-Null
+    Get-ChildItem -LiteralPath $points -Directory -Filter '.partial-RP_*' | Remove-Item -Recurse -Force
+
+    $listing = Invoke-RestMethod -Uri "$ApiBaseUrl/local-backup/recovery-points" -Headers (Get-Headers) -TimeoutSec 60
+    $remote = @($listing.points | Where-Object { $_.id -match $PointPattern })
+    $stored = @(Get-ChildItem -LiteralPath $points -Directory | Where-Object { $_.Name -match $PointPattern } | ForEach-Object { $_.Name })
+    $wanted = Get-RetainedPoints (@($remote | ForEach-Object { $_.id }) + $stored)
+    $failed = 0
+
+    foreach ($point in $remote) {
+        if ($stored -contains $point.id -or -not $wanted.ContainsKey($point.id)) { continue }
+        $partial = Join-Path $points ".partial-$($point.id)"
+        try {
+            New-Item -ItemType Directory -Path $partial | Out-Null
+            $names = @($point.files.PSObject.Properties | ForEach-Object { $_.Name })
+            if ($names -notcontains 'database.dump.enc') { throw 'The server listed no database archive.' }
+            foreach ($name in $names) {
+                if ($RecoveryFiles -notcontains $name) { throw "Unexpected file name: $name" }
+                $file = Join-Path $partial $name
+                Save-RemoteFile "$ApiBaseUrl/local-backup/recovery-points/$($point.id)/$name" $file
+                $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+                if ($hash -ne [string]$point.files.$name.sha256) { throw "SHA-256 mismatch for $name" }
+            }
+            Save-RemoteFile "$ApiBaseUrl/local-backup/recovery-points/$($point.id)/manifest.json" (Join-Path $partial 'manifest.json')
+            Move-Item -LiteralPath $partial -Destination (Join-Path $points $point.id)
+            $stored += $point.id
+            Write-AgentLog "Recovery archive downloaded and verified: $($point.id)"
+        }
+        catch {
+            $failed++
+            Write-AgentLog "Recovery archive $($point.id) failed: $($_.Exception.Message)" 'ERROR'
+            if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }
+        }
+    }
+    if ($failed) { throw "$failed recovery archive(s) could not be downloaded. Nothing was pruned." }
+
+    # Decided from local copies only, so a bad server listing cannot expire them.
+    $keep = Get-RetainedPoints $stored
+    foreach ($id in $stored) {
+        if (-not $keep.ContainsKey($id)) {
+            Remove-Item -LiteralPath (Join-Path $points $id) -Recurse -Force
+            Write-AgentLog "Expired recovery archive removed: $id"
+        }
+    }
+    Write-AgentLog "Recovery pull completed. Archives stored: $($keep.Count)"
+}
+
 Ensure-Directories
 $lockStream = $null
 try {
@@ -410,6 +509,7 @@ try {
     switch ($Mode) {
         'Health' { Invoke-HealthCheck $state }
         'Backup' { Invoke-Backup $state }
+        'Recovery' { Invoke-RecoveryPull }
         'Initial' {
             Invoke-Backup $state 'Initial installation backup'
             Invoke-HealthCheck $state

@@ -119,3 +119,7 @@ bash cpanel/preflight_check.sh
 It reports Python, PostgreSQL client tools, `rsync`, `flock`, the native
 directories, the private `.env` mode and the available restart mechanism. It does
 not change the server.
+
+## Complete recovery
+
+These files are not enough to rebuild the ERP. Hourly encrypted recovery points, office PC transfer and restore steps are in [RECOVERY_VAULT.md](RECOVERY_VAULT.md).
