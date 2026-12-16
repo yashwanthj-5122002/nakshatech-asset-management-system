@@ -20,7 +20,7 @@ completion staying independent from financial completion.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -70,7 +70,9 @@ def _commercial(**overrides) -> ProjectCommercialInput:
         estimated_amount=PROJECT_VALUE, taxable_base_amount=PROJECT_VALUE, tax_percent=Decimal("0"),
         advance_required=True, advance_payment_type="percentage_advance",
         advance_percent=Decimal("25"),
-        expected_advance_date=date(2026, 11, 15), final_advance_date=date(2026, 12, 15),
+        # Relative to today: a fixed deadline turns the advance "overdue" once it passes.
+        expected_advance_date=date.today() + timedelta(days=30),
+        final_advance_date=date.today() + timedelta(days=60),
     )
     values.update(overrides)
     return ProjectCommercialInput(**values)
