@@ -155,6 +155,10 @@ export function BackupCenterPage() {
     }
   }
 
+  if (user?.role === 'it') {
+    return <RecoveryVaultPanel />
+  }
+
   return (
     <>
       <DashboardHeader
@@ -170,7 +174,7 @@ export function BackupCenterPage() {
       {message && <div className="success-message">{message}</div>}
       {error && <div className="error-message">{error}</div>}
 
-      {canChooseScope && <RecoveryVaultPanel />}
+
 
       <section className="backup-health-grid">
         <article className="backup-health-card">

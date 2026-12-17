@@ -201,7 +201,7 @@ const navItems: NavItem[] = [
   { to: '/drone/work-records', label: 'Drone Work Records', icon: ClipboardList, roles: ['admin', 'management', 'drone'], group: 'drone' },
   { to: '/drone/movements', label: 'Movement History', icon: ArrowRightLeft, roles: ['admin', 'management', 'drone'], group: 'drone' },
   { to: '/drone/import', label: 'Drone Import', icon: UploadCloud, roles: ['admin'], group: 'drone' },
-  { to: '/backups', label: 'Backups & History', icon: Database, roles: ['admin', 'management', 'it', 'drone'], group: 'system', managementGroup: 'governance', managementLabel: 'System Backups' },
+  { to: '/backups', label: 'Backups & History', icon: Database, roles: ['admin', 'it', 'drone'], group: 'system', managementGroup: 'governance', managementLabel: 'System Backups' },
   { to: '/future', label: 'Future Modules', icon: Settings, roles: ['admin'], group: 'system', managementLabel: 'System Settings & Future' },
 ]
 

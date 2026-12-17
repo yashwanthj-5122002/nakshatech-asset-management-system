@@ -38,7 +38,7 @@ router = APIRouter(tags=["backups"])
 
 
 def _allowed_scope(user: User, requested: str | None) -> str:
-    if is_admin_equivalent(user.role) or user.role == "management":
+    if is_admin_equivalent(user.role):
         scope = requested or "all"
         if scope not in VALID_SCOPES:
             raise HTTPException(status_code=400, detail="Scope must be all, it or drone")
@@ -55,7 +55,7 @@ def _allowed_scope(user: User, requested: str | None) -> str:
 
 
 def _can_access_run(user: User, run: BackupRun) -> bool:
-    if is_admin_equivalent(user.role) or user.role == "management":
+    if is_admin_equivalent(user.role):
         return True
     return run.scope == user.role
 
@@ -63,7 +63,7 @@ def _can_access_run(user: User, run: BackupRun) -> bool:
 @router.get("/status", response_model=BackupStatusResponse)
 def backup_status(
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles("admin", "management", "it", "drone")),
+    user: User = Depends(require_roles("admin", "it", "drone")),
 ) -> BackupStatusResponse:
     last_attempt = db.scalar(select(BackupRun).order_by(desc(BackupRun.created_at)).limit(1))
     last_success = db.scalar(
@@ -96,7 +96,7 @@ def backup_status(
 @router.get("/recovery", response_model=RecoveryOverviewResponse)
 def recovery_overview(
     limit: int = Query(default=50, ge=1, le=500),
-    user: User = Depends(require_roles("admin", "management")),
+    user: User = Depends(require_roles("it")),
 ) -> RecoveryOverviewResponse:
     """Report what is really in the recovery vault. Read-only: restores are never exposed here."""
     full_access = is_admin_equivalent(user.role)
@@ -157,7 +157,7 @@ def backup_history(
 ) -> list[BackupRunResponse]:
     allowed_scope = _allowed_scope(user, scope)
     query = select(BackupRun).order_by(desc(BackupRun.created_at)).limit(limit)
-    if not (is_admin_equivalent(user.role) or user.role == "management") or allowed_scope != "all":
+    if not (is_admin_equivalent(user.role)) or allowed_scope != "all":
         query = query.where(BackupRun.scope == allowed_scope)
     rows = db.scalars(query).all()
     return [BackupRunResponse.model_validate(row) for row in rows]
