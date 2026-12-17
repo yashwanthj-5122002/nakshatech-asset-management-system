@@ -199,16 +199,20 @@ def test_recovery_overview_reports_the_vault_by_role(api):
     rv.write_json(api.vault / rv.STATUS_FILE, {
         "mode": "loop", "state": "failed", "heartbeat_at": rv.utcnow().isoformat(), "last_error": "secret-host",
         "failures": [{"at": rv.utcnow().isoformat(), "error": "secret-host"}]})
-    body = api.client.get("/backups/recovery").json()
-    assert body["points"][0]["id"] == point and body["health"] == "warning"
-    assert body["vault_path"] and body["failures"]
-    api.user.role = "management"
-    limited = api.client.get("/backups/recovery")
-    assert limited.status_code == 200 and "secret-host" not in limited.text
-    assert limited.json()["vault_path"] is None
-    for role in ("it", "drone", "employee"):
+    api.user.role = "it"
+    response = api.client.get("/backups/recovery")
+    assert response.status_code == 200
+
+    body = response.json()
+    assert body["points"][0]["id"] == point
+    assert body["health"] == "warning"
+    assert body["vault_path"] is None
+    assert body["failures"] == []
+    assert "secret-host" not in response.text
+
+    for role in ("admin", "management", "software_team", "drone", "employee", "hr", "finance", "bd", "bd_employee", "ortho", "lidar", "survey", "civil", "laser_scanning", "mobile_mapping", "bim"):
         api.user.role = role
-        assert api.client.get("/backups/recovery").status_code == 403
+        assert api.client.get("/backups/recovery").status_code == 403, role
 
 
 def test_archive_transfer_requires_token_switch_and_known_names(api, monkeypatch):

@@ -213,7 +213,7 @@ export function BackupCenterPage() {
           {periodInput && <label><span>{backupType === 'financial_year' ? 'Financial year' : 'Period'}</span><input type={periodInput.type} value={periodInput.value} placeholder={backupType === 'financial_year' ? '2026-27' : undefined} onChange={event => setPeriod(event.target.value)} /></label>}
           <label><span>Department scope</span><select value={scope} disabled={!canChooseScope} onChange={event => setScope(event.target.value as 'all' | 'it' | 'drone')}>
             {canChooseScope && <option value="all">Complete system</option>}
-            {(canChooseScope || user?.role === 'it') && <option value="it">IT only</option>}
+            {canChooseScope && <option value="it">IT only</option>}
             {(canChooseScope || user?.role === 'drone') && <option value="drone">Drone only</option>}
           </select></label>
         </div>
