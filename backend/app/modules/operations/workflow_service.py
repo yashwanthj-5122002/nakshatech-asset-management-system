@@ -426,6 +426,18 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
     if role == BD_ROLE:
         from app.modules.operations.client_dashboard_financials import attach_client_dashboard_financials
         attach_client_dashboard_financials(db, payloads)
+    clients = [client for client in list_finance_clients(db)
+               if role != BD_ROLE or client.source_team != "management"]
+    client_rows = [client_payload(client) for client in clients]
+    if role == BD_ROLE:
+        # Server-calculated mutation flags for the creator only; supervision,
+        # visibility or frontend state never grant edit/delete rights.
+        from app.modules.finance.client_access import (
+            attach_client_permission_flags, bd_client_permissions,
+        )
+        attach_client_permission_flags(
+            client_rows, bd_client_permissions(db, actor=actor, clients=clients),
+        )
     return {
         "summary": {
             "total": len(payloads),
@@ -436,8 +448,7 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
             "completion_pending": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_FINANCE_CLOSURE_PENDING),
             "closed": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_CLOSED),
         },
-        "clients": [client_payload(client) for client in list_finance_clients(db)
-                    if role != BD_ROLE or client.source_team != "management"],
+        "clients": client_rows,
         "project_managers": project_manager_options(db),
         "project_managers_by_department": {code: project_manager_options(db, department_code=code) for code in SUPPORTED_DEPARTMENTS},
         "departments": [{"code": code, "label": department_label(code)} for code in SUPPORTED_DEPARTMENTS],

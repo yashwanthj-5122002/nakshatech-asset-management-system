@@ -1,5 +1,5 @@
 import './naksha-management-tracking-light-v4.css';
-import { Activity, ArrowLeft, Building2, CheckCircle2, ChevronDown, ChevronRight, Eye, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CheckCircle2, ChevronDown, ChevronRight, Eye, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -27,6 +27,9 @@ type Client = {
   created_at: string
   updated_at: string
   assigned_bd_name?: string | null
+  assigned_bd_user_id?: number | null
+  can_edit?: boolean
+  can_delete?: boolean
 }
 
 type ClientForm = {
@@ -420,6 +423,19 @@ export function ManagementClientRegisterPage() {
   }
 
   function openEdit(client: Client) {
+    if (!client.can_edit || busy) return
+
+    setAssignedBdId(
+      client.assigned_bd_user_id != null
+        ? String(client.assigned_bd_user_id)
+        : ''
+    )
+
+    void apiFetch<typeof bdAssignees>(endpoint + '/bd-assignees')
+      .then(setBdAssignees)
+      .catch(err => setError(
+        err instanceof Error ? err.message : 'Unable to load BD users'
+      ))
     setForm({
       client_code: client.client_code, client_name: client.client_name,
       client_email: client.client_email || '', organization_email: client.organization_email || '',
@@ -434,6 +450,29 @@ export function ManagementClientRegisterPage() {
     setNotice('')
   }
 
+  async function deleteClient(client: Client) {
+    if (busy || !client.can_delete) return
+    if (!window.confirm(`Permanently delete ${client.client_code} - ${client.client_name}? This cannot be undone.`)) return
+
+    setBusy(true)
+    setError('')
+    setNotice('')
+
+    try {
+      await apiFetch(`${endpoint}/${client.id}`, { method: 'DELETE' })
+      setSelectedId(null)
+      setExpandedClientId(null)
+      setShowForm(false)
+      setEditingId(null)
+      setNotice(`Client ${client.client_code} deleted successfully.`)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete client')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function saveClient(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
@@ -445,7 +484,7 @@ export function ManagementClientRegisterPage() {
         ...form,
         client_code: form.client_code.trim().toUpperCase(),
         gst_number: form.gst_number.trim().toUpperCase(),
-        ...(editingId === null
+        ...(assignedBdId
           ? { assigned_bd_user_id: Number(assignedBdId) }
           : {}),
       }
@@ -503,9 +542,7 @@ export function ManagementClientRegisterPage() {
         <label className="operations-field"><span>Organization Email ID</span><input type="email" value={form.organization_email} onChange={event => updateField('organization_email',event.target.value)} /></label>       
 
         <div className={
-          editingId === null
-            ? 'operations-span-2 mct-country-gst-row'
-            : 'operations-span-2 mct-country-gst-row mct-country-gst-row--editing'
+          'operations-span-2 mct-country-gst-row'
         }>
 <CountrySelect
   value={form.country || 'India'}
@@ -528,7 +565,7 @@ export function ManagementClientRegisterPage() {
     }
   />
 </label>
-        {editingId === null && (
+        {(
           <label className="operations-field">
             <span>Assign To BD *</span>
             <select required value={assignedBdId} onChange={event => setAssignedBdId(event.target.value)}>
@@ -569,7 +606,8 @@ export function ManagementClientRegisterPage() {
       </div>
       <div className="operations-actions">
         <button type="button" className="operations-button secondary" onClick={() => setSelectedId(null)}><ArrowLeft size={16} /> Back to Register</button>
-        <button type="button" className="operations-button" onClick={() => openEdit(selected)}><Pencil size={16} /> Edit Client</button>
+        {selected.can_edit && <button type="button" className="operations-button" disabled={busy} onClick={() => openEdit(selected)}><Pencil size={16} /> Edit Client</button>}
+        {selected.can_delete && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void deleteClient(selected)}><Trash2 size={16} /> Delete Client</button>}
       </div>
     </section>}
 
@@ -602,7 +640,8 @@ export function ManagementClientRegisterPage() {
               <td>{client.client_name}</td><td>{client.contact_person_name}</td><td>{client.source_person_name}{client.assigned_bd_name && <small>Assigned BD: {client.assigned_bd_name}</small>}</td><td>{formatDate(client.created_at)}</td>
               <td><button type="button" className="mct-count" onClick={() => setExpandedClientId(expanded ? null : client.id)}>{clientTracking ? `${clientTracking.project_count} ${clientTracking.project_count === 1 ? 'Project' : 'Projects'}` : '—'}</button></td>
               <td>{clientTracking && clientTracking.project_count ? <div className="mct-progress-cell"><div className={'mct-management-progress-tone mct-v8-' + managementProgressTone(clientTracking.overall_percent)}><ProgressMeter value={clientTracking.overall_percent} label={`${client.client_name} stage completion`} /></div><span>{percentText(clientTracking.overall_percent)}</span></div> : '—'}</td>
-              <td><div className="operations-actions"><button type="button" className="operations-button secondary" onClick={() => { setSelectedId(client.id); setShowForm(false) }}>View</button><button type="button" className="operations-button secondary" onClick={() => openEdit(client)}><Pencil size={14} /> Edit</button>
+              <td><div className="operations-actions"><button type="button" className="operations-button secondary" onClick={() => { setSelectedId(client.id); setShowForm(false) }}>View</button>{client.can_edit && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => openEdit(client)}><Pencil size={14} /> Edit</button>}
+                {client.can_delete && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void deleteClient(client)}><Trash2 size={14} /> Delete</button>}
                 {hasApprovableProject && <button type="button" className="operations-button secondary" onClick={() => setExpandedClientId(client.id)}><CheckCircle2 size={14} /> Approve</button>}{hasRevocableProject && <button type="button" className="operations-button secondary" onClick={() => setExpandedClientId(client.id)}>Revoke Approval</button>}</div></td>
             </tr>
             {expanded && <tr className="mct-expanded-row"><td colSpan={8}>

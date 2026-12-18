@@ -5,7 +5,7 @@ import { ManagementClientPendingBadge, refreshManagementClientPending } from '..
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { useAuth } from '../../../context/AuthContext'
 import { apiFetch } from '../../../lib/api'
-import { BackToClientsButton, ClientDetailPanel, ClientProjectsPanel, ClientRegisterPanel } from '../components/ClientRegister'
+import { BackToClientsButton, ClientDetailPanel, ClientProjectsPanel, ClientRegisterPanel, type RegisterClient } from '../components/ClientRegister'
 import { useClientRegister } from '../components/useClientRegister'
 import { uploadRevisionDocuments, type PendingDocument } from '../../commercial/commercial-api'
 import { commercialFormProblems, commercialFormToPayload, emptyCommercialForm, type CommercialFormState } from '../../commercial/commercial-form'
@@ -19,6 +19,8 @@ type Client = {
   address?:string|null; location?:string|null; country?:string|null; gst_number?:string|null; contact_person_name:string;
   contact_person_email?:string|null; contact_person_phone?:string|null; bd_name?:string|null; source_person_name?:string|null;
   project_count:number; created_at:string; updated_at:string; created_by_name?:string|null; updated_by_name?:string|null; is_active:boolean
+  /** Server-calculated creator permissions for the signed-in BD user. */
+  can_edit?:boolean; can_delete?:boolean; can_edit_client_code?:boolean
 }
 type Project = {client_dashboard_financials?:{value_inr:number|null};project_source_team?:string; id:number;client_id:number;project_code:string;project_name:string;scope_text?:string|null;workflow_status:string; project_type?:string; pilot_payment_type?:string|null; tracking?:{stages:{delivery:{completed:number}};work_units:number}; feedback_status?:string|null; start_date?:string|null;end_date?:string|null}
 type Dashboard = {clients:Client[];projects:Project[]}
@@ -65,6 +67,7 @@ function taxLabelForCountry(country: string): string {
 }
 export function BDClientManagementPage({ employeeMode = false, managementMode = false }: { employeeMode?: boolean; managementMode?: boolean } = {}) {
   const projectApi = employeeMode ? "/bd-employee/direct/projects" : "/operations/workflow/bd/projects"
+  const clientApi = employeeMode ? "/bd-employee/direct/clients" : "/operations/workflow/bd/clients"
   const bdWorkspace = employeeMode ? "/bd-employee" : "/bd"
   const [projectType, setProjectType] = useState("regular")
   const { user } = useAuth()
@@ -87,6 +90,8 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   const register=useClientRegister(visibleClients)
   const [showClientForm,setShowClientForm]=useState(false);const [showProjectForm,setShowProjectForm]=useState(false)
   const [clientForm,setClientForm]=useState<ClientForm>(emptyClient);const [projectForm,setProjectForm]=useState<ProjectForm>(emptyProject)
+  // Edit reuses the Client Registration form; delete asks for an explicit confirmation.
+  const [editingClient,setEditingClient]=useState<RegisterClient|null>(null);const [deletingClient,setDeletingClient]=useState<RegisterClient|null>(null)
   const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('')
   // Alerts are shown as a short-lived floating popup instead of an inline banner that shifts the page.
   const [alertVisible,setAlertVisible]=useState(false);const [alertSeq,setAlertSeq]=useState(0)
@@ -169,17 +174,67 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   }, [error, alertSeq, alertVisible])
   const projects=(data?.projects??[]).filter(row=>row.client_id===selectedId).map(row=>({...row,status:row.workflow_status}))
 
-  async function createClient(event:FormEvent){
+  function openCreateClient(){
+    setEditingClient(null);setClientForm(emptyClient);clearError();setShowClientForm(true)
+  }
+  function openEditClient(row:RegisterClient){
+    // Backend flags are the only gate: Management rows and other BD users'
+    // clients never open the form, whatever the UI state says.
+    if(!row.can_edit||row.client_source==='management'||row.id<=0||busy)return
+    setClientForm({
+      client_code:row.client_code,client_name:row.client_name,client_email:row.client_email||'',
+      organization_email:row.organization_email||'',address:row.address||'',country:row.country||'India',
+      gst_number:row.gst_number||'',contact_person_name:row.contact_person_name,
+      contact_person_email:row.contact_person_email||'',contact_person_phone:row.contact_person_phone||'',
+      bd_name:row.bd_name||row.source_person_name||'',
+    })
+    setShowClientForm(false);clearError();setEditingClient(row)
+  }
+  function closeClientForm(){
+    setShowClientForm(false);setEditingClient(null);setClientForm(emptyClient);clearError()
+  }
+  function clientPayload(){
+    return {
+      client_code:clientForm.client_code,client_name:clientForm.client_name,client_email:clientForm.client_email||null,
+      organization_email:clientForm.organization_email||null,address:clientForm.address||null,gst_number:clientForm.gst_number||null,
+      contact_person_name:clientForm.contact_person_name,contact_person_email:clientForm.contact_person_email||null,
+      contact_person_phone:clientForm.contact_person_phone||null,bd_name:clientForm.bd_name||null,country:clientForm.country,source_team:'bd_team',is_active:true,
+    }
+  }
+  async function submitClientForm(event:FormEvent){
     event.preventDefault();setBusy(true);clearError();setNotice('')
+    const editing=editingClient
     try{
-      const saved=await apiFetch<Client>(employeeMode?'/bd-employee/direct/clients':'/operations/workflow/bd/clients',{method:'POST',body:JSON.stringify({
-        client_code:clientForm.client_code,client_name:clientForm.client_name,client_email:clientForm.client_email||null,
-        organization_email:clientForm.organization_email||null,address:clientForm.address||null,gst_number:clientForm.gst_number||null,
-        contact_person_name:clientForm.contact_person_name,contact_person_email:clientForm.contact_person_email||null,
-        contact_person_phone:clientForm.contact_person_phone||null,bd_name:clientForm.bd_name||null,country:clientForm.country,source_team:'bd_team',is_active:true,
-      })})
-      setClientForm(emptyClient);setShowClientForm(false);setSelectedId(saved.id);setNotice(`Client ID ${saved.client_code} created.`);load()
-    }catch(err){showError(err instanceof Error?err.message:'Unable to create client')}finally{setBusy(false)}
+      const saved=await apiFetch<Client>(editing?`${clientApi}/${editing.id}`:clientApi,{method:editing?'PUT':'POST',body:JSON.stringify(clientPayload())})
+      if(editing){
+        // Creator id, registration date, source team and project ownership are
+        // never part of this payload - the backend ignores them.
+        setEditingClient(null);setClientForm(emptyClient)
+        setNotice(`Client ID ${saved.client_code} updated.`)
+      }else{
+        setShowClientForm(false);setClientForm(emptyClient);setSelectedId(saved.id)
+        setNotice(`Client ID ${saved.client_code} created.`)
+      }
+      load()
+    }catch(err){showError(err instanceof Error?err.message:editing?'Unable to update client':'Unable to create client')}finally{setBusy(false)}
+  }
+
+  async function confirmDeleteClient(){
+    const target=deletingClient
+    if(!target||busy)return
+    setBusy(true);clearError();setNotice('')
+    try{
+      await apiFetch(`${clientApi}/${target.id}`,{method:'DELETE'})
+      setDeletingClient(null)
+      if(editingClient?.id===target.id)closeClientForm()
+      if(selectedId===target.id){setSelectedId(null);setShowProjectForm(false);setShowPilotForm(false)}
+      setNotice(`Client ID ${target.client_code} deleted.`)
+      load()
+    }catch(err){
+      // Nothing was removed: the client stays in the register as it was.
+      setDeletingClient(null)
+      showError(err instanceof Error?err.message:'Unable to delete client')
+    }finally{setBusy(false)}
   }
 
   async function createProject(submit:boolean){
@@ -242,15 +297,15 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
       {unified && <><div><span>My Clients</span><strong>{visibleClients.filter(isMine).length}</strong></div><div><span>Management Clients</span><strong>{visibleClients.filter(row=>row.client_source==='management').length}</strong></div></>}
       <div><span>Projects linked</span><strong>{dashboardProjects.length}</strong></div>
       {unified && <><div><span>Total Value</span><strong>{financialTotal('value_inr')}</strong></div></>}
-    </>} actions={<><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>{!managementMode && <button className="operations-button" onClick={()=>setShowClientForm(true)}><Plus size={16}/> New Client</button>}</>} meta={<><span className="nk-meta-chip"><Building2 size={14}/> {visibleClients.length} clients on record</span><span className="nk-meta-chip"><FolderKanban size={14}/> Project creation starts from a selected Client ID</span><span className="nk-meta-chip"><ShieldCheck size={14}/> Client ID entered manually · duplicates rejected</span></>}/>
+    </>} actions={<><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>{!managementMode && <button className="operations-button" onClick={openCreateClient}><Plus size={16}/> New Client</button>}</>} meta={<><span className="nk-meta-chip"><Building2 size={14}/> {visibleClients.length} clients on record</span><span className="nk-meta-chip"><FolderKanban size={14}/> Project creation starts from a selected Client ID</span><span className="nk-meta-chip"><ShieldCheck size={14}/> Client ID entered manually · duplicates rejected</span></>}/>
     {(notice||(error&&alertVisible))&&<div className="operations-toast-stack">
       {notice&&<div className="operations-toast success" role="status" aria-live="polite"><CheckCircle2 size={16}/><div>{notice}</div><button type="button" className="operations-toast-close" aria-label="Dismiss message" onClick={()=>setNotice('')}><X size={14}/></button></div>}
       {error&&alertVisible&&<div className="operations-toast error" role="alert" aria-live="assertive"><AlertTriangle size={16}/><div>{error}</div><button className="operations-button secondary" type="button" onClick={load}><RefreshCw size={14}/> Retry</button><button type="button" className="operations-toast-close" aria-label="Dismiss error" onClick={()=>setAlertVisible(false)}><X size={14}/></button></div>}
     </div>}
 
-    {showClientForm&&<section className="operations-panel"><header><div><span className="operations-kicker">NEW CLIENT</span><h2>Client Details</h2><p>Client ID is manually entered and duplicate IDs are rejected by the backend.</p></div></header><form className="operations-form-grid" onSubmit={createClient}>
+    {(showClientForm||editingClient)&&<section className="operations-panel"><header><div><span className="operations-kicker">{editingClient?'EDIT CLIENT':'NEW CLIENT'}</span><h2>{editingClient?'Edit Client':'Client Details'}</h2><p>{editingClient?'Update the client master details. Creator, registration date, source team and project history are never changed.':'Client ID is manually entered and duplicate IDs are rejected by the backend.'}</p></div></header><form className="operations-form-grid" onSubmit={submitClientForm}>
       <label className="operations-field"><span>Client Organization Name </span><input required value={clientForm.client_name} onChange={e=>setClientForm({...clientForm,client_name:e.target.value})}/></label>
-      <label className="operations-field"><span>Client ID  (manual)</span><input required value={clientForm.client_code} onChange={e=>setClientForm({...clientForm,client_code:e.target.value.toUpperCase()})}/></label>
+      <label className="operations-field"><span>Client ID  (manual)</span><input required value={clientForm.client_code} disabled={Boolean(editingClient&&!editingClient.can_edit_client_code)} title={editingClient&&!editingClient.can_edit_client_code?'Client ID cannot be changed because this client has existing projects or linked records.':'Client ID is manually entered and duplicate IDs are rejected by the backend.'} onChange={e=>setClientForm({...clientForm,client_code:e.target.value.toUpperCase()})}/></label>
       <label className="operations-field"><span>Client Email ID</span><input type="email" value={clientForm.client_email} onChange={e=>setClientForm({...clientForm,client_email:e.target.value})}/></label>
       <label className="operations-field"><span>Organization Email ID</span><input type="email" value={clientForm.organization_email} onChange={e=>setClientForm({...clientForm,organization_email:e.target.value})}/></label>
      <div className="bd-country-align">
@@ -278,18 +333,18 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
       <label className="operations-field"><span>Contact Person Name </span><input required value={clientForm.contact_person_name} onChange={e=>setClientForm({...clientForm,contact_person_name:e.target.value})}/></label>
       <label className="operations-field"><span>Contact Person Email ID</span><input type="email" value={clientForm.contact_person_email} onChange={e=>setClientForm({...clientForm,contact_person_email:e.target.value})}/></label>
       <label className="operations-field"><span>Contact Person Ph/no</span><input value={clientForm.contact_person_phone} onChange={e=>setClientForm({...clientForm,contact_person_phone:e.target.value})}/></label>
-      <label className="operations-field"><span>BD Person Name</span><input value={clientForm.bd_name} onChange={e=>setClientForm({...clientForm,bd_name:e.target.value})}/></label>
-      <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy}>{busy?'Creating…':'Create Client'}</button><button type="button" className="operations-button secondary" onClick={()=>setShowClientForm(false)}>Cancel</button></div>
+      <label className="operations-field"><span>BD Person Name</span><input value={clientForm.bd_name} disabled={Boolean(editingClient)} title={editingClient?'BD Person is registration attribution and cannot be changed.':'BD Person is recorded with the registration.'} onChange={e=>setClientForm({...clientForm,bd_name:e.target.value})}/></label>
+      <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy}>{busy?(editingClient?'Saving…':'Creating…'):(editingClient?'Save Changes':'Create Client')}</button><button type="button" className="operations-button secondary" disabled={busy} onClick={closeClientForm}>Cancel</button></div>
     </form></section>}
 
     {!selected && unified && <div className="unified-client-tabs" role="group" aria-label="Client source">
       {([['all','All Clients',data?.clients.length??0],['my','My Clients',myCount],['management','Management Clients',managementCount]] as const).map(([key,label,count])=><button key={key} type="button" className={'operations-button '+(clientTab===key?'':'secondary')} aria-pressed={clientTab===key} onClick={()=>{setClientTab(key);register.setPage(1)}}>{label} ({count}){key==='management'&&<ManagementClientPendingBadge/>}</button>)}
     </div>}
-    {!selected&&<ClientRegisterPanel register={register} loading={!data&&!error} onView={setSelectedId} onCreateClient={managementMode ? undefined : ()=>setShowClientForm(true)} onCreateProject={id=>openPaidProject(id)} onCreatePilot={openPilot}/>}
+    {!selected&&<ClientRegisterPanel register={register} loading={!data&&!error} onView={setSelectedId} onCreateClient={managementMode ? undefined : openCreateClient} onCreateProject={id=>openPaidProject(id)} onCreatePilot={openPilot} onEdit={managementMode?undefined:openEditClient} onDelete={managementMode?undefined:(client=>setDeletingClient(client))}/>}
 
     {selected&&<>
       <BackToClientsButton onClick={()=>{setSelectedId(null);setShowProjectForm(false);setShowPilotForm(false)}}/>
-      <ClientDetailPanel client={selected} onCreateProject={selected.is_active ? ()=>openPaidProject(selected.id) : undefined} onCreatePilot={selected.is_active ? ()=>openPilot(selected.id) : undefined}/>
+      <ClientDetailPanel client={selected} onCreateProject={selected.is_active ? ()=>openPaidProject(selected.id) : undefined} onCreatePilot={selected.is_active ? ()=>openPilot(selected.id) : undefined} onEdit={managementMode?undefined:openEditClient} onDelete={managementMode?undefined:(client=>setDeletingClient(client))}/>
 
 
       {showPilotForm&&!managementSelected&&<section className="operations-panel"><header><div><span className="operations-kicker">FREE PILOT · {selected.client_code}</span><h2>Create Pilot Demonstration</h2><p>Client provides a small data sample, approximately 2%. The normal technical workflow runs in full. No Finance approval, client invoice, payment or expenses.</p></div></header>
@@ -376,6 +431,19 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
         <Link to={bdWorkspace + "/feedback?project=" + row.id}>{row.feedback_status ? "Feedback: " + row.feedback_status.replaceAll("_"," ") : "View feedback and lifecycle"}</Link>
       </div>)}</section>}
     </>}
+
+    {deletingClient&&<div role="dialog" aria-modal="true" aria-labelledby="delete-client-title" aria-describedby="delete-client-message" style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,18,32,0.65)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+      <div className="operations-panel" style={{width:'min(460px,100%)',padding:24}}>
+        <span className="operations-kicker">CLIENT REGISTER</span>
+        <h2 id="delete-client-title">Delete Client</h2>
+        <p id="delete-client-message">Are you sure you want to delete this client? This action cannot be undone.</p>
+        <p className="operations-note">{deletingClient.client_code} · {deletingClient.client_name}</p>
+        <div className="operations-actions">
+          <button type="button" className="operations-button secondary" disabled={busy} onClick={()=>setDeletingClient(null)}>Cancel</button>
+          <button type="button" className="operations-button client-delete-confirm" disabled={busy} onClick={()=>void confirmDeleteClient()}>{busy?'Deleting…':'Delete Client'}</button>
+        </div>
+      </div>
+    </div>}
 
     {conversionPrompt&&<div role="dialog" aria-modal="true" aria-label="Pilot conversion decision" style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(5,18,32,0.65)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
       <div className="operations-panel" style={{width:'min(540px,100%)',maxHeight:'85vh',overflowY:'auto',padding:24}}>

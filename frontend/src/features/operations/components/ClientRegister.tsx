@@ -1,4 +1,4 @@
-import { ArrowLeft, Building2, FolderOpen, FolderPlus, LayoutGrid, MapPin, Search, Table2, UserRound, X } from 'lucide-react'
+import { ArrowLeft, Building2, FolderOpen, FolderPlus, LayoutGrid, MapPin, Pencil, Search, Table2, Trash2, UserRound, X } from 'lucide-react'
 import { useRef } from 'react'
 import { buildPageList, CLIENT_SORT_OPTIONS, isClientSortKey, isPageSize, PAGE_SIZE_OPTIONS } from './client-register-utils'
 import { label } from './register-utils'
@@ -11,6 +11,11 @@ import '../client-register.css'
  * Finance Client Register (readOnly). With `readOnly`, every mutation control is
  * omitted from the DOM, not merely hidden. Search, sort, pagination and the
  * Cards / Excel switch come from `useClientRegister`, so both pages behave the same.
+ *
+ * Edit / Delete are offered only when the backend returned `can_edit` /
+ * `can_delete` for the authenticated user. The flags are calculated from the
+ * persisted creator id, so visibility, tab filters and frontend state never
+ * grant a mutation control.
  */
 
 export type RegisterClient = {
@@ -19,6 +24,8 @@ export type RegisterClient = {
   contact_person_email?: string | null; contact_person_phone?: string | null; bd_name?: string | null; source_person_name?: string | null
   project_count: number; created_by_name?: string | null; updated_by_name?: string | null
   address?: string | null; primary_phone?: string | null; created_at?: string | null
+  /** Server-calculated creator permissions (absent for read-only consumers). */
+  can_edit?: boolean; can_delete?: boolean; can_edit_client_code?: boolean
 }
 
 export type RegisterClientProject = {
@@ -26,12 +33,51 @@ export type RegisterClientProject = {
   start_date?: string | null; end_date?: string | null; status: string
 }
 
-export function ClientRegisterPanel({ register, onView, onCreateProject, onCreatePilot, onCreateClient, readOnly = false, loading = false }: {
+type ClientMutationHandlers = {
+  onEdit?: (client: RegisterClient) => void
+  onDelete?: (client: RegisterClient) => void
+}
+
+/**
+ * A row is editable / deletable only when the server said so for this user.
+ * Management rows belong to the Management register (its own endpoints), and
+ * the UI-only negative ids used for those rows are never mutable here.
+ */
+function canEditRow(row: RegisterClient) {
+  return Boolean(row.can_edit) && row.client_source !== 'management' && row.id > 0
+}
+
+function canDeleteRow(row: RegisterClient) {
+  return Boolean(row.can_delete) && row.client_source !== 'management' && row.id > 0
+}
+
+function ClientRowActions({ row, onEdit, onDelete, disabled = false }: {
+  row: RegisterClient
+  onEdit?: (client: RegisterClient) => void
+  onDelete?: (client: RegisterClient) => void
+  disabled?: boolean
+}) {
+  const edit = onEdit && canEditRow(row)
+  const remove = onDelete && canDeleteRow(row)
+  if (!edit && !remove) return null
+  return <span className="client-icon-actions">
+    {edit && <button type="button" className="client-icon-button client-icon-button--edit" title="Edit Client"
+      aria-label={`Edit Client ${row.client_code}`} disabled={disabled}
+      onClick={() => onEdit?.(row)}><Pencil size={15} /></button>}
+    {remove && <button type="button" className="client-icon-button client-icon-button--delete" title="Delete Client"
+      aria-label={`Delete Client ${row.client_code}`} disabled={disabled}
+      onClick={() => onDelete?.(row)}><Trash2 size={15} /></button>}
+  </span>
+}
+
+export function ClientRegisterPanel({ register, onView, onCreateProject, onCreatePilot, onCreateClient, onEdit, onDelete, readOnly = false, loading = false }: {
   register: ClientRegisterState<RegisterClient>
   onView: (clientId: number) => void
   onCreateProject?: (clientId: number) => void
   onCreatePilot?: (clientId: number) => void
   onCreateClient?: () => void
+  onEdit?: (client: RegisterClient) => void
+  onDelete?: (client: RegisterClient) => void
   readOnly?: boolean
   loading?: boolean
 }) {
@@ -39,14 +85,16 @@ export function ClientRegisterPanel({ register, onView, onCreateProject, onCreat
   const createProject = !readOnly ? onCreateProject : undefined
   const createPilot = !readOnly ? onCreatePilot : undefined
   const createClient = !readOnly ? onCreateClient : undefined
+  const editClient = !readOnly ? onEdit : undefined
+  const removeClient = !readOnly ? onDelete : undefined
   const rows = register.pageRows
   const goToPage = (page: number) => { register.setPage(page); panelRef.current?.scrollIntoView({ block: 'start' }) }
   return <section ref={panelRef} className="operations-panel client-register"><header><div><span className="operations-kicker">CLIENT REGISTER</span><h2>Existing Clients</h2></div></header>
     <ClientRegisterToolbar register={register} loading={loading} />
     {loading && <div className="operations-empty">Loading clients...</div>}
     {!loading && rows.length > 0 && (register.view === 'excel'
-      ? <ClientExcelView rows={rows} onView={onView} onCreateProject={createProject} onCreatePilot={createPilot} />
-      : <ClientCardView rows={rows} onView={onView} onCreateProject={createProject} onCreatePilot={createPilot} />)}
+      ? <ClientExcelView rows={rows} onView={onView} onCreateProject={createProject} onCreatePilot={createPilot} onEdit={editClient} onDelete={removeClient} />
+      : <ClientCardView rows={rows} onView={onView} onCreateProject={createProject} onCreatePilot={createPilot} onEdit={editClient} onDelete={removeClient} />)}
     {!loading && !rows.length && (register.totalCount === 0
       ? <div className="nk-empty"><span className="nk-empty-icon"><Building2 size={22} /></span><h3>No clients registered yet</h3><p>Clients are the starting point for every project in this register. Register the first client to begin creating and tracking project work.</p>{createClient && <div className="nk-empty-action"><button className="operations-button" onClick={createClient}>New Client</button></div>}</div>
       : <div className="nk-empty"><span className="nk-empty-icon"><Search size={22} /></span><h3>No matching clients</h3><p>Nothing matches “{register.query}”. Try another Client ID, name, country or contact, or clear the search to see the full Client Register.</p><div className="nk-empty-action"><button type="button" className="operations-button secondary" onClick={register.clearSearch}>Clear search</button></div></div>)}
@@ -82,10 +130,10 @@ export function ClientRegisterToolbar({ register, loading = false }: { register:
   </div>
 }
 
-type ClientViewProps = { rows: RegisterClient[]; onView: (clientId: number) => void; onCreateProject?: (clientId: number) => void; onCreatePilot?: (clientId: number) => void }
+type ClientViewProps = { rows: RegisterClient[]; onView: (clientId: number) => void; onCreateProject?: (clientId: number) => void; onCreatePilot?: (clientId: number) => void } & ClientMutationHandlers
 
-export function ClientCardView({ rows, onView, onCreateProject, onCreatePilot }: ClientViewProps) {
-  return <div className="operations-client-grid">{rows.map(row => <article key={row.id} className="operations-client-card"><div><Building2 size={22} /><span className="operations-status">{row.client_code}</span></div><h3>{row.client_name}</h3>{row.client_source && <><span className="operations-status">{row.client_source==='management'?'Management Client':'BD Client'}</span><p>Registered by: {row.created_by_name || row.source_person_name || 'Not recorded'}</p>{row.assigned_bd_name && <p>Assigned to: {row.assigned_bd_name}</p>}</>}<p><MapPin size={14} />{row.location || row.country || 'Location not recorded'}</p><p><UserRound size={14} />{row.contact_person_name || 'Contact not recorded'}</p><strong>{row.project_count} Project{row.project_count === 1 ? '' : 's'}</strong><div className="operations-actions"><button className="operations-button secondary" onClick={() => onView(row.id)}>View Client</button>{onCreateProject && <button className="operations-button" onClick={() => onCreateProject(row.id)}><FolderPlus size={15} /> Create Project</button>}{onCreatePilot && <button className="operations-button secondary" onClick={() => onCreatePilot(row.id)}><FolderPlus size={15} /> Create Pilot</button>}</div></article>)}</div>
+export function ClientCardView({ rows, onView, onCreateProject, onCreatePilot, onEdit, onDelete }: ClientViewProps) {
+  return <div className="operations-client-grid">{rows.map(row => <article key={row.id} className="operations-client-card"><div><Building2 size={22} /><span className="operations-status">{row.client_code}</span><ClientRowActions row={row} onEdit={onEdit} onDelete={onDelete} /></div><h3>{row.client_name}</h3>{row.client_source && <><span className="operations-status">{row.client_source==='management'?'Management Client':'BD Client'}</span><p>Registered by: {row.created_by_name || row.source_person_name || 'Not recorded'}</p>{row.assigned_bd_name && <p>Assigned to: {row.assigned_bd_name}</p>}</>}<p><MapPin size={14} />{row.location || row.country || 'Location not recorded'}</p><p><UserRound size={14} />{row.contact_person_name || 'Contact not recorded'}</p><strong>{row.project_count} Project{row.project_count === 1 ? '' : 's'}</strong><div className="operations-actions"><button className="operations-button secondary" onClick={() => onView(row.id)}>View Client</button>{onCreateProject && <button className="operations-button" onClick={() => onCreateProject(row.id)}><FolderPlus size={15} /> Create Project</button>}{onCreatePilot && <button className="operations-button secondary" onClick={() => onCreatePilot(row.id)}><FolderPlus size={15} /> Create Pilot</button>}</div></article>)}</div>
 }
 
 function formatCreated(value?: string | null) {
@@ -98,7 +146,7 @@ function cell(value?: string | null) {
   return value ? <span title={value}>{value}</span> : <span className="client-excel-empty">—</span>
 }
 
-export function ClientExcelView({ rows, onView, onCreateProject, onCreatePilot }: ClientViewProps) {
+export function ClientExcelView({ rows, onView, onCreateProject, onCreatePilot, onEdit, onDelete }: ClientViewProps) {
   return <div className="operations-table-wrap client-excel-wrap"><table className="operations-table client-excel-table">
     <thead><tr><th>Client ID</th><th>Client Name</th><th>Country</th><th>Country</th><th>Contact Person</th><th>Phone</th><th>Email</th><th className="client-excel-num">Projects</th><th>Created</th><th>Action</th></tr></thead>
     <tbody>{rows.map(row => <tr key={row.id}>
@@ -111,7 +159,7 @@ export function ClientExcelView({ rows, onView, onCreateProject, onCreatePilot }
       <td className="client-excel-wide">{cell(row.contact_person_email || row.client_email || row.organization_email)}</td>
       <td className="client-excel-num">{row.project_count}</td>
       <td>{formatCreated(row.created_at)}</td>
-      <td className="client-excel-actions"><button className="operations-button secondary" onClick={() => onView(row.id)}>View Client</button>{onCreateProject && <button className="operations-button" onClick={() => onCreateProject(row.id)}><FolderPlus size={14} /> Create Project</button>}{onCreatePilot && <button className="operations-button secondary" onClick={() => onCreatePilot(row.id)}><FolderPlus size={14} /> Create Pilot</button>}</td>
+      <td className="client-excel-actions"><ClientRowActions row={row} onEdit={onEdit} onDelete={onDelete} /><button className="operations-button secondary" onClick={() => onView(row.id)}>View Client</button>{onCreateProject && <button className="operations-button" onClick={() => onCreateProject(row.id)}><FolderPlus size={14} /> Create Project</button>}{onCreatePilot && <button className="operations-button secondary" onClick={() => onCreatePilot(row.id)}><FolderPlus size={14} /> Create Pilot</button>}</td>
     </tr>)}</tbody>
   </table></div>
 }
@@ -130,8 +178,8 @@ export function BackToClientsButton({ onClick }: { onClick: () => void }) {
   return <button className="operations-button secondary" onClick={onClick}><ArrowLeft size={15} /> Back to Clients</button>
 }
 
-export function ClientDetailPanel({ client, readOnly = false, onCreateProject, onCreatePilot }: { client: RegisterClient; readOnly?: boolean; onCreateProject?: () => void; onCreatePilot?: () => void }) {
-  return <section className="operations-panel"><header><div><span className="operations-kicker">{client.client_code}</span><h2>{client.client_name}</h2><p>{client.location || client.country || 'Location not recorded'}</p></div>{!readOnly && onCreateProject && <button className="operations-button" onClick={onCreateProject}><FolderPlus size={15} /> Create Project</button>}{!readOnly && onCreatePilot && <button className="operations-button secondary" onClick={onCreatePilot}><FolderPlus size={15} /> Create Pilot</button>}</header>
+export function ClientDetailPanel({ client, readOnly = false, onCreateProject, onCreatePilot, onEdit, onDelete }: { client: RegisterClient; readOnly?: boolean; onCreateProject?: () => void; onCreatePilot?: () => void; onEdit?: (client: RegisterClient) => void; onDelete?: (client: RegisterClient) => void }) {
+  return <section className="operations-panel"><header><div><div className="client-badge-row"><span className="operations-kicker">{client.client_code}</span><ClientRowActions row={client} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} /></div><h2>{client.client_name}</h2><p>{client.location || client.country || 'Location not recorded'}</p></div>{!readOnly && onCreateProject && <button className="operations-button" onClick={onCreateProject}><FolderPlus size={15} /> Create Project</button>}{!readOnly && onCreatePilot && <button className="operations-button secondary" onClick={onCreatePilot}><FolderPlus size={15} /> Create Pilot</button>}</header>
     <div className="operations-detail-grid operations-client-detail-grid"><div><span>GST</span><strong>{client.gst_number || '—'}</strong></div><div><span>Client Email</span><strong>{client.client_email || '—'}</strong></div><div><span>Organization Email</span><strong>{client.organization_email || '—'}</strong></div><div><span>Contact Person</span><strong>{client.contact_person_name || '—'}</strong></div><div><span>Contact Email</span><strong>{client.contact_person_email || '—'}</strong></div><div><span>Contact Phone</span><strong>{client.contact_person_phone || '—'}</strong></div><div><span>BD Person</span><strong>{client.bd_name || client.source_person_name || '—'}</strong></div><div><span>Audit</span><strong>Created by {client.created_by_name || 'System'} · Updated by {client.updated_by_name || 'System'}</strong></div></div>
   </section>
 }

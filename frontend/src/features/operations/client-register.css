@@ -46,6 +46,30 @@
 .client-register-pagination button:disabled { opacity: .45; cursor: not-allowed; }
 .client-register-gap { padding: 0 4px; color: #637083; font-weight: 800; }
 
+/* ---- Creator-only Edit / Delete icon buttons (rendered from backend flags) ---- */
+.client-icon-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.client-badge-row { display: flex; align-items: center; gap: 10px; width: 100%; }
+.client-badge-row .operations-kicker { margin-bottom: 0; }
+.client-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 8px; cursor: pointer; flex: 0 0 auto; }
+.client-icon-button--edit { background: #e7f0ff; color: #123a86; border-color: #c9dcff; }
+.client-icon-button--edit:hover { background: #123a86; color: #fff; border-color: #123a86; }
+.client-icon-button--delete { background: #fdeaea; color: #b3261e; border-color: #f7cdcb; }
+.client-icon-button--delete:hover { background: #b3261e; color: #fff; border-color: #b3261e; }
+.client-icon-button:disabled { opacity: .5; cursor: not-allowed; }
+.client-icon-button:focus-visible { outline: 2px solid #0f6fff; outline-offset: 2px; }
+
+/* Cards View: the Client ID badge keeps its place on the right, actions beside it. */
+.client-register .operations-client-card > div:first-child .operations-status { margin-left: auto; }
+.client-register .operations-client-card > div:first-child .client-icon-actions { margin-left: 6px; }
+
+/* The Excel table collapses every span into one ellipsised line. */
+.client-register .client-excel-table td .client-icon-actions { display: inline-flex; max-width: none; overflow: visible; }
+.client-register .client-excel-actions .client-icon-actions { margin-right: 8px; }
+
+/* Delete confirmation dialog action. */
+.client-delete-confirm { background: #b3261e; border-color: #b3261e; color: #fff; }
+.client-delete-confirm:hover:not(:disabled) { background: #8f1e18; border-color: #8f1e18; }
+
 @media (max-width: 720px) {
   .client-register-controls { gap: 10px; }
   .client-register .client-register-search { flex-basis: 100%; }

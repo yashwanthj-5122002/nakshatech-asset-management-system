@@ -24,7 +24,9 @@ from app.modules.bd_employee.handoff_models import BdClientHandoff, BdEmployeePr
 from app.modules.commercial.models import ProjectCommercialEstimateRevision
 from app.modules.finance.models import FinanceClient, FinanceProject
 from app.modules.finance.sales_revenue_service import _baseline_revision, _baseline_sales_inr
-from app.modules.finance.visibility import hidden_client_ids
+from app.modules.finance.visibility import hidden_client_ids, hidden_project_ids
+from app.modules.management_clients.models import ManagementClientIntake
+from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.operations.models import ProjectWorkflow
 
 router = APIRouter(prefix="/bd-employee/manager", tags=["BD Manager My Team"])
@@ -106,7 +108,7 @@ def _confirmed_project_amount(revisions: list[ProjectCommercialEstimateRevision]
     return value if value >= 0 else None
 
 
-def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop: datetime) -> dict[int, dict]:
+def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop: datetime, breakdown: dict | None = None) -> dict[int, dict]:
     """Attribute each eligible BD-origin project to at most one BD employee.
 
     Reuse the employee project visibility boundary (incl. centrally hidden
@@ -126,6 +128,19 @@ def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop
         for project in rows:
             projects[project.id] = project
             candidates[project.id].append((employee.id, 2))  # least-specific ownership
+    management_keys = {}
+    for project, link, intake in db.execute(select(FinanceProject, ManagementProjectLink, ManagementClientIntake).join(
+        ManagementProjectLink, ManagementProjectLink.project_id == FinanceProject.id
+    ).join(ManagementClientIntake, ManagementClientIntake.id == ManagementProjectLink.management_client_id
+    ).join(ProjectWorkflow, ProjectWorkflow.project_id == FinanceProject.id).where(
+        ManagementClientIntake.assigned_bd_user_id.in_([e.id for e in employees]),
+        ManagementClientIntake.is_active.is_(True), ManagementProjectLink.bd_managed.is_(True),
+        ProjectWorkflow.bd_owner_user_id == ManagementClientIntake.assigned_bd_user_id,
+        FinanceProject.id.not_in(hidden_project_ids(db)), FinanceProject.client_id.not_in(hidden_client_ids(db)),
+    )).all():
+        projects[project.id] = project
+        candidates[project.id] = [(intake.assigned_bd_user_id, 0)]
+        management_keys[project.id] = intake.id
     if not projects:
         return result
 
@@ -149,6 +164,9 @@ def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop
         workflow = workflows.get(project_id)
         client = clients.get(project.client_id)
         if workflow is None or client is None:
+            continue
+        if project_id in management_keys:
+            selected[project_id] = owners[0][0]
             continue
         link = links.get(project_id)
         approved = approved_links.get(link.request_id) if link is not None else None
@@ -183,6 +201,12 @@ def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop
         if workflow.submitted_at is None or not (start <= workflow.submitted_at < stop):
             continue
         amount = _confirmed_project_amount(revisions_by_project.get(project_id, []), workflow)
+        if breakdown is not None:
+            key = f"management:{management_keys[project_id]}" if project_id in management_keys else f"finance:{projects[project_id].client_id}"
+            breakdown.setdefault(owner_id, {}).setdefault(key, []).append({
+                "id": project_id, "name": projects[project_id].project_name,
+                "code": projects[project_id].project_code, "value": float(amount) if amount is not None else None,
+            })
         if amount is None:
             missing.add(owner_id)
             continue
@@ -193,6 +217,14 @@ def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop
             None if employee.id in missing else float(total_by_employee[employee.id])
         )
     return result
+
+
+def _management_clients(db, employee_id, start, stop):
+    return list(db.scalars(select(ManagementClientIntake).where(
+        ManagementClientIntake.assigned_bd_user_id == employee_id,
+        ManagementClientIntake.is_active.is_(True), ManagementClientIntake.created_at >= start,
+        ManagementClientIntake.created_at < stop,
+    )).all())
 
 
 def _team_summary(db: Session, *, employees: list[User], start_date: date, end_date: date) -> dict:
@@ -245,13 +277,15 @@ def _team_summary(db: Session, *, employees: list[User], start_date: date, end_d
                 results[uid][metric] = count
     # Registered clients are FinanceClient rows, NOT names in the prospects table.
     hidden = set(hidden_client_ids(db)) if ids else set()
-    unique_client_ids: set[int] = set()
-    sales = _employee_sales(db, employees=employees, start=start, stop=stop)
+    unique_client_ids: set[str] = set()
+    all_sales = _employee_sales(db, employees=_employees(db), start=start, stop=stop)
+    sales = {e.id: all_sales[e.id] for e in employees}
     for employee in employees:
         client_ids = _registered_client_ids(db, employee_id=employee.id,
                                             start=start, stop=stop, hidden=hidden)
-        results[employee.id]["clients"] = len(client_ids)
-        unique_client_ids.update(client_ids)
+        management_ids = {f"management:{c.id}" for c in _management_clients(db, employee.id, start, stop)}
+        results[employee.id]["clients"] = len(client_ids) + len(management_ids)
+        unique_client_ids.update({f"finance:{cid}" for cid in client_ids} | management_ids)
     rows = []
     for employee in employees:
         rows.append({
@@ -296,6 +330,7 @@ def my_team_employee_details(
     employee_id: str, start_date: date = Query(...), end_date: date = Query(...),
     prospects_offset: int = Query(default=0, ge=0, le=100000),
     activities_offset: int = Query(default=0, ge=0, le=100000),
+    clients_offset: int = Query(default=0, ge=0, le=100000),
     limit: int = Query(default=25, ge=1, le=100),
     db: Session = Depends(get_db),
     _manager_id: int = Depends(_only_bd_manager),
@@ -321,12 +356,38 @@ def my_team_employee_details(
         p, (p.id == a.prospect_id) & (p.owner_user_id == a.owner_user_id)
     ).where(*activities_filter).order_by(a.contacted_at.desc(), a.id.desc())
       .offset(activities_offset).limit(limit)).all()
+    breakdown = {}
+    _employee_sales(db, employees=_employees(db), start=start, stop=stop, breakdown=breakdown)
+    project_groups = breakdown.get(employee.id, {})
+    registered = _registered_client_ids(db, employee_id=employee.id, start=start, stop=stop, hidden=set(hidden_client_ids(db)))
+    finance_ids = registered | {int(k.split(":")[1]) for k in project_groups if k.startswith("finance:")}
+    management = {c.id: c for c in _management_clients(db, employee.id, start, stop)}
+    extra_ids = {int(k.split(":")[1]) for k in project_groups if k.startswith("management:")} - management.keys()
+    if extra_ids:
+        management.update({c.id: c for c in db.scalars(select(ManagementClientIntake).where(ManagementClientIntake.id.in_(extra_ids), ManagementClientIntake.assigned_bd_user_id == employee.id)).all()})
+    client_rows = []
+    def add_client(c, key, email, is_registered):
+        projects = project_groups.get(key, [])
+        client_rows.append({"id": key, "name": c.client_name, "contact": c.contact_person_name,
+            "email": email, "created_at": c.created_at, "active": c.is_active, "registered_in_period": is_registered,
+            "projects": projects, "value": None if any(p["value"] is None for p in projects) else float(sum(Decimal(str(p["value"])) for p in projects))})
+    for c in db.scalars(select(FinanceClient).where(FinanceClient.id.in_(finance_ids))).all():
+        add_client(c, f"finance:{c.id}", c.client_email, c.id in registered)
+    for c in management.values():
+        add_client(c, f"management:{c.id}", c.contact_person_email or c.client_email, start <= c.created_at < stop)
+    client_rows.sort(key=lambda c: (c["name"].casefold(), c["id"]))
+    history = defaultdict(list)
+    for event in db.scalars(select(a).where(*activities_filter, a.prospect_id.in_([p.id for p in prospects])).order_by(a.contacted_at.desc(), a.id.desc())).all():
+        history[event.prospect_id].append({"id": event.id, "channel": event.channel, "outcome": event.outcome,
+            "custom_response": event.custom_response, "remarks": event.remarks, "contacted_at": event.contacted_at})
     return {
         "employee": {"id": employee.employee_id, "name": employee.full_name, "email": employee.email},
         "period": {"start_date": start_date, "end_date": end_date},
+        "clients": {"total": len(client_rows), "offset": clients_offset, "items": client_rows[clients_offset:clients_offset+limit]},
         "prospects": {"total": prospects_total, "offset": prospects_offset, "items": [{
             "id": item.id, "company_name": item.company_name, "source": item.source,
             "contact_person": item.contact_person, "contact_email": item.contact_email,
+            "contact_phone": item.contact_phone, "history": history[item.id],
             "service_interest": item.service_interest, "status": item.status,
             "custom_response": item.custom_response,
             "next_followup_date": item.next_followup_date, "created_at": item.created_at,

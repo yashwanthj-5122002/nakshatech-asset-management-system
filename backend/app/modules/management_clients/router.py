@@ -33,7 +33,7 @@ from app.modules.operations.lifecycle_service import (
 )
 from app.modules.operations.production_items import build_item_rows, file_aggregates_for_packages
 from app.modules.operations.models import WorkPackageItem
-from app.modules.management_clients.models import ManagementClientIntake
+from app.modules.management_clients.models import ManagementClientIntake, ManagementAdditionalProjectRequest
 from app.modules.management_clients.schemas import ManagementClientInput, ManagementClientResponse
 from app.modules.notifications.service import resolve_notifications
 
@@ -48,6 +48,39 @@ def _management_only(auth: CurrentAuth) -> None:
     email = str(auth.user.email or "").strip().lower()
     if role != "management" or email not in MANAGEMENT_EMAILS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Management client register access denied")
+
+
+def _require_client_owner(row, auth: CurrentAuth) -> None:
+    if row.created_by_id != auth.user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the original client creator can modify or delete this client",
+        )
+
+
+def _client_has_dependencies(db: Session, row) -> bool:
+    project = db.scalar(
+        select(ManagementProjectLink.project_id).where(
+            ManagementProjectLink.management_client_id == row.id
+        ).limit(1)
+    )
+    if project is not None:
+        return True
+
+    request_id = db.scalar(
+        select(ManagementAdditionalProjectRequest.id).where(
+            ManagementAdditionalProjectRequest.management_client_id == row.id
+        ).limit(1)
+    )
+    if request_id is not None:
+        return True
+
+    finance_client = db.scalar(
+        select(FinanceClient.id).where(
+            FinanceClient.client_code == row.client_code
+        ).limit(1)
+    )
+    return finance_client is not None
 
 
 def _check_code(db: Session, client_code: str, exclude_id: int | None = None) -> None:
@@ -84,6 +117,11 @@ def list_management_clients(
     owners = dict(db.execute(select(User.id, User.full_name).where(User.id.in_(owner_ids))).all())
     return [ManagementClientResponse.model_validate(row).model_copy(update={
         "assigned_bd_name": owners.get(row.assigned_bd_user_id),
+        "can_edit": row.created_by_id == auth.user.id,
+        "can_delete": (
+            row.created_by_id == auth.user.id
+            and not _client_has_dependencies(db, row)
+        ),
     }) for row in rows]
 
 
@@ -255,15 +293,47 @@ def create_assigned_management_project(
             "commercial": commercial_summary(db, project_id=project.id)}
 
 
+class ManagementClientUpdateInput(ManagementClientInput):
+    assigned_bd_user_id: int | None = Field(default=None, gt=0)
+
+
 @router.put("/{client_id}", response_model=ManagementClientResponse)
 def update_management_client(
-    client_id: int, payload: ManagementClientInput, request: Request,
+    client_id: int, payload: ManagementClientUpdateInput, request: Request,
     db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth),
 ):
     _management_only(auth)
-    row = db.get(ManagementClientIntake, client_id)
+    row = db.scalar(
+        select(ManagementClientIntake).where(
+            ManagementClientIntake.id == client_id
+        ).with_for_update()
+    )
     if row is None:
         raise HTTPException(status_code=404, detail="Management client not found")
+    _require_client_owner(row, auth)
+
+    previous_bd_user_id = row.assigned_bd_user_id
+    new_bd_user_id = payload.assigned_bd_user_id
+
+    if new_bd_user_id is not None and new_bd_user_id != previous_bd_user_id:
+        if _client_has_dependencies(db, row):
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot reassign a client with existing projects or linked records",
+            )
+
+        assignee = db.scalar(
+            _eligible_bd_users().where(User.id == new_bd_user_id)
+        )
+
+        if assignee is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Select an active BD Employee or BD Manager",
+            )
+
+        row.assigned_bd_user_id = assignee.id
+
     _check_code(db, payload.client_code, exclude_id=row.id)
     linked_finance_client = db.scalar(select(FinanceClient).where(FinanceClient.client_code == row.client_code))
     if linked_finance_client is not None and linked_finance_client.source_team == "management":
@@ -285,14 +355,22 @@ def update_management_client(
             linked_finance_client.master_profile.contact_person_email = payload.contact_person_email
             linked_finance_client.master_profile.task = payload.work_description
             linked_finance_client.master_profile.updated_by_id = auth.user.id
-    for field, value in _values(payload).items():
+    for field, value in payload.model_dump(
+        exclude={"assigned_bd_user_id"}
+    ).items():
         setattr(row, field, value)
     row.updated_by_id = auth.user.id
     try:
         record_audit(
             db, event_type="MANAGEMENT_CLIENT_UPDATED", request=request, user=auth.user,
             module="management", target_type="management_client_intake", target_id=str(row.id),
-            details={"client_code": row.client_code, "source_person_name": row.source_person_name},
+            details={
+                "client_code": row.client_code,
+                "source_person_name": row.source_person_name,
+                "previous_bd_user_id": previous_bd_user_id,
+                "new_bd_user_id": row.assigned_bd_user_id,
+                "bd_reassigned": previous_bd_user_id != row.assigned_bd_user_id,
+            },
         )
         db.commit()
     except IntegrityError as exc:
@@ -303,6 +381,60 @@ def update_management_client(
         raise
     db.refresh(row)
     return row
+
+
+@router.delete("/{client_id}")
+def delete_management_client(
+    client_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    _management_only(auth)
+
+    row = db.scalar(
+        select(ManagementClientIntake).where(
+            ManagementClientIntake.id == client_id
+        ).with_for_update()
+    )
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Management client not found")
+
+    _require_client_owner(row, auth)
+
+    if _client_has_dependencies(db, row):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete a client with linked projects or records",
+        )
+
+    try:
+        record_audit(
+            db,
+            event_type="MANAGEMENT_CLIENT_DELETED",
+            request=request,
+            user=auth.user,
+            module="management",
+            target_type="management_client_intake",
+            target_id=str(row.id),
+            details={
+                "client_code": row.client_code,
+                "client_name": row.client_name,
+                "created_by_id": row.created_by_id,
+                "assigned_bd_user_id": row.assigned_bd_user_id,
+            },
+        )
+        db.delete(row)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete client because linked records exist",
+        ) from exc
+
+    return {"success": True}
 
 
 def _approval_flags(

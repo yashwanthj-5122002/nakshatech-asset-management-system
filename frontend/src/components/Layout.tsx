@@ -411,7 +411,12 @@ canShowInSidebar(currentUser.role, item))
         ...visibleItems.filter(item => item.to !== '/tickets'),
         ...visibleItems.filter(item => item.to === '/tickets'),
       ]
-    : visibleItems
+    : currentUser.role === 'employee'
+      ? [
+          ...visibleItems.filter(item => item.to !== '/organisation-policies'),
+          ...visibleItems.filter(item => item.to === '/organisation-policies'),
+        ]
+      : visibleItems
   const activeNavItem = findActiveNavItem(available, location.pathname)
   const expenseNavItems = available.filter(item => employeeExpensePaths.has(item.to))
   const expenseHasActive = Boolean(activeNavItem && employeeExpensePaths.has(activeNavItem.to))
