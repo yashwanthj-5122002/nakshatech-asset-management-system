@@ -12,6 +12,7 @@ BD_EMPLOYEE_ROLE = "bd_employee"
 ORTHO_ROLE = "ortho"
 LIDAR_ROLE = "lidar"
 SURVEY_ROLE = "survey"
+SOFTWARE_ROLE = "software"
 CIVIL_ROLE = "civil"
 LASER_SCANNING_ROLE = "laser_scanning"
 BIM_ROLE = "bim"
@@ -31,6 +32,7 @@ VALID_ROLES = {
     ORTHO_ROLE,
     LIDAR_ROLE,
     SURVEY_ROLE,
+    SOFTWARE_ROLE,
     CIVIL_ROLE,
     LASER_SCANNING_ROLE,
     BIM_ROLE,
@@ -68,6 +70,7 @@ def role_display_name(role: str) -> str:
         ORTHO_ROLE: "Ortho",
         LIDAR_ROLE: "LiDAR",
         SURVEY_ROLE: "Survey",
+        SOFTWARE_ROLE: "Software",
         CIVIL_ROLE: "Civil Department",
         LASER_SCANNING_ROLE: "Laser Scanning",
         BIM_ROLE: "BIM Department",

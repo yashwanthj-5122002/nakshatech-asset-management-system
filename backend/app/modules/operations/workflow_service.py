@@ -423,7 +423,7 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
         if role == BD_ROLE:
             item["can_bd_manage"] = workflows[project.id].bd_owner_user_id == actor.id
         payloads.append(item)
-    if role == BD_ROLE:
+    if role in (BD_ROLE, "management"):
         from app.modules.operations.client_dashboard_financials import attach_client_dashboard_financials
         attach_client_dashboard_financials(db, payloads)
     clients = [client for client in list_finance_clients(db)

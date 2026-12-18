@@ -71,23 +71,62 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   const bdWorkspace = employeeMode ? "/bd-employee" : "/bd"
   const [projectType, setProjectType] = useState("regular")
   const { user } = useAuth()
+  const managementViewer = user?.role === "management"
   const unified = !managementMode && (user?.role === "bd" || user?.role === "bd_employee")
+  const showClientTabs = unified || managementViewer
   const [clientTab,setClientTab] = useState<"all"|"my"|"management">("all")
   const [data,setData]=useState<Dashboard|null>(null);const [selectedId,setSelectedId]=useState<number|null>(null)
   const selected=data?.clients.find(row=>row.id===selectedId)??null
   const managementSelected = managementMode || selected?.client_source === 'management'
   const freePilot = managementSelected && projectType === 'free_pilot'
-  const isMine = (row:Client) => row.client_source !== 'management' && (row.created_by_email ? row.created_by_email.toLowerCase() === user?.email.toLowerCase() : employeeMode && row.created_by_name === user?.full_name)
+  const isMine = (row:Client) => managementViewer ? row.client_source === 'bd' : row.client_source !== 'management' && (row.created_by_email ? row.created_by_email.toLowerCase() === user?.email.toLowerCase() : employeeMode && row.created_by_name === user?.full_name)
   const myCount = (data?.clients??[]).filter(isMine).length
   const managementCount = (data?.clients??[]).filter(row=>row.client_source==='management').length
-  const visibleClients = useMemo(()=> (data?.clients??[]).filter(row=>!unified || clientTab==='all' || (clientTab==='management' ? row.client_source==='management' : isMine(row))),[data,unified,clientTab,user?.email,user?.full_name,employeeMode])
+  const visibleClients = useMemo(()=> (data?.clients??[]).filter(row=>!showClientTabs || clientTab==='all' || (clientTab==='management' ? row.client_source==='management' : isMine(row))),[data,showClientTabs,managementViewer,clientTab,user?.email,user?.full_name,employeeMode])
   const dashboardClientIds = new Set(visibleClients.map(row=>row.id))
   const dashboardProjects = [...new Map((data?.projects??[]).filter(row=>dashboardClientIds.has(row.client_id)).map(row=>[row.id,row])).values()]
   const financialTotal = (key:'value_inr') => {
     if (!data || dashboardProjects.some(row=>row.client_dashboard_financials?.[key] == null)) return 'Unavailable'
     return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(dashboardProjects.reduce((sum,row)=>sum+(row.client_dashboard_financials?.[key]??0),0))
   }
-  const register=useClientRegister(visibleClients)
+  const registerClients = useMemo(() => {
+    if (!managementViewer) return visibleClients
+
+    const projectsByClient = new Map<number, Map<number, typeof dashboardProjects[number]>>()
+
+    for (const project of data?.projects ?? []) {
+      if (!projectsByClient.has(project.client_id)) {
+        projectsByClient.set(project.client_id, new Map())
+      }
+      projectsByClient.get(project.client_id)!.set(project.id, project)
+    }
+
+    return visibleClients.map(client => {
+      const linked = [...(projectsByClient.get(client.id)?.values() ?? [])]
+      const unavailable = linked.some(
+        project => project.client_dashboard_financials?.value_inr == null
+      )
+
+      const total = linked.reduce(
+        (sum, project) => sum + (project.client_dashboard_financials?.value_inr ?? 0),
+        0
+      )
+
+      return {
+        ...client,
+        total_project_value_label: unavailable
+          ? 'Unavailable'
+          : new Intl.NumberFormat('en-IN', {
+              style: 'currency',
+              currency: 'INR',
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2
+            }).format(total)
+      }
+    })
+  }, [visibleClients, data, managementViewer])
+
+  const register=useClientRegister(registerClients)
   const [showClientForm,setShowClientForm]=useState(false);const [showProjectForm,setShowProjectForm]=useState(false)
   const [clientForm,setClientForm]=useState<ClientForm>(emptyClient);const [projectForm,setProjectForm]=useState<ProjectForm>(emptyProject)
   // Edit reuses the Client Registration form; delete asks for an explicit confirmation.
@@ -104,6 +143,46 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   function load(){
     clearError()
     const base = apiFetch<Dashboard>(managementMode ? '/management/client-register/assigned' : employeeMode ? '/bd-employee/direct/dashboard' : '/operations/workflow/bd/dashboard')
+    if(managementViewer){
+      void Promise.all([
+        base,
+        apiFetch<Omit<Client,'project_count'>[]>('/management/client-register')
+      ]).then(([dashboard,intakes])=>{
+        const codeKey = (code:string) => code.trim().toUpperCase()
+        const clients:Client[] = dashboard.clients.map(row=>({
+          ...row,
+          client_source:'bd',
+          can_edit:false,
+          can_delete:false,
+          can_edit_client_code:false
+        }))
+        for(const intake of intakes){
+          const index = clients.findIndex(row=>codeKey(row.client_code)===codeKey(intake.client_code))
+          if(index>=0){
+            clients[index]={
+              ...clients[index],
+              client_source:'management',
+              assigned_bd_name:intake.assigned_bd_name,
+              can_edit:false,
+              can_delete:false
+            }
+          }else{
+            clients.push({
+              ...intake,
+              id:-intake.id,
+              client_source:'management',
+              project_count:0,
+              created_by_name:intake.source_person_name,
+              can_edit:false,
+              can_delete:false,
+              can_edit_client_code:false
+            })
+          }
+        }
+        setData({...dashboard,clients})
+      }).catch(err=>showError(err instanceof Error?err.message:'Unable to load all clients'))
+      return
+    }
     void (unified ? Promise.all([base,apiFetch<Dashboard>('/management/client-register/assigned')]).then(([bd,management])=>{
       // Intake IDs and Finance client IDs belong to different tables. Negative IDs are UI-only.
       const clients:Client[] = [...bd.clients.map(row=>({...row,client_source:'bd' as const})),...management.clients.map(row=>({...row,id:-row.id,client_source:'management' as const}))]
@@ -112,7 +191,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
       return {clients,projects}
     }) : base).then(setData).catch(err=>showError(err instanceof Error?err.message:'Unable to load clients'))
   }
-  useEffect(load,[unified,employeeMode,managementMode,user?.id])
+  useEffect(load,[unified,managementViewer,employeeMode,managementMode,user?.id])
 
 
   const [pilots,setPilots]=useState<Pilot[]>([])
@@ -158,8 +237,8 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   const [searchParams] = useSearchParams()
   useEffect(() => {
     const requested = Number(searchParams.get('client'))
-    if (Number.isInteger(requested) && requested > 0) { setSelectedId(requested); setShowProjectForm(searchParams.get('createProject') === '1') }
-  }, [searchParams])
+    if (!managementViewer && Number.isInteger(requested) && requested > 0) { setSelectedId(requested); setShowProjectForm(searchParams.get('createProject') === '1') }
+  }, [searchParams,managementViewer])
 
   useEffect(() => {
    if (!notice) return
@@ -293,11 +372,11 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
 
   return <div className="operations-page">
     <DashboardHeader eyebrow="BUSINESS DEVELOPMENT · CLIENT INTELLIGENCE" title={managementMode ? "Management Clients" : "Client Management"} description={managementMode ? "Management clients assigned to you and their projects." : "Find an existing client before creating a new one — search the Client Register first. Project creation always starts from the selected Client ID."} details={<>
-      <div><span>{unified ? "Total Clients" : "Clients on record"}</span><strong>{visibleClients.length}</strong></div>
-      {unified && <><div><span>My Clients</span><strong>{visibleClients.filter(isMine).length}</strong></div><div><span>Management Clients</span><strong>{visibleClients.filter(row=>row.client_source==='management').length}</strong></div></>}
+      <div><span>{showClientTabs ? "Total Clients" : "Clients on record"}</span><strong>{visibleClients.length}</strong></div>
+      {showClientTabs && <><div><span>{managementViewer?'BD Clients':'My Clients'}</span><strong>{visibleClients.filter(isMine).length}</strong></div><div><span>Management Clients</span><strong>{visibleClients.filter(row=>row.client_source==='management').length}</strong></div></>}
       <div><span>Projects linked</span><strong>{dashboardProjects.length}</strong></div>
-      {unified && <><div><span>Total Value</span><strong>{financialTotal('value_inr')}</strong></div></>}
-    </>} actions={<><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>{!managementMode && <button className="operations-button" onClick={openCreateClient}><Plus size={16}/> New Client</button>}</>} meta={<><span className="nk-meta-chip"><Building2 size={14}/> {visibleClients.length} clients on record</span><span className="nk-meta-chip"><FolderKanban size={14}/> Project creation starts from a selected Client ID</span><span className="nk-meta-chip"><ShieldCheck size={14}/> Client ID entered manually · duplicates rejected</span></>}/>
+      {showClientTabs && <><div><span>Total Value</span><strong>{financialTotal('value_inr')}</strong></div></>}
+    </>} actions={<><button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>{!managementMode && !managementViewer && <button className="operations-button" onClick={openCreateClient}><Plus size={16}/> New Client</button>}</>} meta={<><span className="nk-meta-chip"><Building2 size={14}/> {visibleClients.length} clients on record</span><span className="nk-meta-chip"><FolderKanban size={14}/> Project creation starts from a selected Client ID</span><span className="nk-meta-chip"><ShieldCheck size={14}/> Client ID entered manually · duplicates rejected</span></>}/>
     {(notice||(error&&alertVisible))&&<div className="operations-toast-stack">
       {notice&&<div className="operations-toast success" role="status" aria-live="polite"><CheckCircle2 size={16}/><div>{notice}</div><button type="button" className="operations-toast-close" aria-label="Dismiss message" onClick={()=>setNotice('')}><X size={14}/></button></div>}
       {error&&alertVisible&&<div className="operations-toast error" role="alert" aria-live="assertive"><AlertTriangle size={16}/><div>{error}</div><button className="operations-button secondary" type="button" onClick={load}><RefreshCw size={14}/> Retry</button><button type="button" className="operations-toast-close" aria-label="Dismiss error" onClick={()=>setAlertVisible(false)}><X size={14}/></button></div>}
@@ -337,14 +416,14 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
       <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy}>{busy?(editingClient?'Saving…':'Creating…'):(editingClient?'Save Changes':'Create Client')}</button><button type="button" className="operations-button secondary" disabled={busy} onClick={closeClientForm}>Cancel</button></div>
     </form></section>}
 
-    {!selected && unified && <div className="unified-client-tabs" role="group" aria-label="Client source">
-      {([['all','All Clients',data?.clients.length??0],['my','My Clients',myCount],['management','Management Clients',managementCount]] as const).map(([key,label,count])=><button key={key} type="button" className={'operations-button '+(clientTab===key?'':'secondary')} aria-pressed={clientTab===key} onClick={()=>{setClientTab(key);register.setPage(1)}}>{label} ({count}){key==='management'&&<ManagementClientPendingBadge/>}</button>)}
+    {!selected && showClientTabs && <div className="unified-client-tabs" role="group" aria-label="Client source">
+      {([['all','All Clients',data?.clients.length??0],['my',managementViewer?'BD Clients':'My Clients',myCount],['management','Management Clients',managementCount]] as const).map(([key,label,count])=><button key={key} type="button" className={'operations-button '+(clientTab===key?'':'secondary')} aria-pressed={clientTab===key} onClick={()=>{setClientTab(key);register.setPage(1)}}>{label} ({count}){key==='management'&&!managementViewer&&<ManagementClientPendingBadge/>}</button>)}
     </div>}
-    {!selected&&<ClientRegisterPanel register={register} loading={!data&&!error} onView={setSelectedId} onCreateClient={managementMode ? undefined : openCreateClient} onCreateProject={id=>openPaidProject(id)} onCreatePilot={openPilot} onEdit={managementMode?undefined:openEditClient} onDelete={managementMode?undefined:(client=>setDeletingClient(client))}/>}
+    {!selected&&<ClientRegisterPanel register={register} loading={!data&&!error} onView={setSelectedId} onCreateClient={managementMode || managementViewer ? undefined : openCreateClient} onCreateProject={managementViewer?undefined:id=>openPaidProject(id)} onCreatePilot={managementViewer?undefined:openPilot} onEdit={managementMode?undefined:openEditClient} onDelete={managementMode?undefined:(client=>setDeletingClient(client))}/>}
 
     {selected&&<>
       <BackToClientsButton onClick={()=>{setSelectedId(null);setShowProjectForm(false);setShowPilotForm(false)}}/>
-      <ClientDetailPanel client={selected} onCreateProject={selected.is_active ? ()=>openPaidProject(selected.id) : undefined} onCreatePilot={selected.is_active ? ()=>openPilot(selected.id) : undefined} onEdit={managementMode?undefined:openEditClient} onDelete={managementMode?undefined:(client=>setDeletingClient(client))}/>
+      <ClientDetailPanel client={selected} onCreateProject={!managementViewer && selected.is_active ? ()=>openPaidProject(selected.id) : undefined} onCreatePilot={!managementViewer && selected.is_active ? ()=>openPilot(selected.id) : undefined} onEdit={managementMode?undefined:openEditClient} onDelete={managementMode?undefined:(client=>setDeletingClient(client))}/>
 
 
       {showPilotForm&&!managementSelected&&<section className="operations-panel"><header><div><span className="operations-kicker">FREE PILOT · {selected.client_code}</span><h2>Create Pilot Demonstration</h2><p>Client provides a small data sample, approximately 2%. The normal technical workflow runs in full. No Finance approval, client invoice, payment or expenses.</p></div></header>
@@ -356,7 +435,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
           <label className="operations-field operations-span-2"><span>Pilot Scope *</span><textarea required value={projectForm.scope_text} onChange={e=>setProjectForm({...projectForm,scope_text:e.target.value})}/></label>
           <label className="operations-field"><span>Client-provided data percentage *</span><input required type="number" min="0.01" max="100" step="0.01" value={pilotPercentage} onChange={e=>setPilotPercentage(e.target.value)}/></label>
           <label className="operations-field"><span>Client data reference *</span><input required minLength={3} value={pilotDataRef} onChange={e=>setPilotDataRef(e.target.value)}/></label>
-          <label className="operations-field"><span>Performing Department *</span><select required value={delivery.performing_department_code} onChange={e=>setDelivery({...delivery,performing_department_code:e.target.value})}><option value="" disabled>Select Department</option><option value="ortho">ORTHO</option><option value="lidar">LiDAR</option><option value="mobile_mapping">Mobile Mapping</option><option value="laser_scanning">Laser Scanning</option><option value="civil">Civil</option></select></label>
+          <label className="operations-field"><span>Performing Department *</span><select required value={delivery.performing_department_code} onChange={e=>setDelivery({...delivery,performing_department_code:e.target.value})}><option value="" disabled>Select Department</option><option value="ortho">ORTHO</option><option value="lidar">LiDAR</option><option value="mobile_mapping">Mobile Mapping</option><option value="laser_scanning">Laser Scanning</option><option value="civil">Civil</option><option value="survey">Survey</option><option value="software">Software</option></select></label>
           <label className="operations-field"><span>Priority</span><select className={`bd-auto-priority bd-auto-priority--${automaticPriority || 'unset'}`} value={automaticPriority} disabled><option value="">Select dates first</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
           <label className="operations-field"><span>Sample quantity (optional)</span><input type="number" min="0" step="0.001" value={delivery.quantity} onChange={e=>setDelivery({...delivery,quantity:e.target.value})}/></label>
           <label className="operations-field"><span>Quantity Unit</span><input value={delivery.quantity_unit} onChange={e=>setDelivery({...delivery,quantity_unit:e.target.value})}/></label>
@@ -406,7 +485,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
 
         <div className="operations-span-2"><span className="operations-kicker">DELIVERY / DEPARTMENT INFORMATION</span></div>
         <label className="operations-field"><span>Performing Department *</span><select required value={delivery.performing_department_code} onChange={e=>setDelivery({...delivery,performing_department_code:e.target.value})}>
-          <option value="" disabled>Select Performing Department</option><option value="ortho">ORTHO</option><option value="lidar">LiDAR</option><option value="mobile_mapping">Mobile Mapping</option><option value="laser_scanning">Laser Scanning</option><option value="civil">Civil</option>
+          <option value="" disabled>Select Performing Department</option><option value="ortho">ORTHO</option><option value="lidar">LiDAR</option><option value="mobile_mapping">Mobile Mapping</option><option value="laser_scanning">Laser Scanning</option><option value="civil">Civil</option><option value="survey">Survey</option><option value="software">Software</option>
         </select></label>
         <label className="operations-field"><span>Priority</span><select className={`bd-auto-priority bd-auto-priority--${automaticPriority || 'unset'}`} value={automaticPriority} disabled><option value="">Select dates first</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
         <label className="operations-field"><span>Planned quantity (optional)</span><input type="number" min="0" step="0.001" value={delivery.quantity} onChange={e=>setDelivery({...delivery,quantity:e.target.value})}/></label>
@@ -423,7 +502,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
         <div className="operations-actions operations-span-2"><button className="operations-button secondary" disabled={busy}>{busy?'Saving…':'Save Draft'}</button><button type="button" className="operations-button" disabled={busy} onClick={()=>void createProject(true)}>{busy?'Submitting…':'Submit to Finance'}</button><button type="button" className="operations-button secondary" onClick={()=>setShowProjectForm(false)}>Cancel</button></div>
       </form></section>}
 
-      <ClientProjectsPanel clientCode={selected.client_code} projects={projects}/>
+      <ClientProjectsPanel clientCode={selected.client_code} projects={projects} showFinancials={managementViewer}/>
       {managementSelected && projects.length > 0 && <section className="operations-panel"><h3>Progress and feedback</h3>{projects.map(row => <div className="operations-actions" key={row.id}>
         <Link to={bdWorkspace + "/projects?project=" + row.id}>{row.project_code}</Link>
         <span>{row.project_type === "pilot" ? (row.pilot_payment_type === "free" ? "Free Pilot" : "Paid Pilot") : "Regular"}</span>

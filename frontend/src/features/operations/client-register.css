@@ -76,3 +76,54 @@
   .client-register-control { flex: 1 1 130px; }
   .client-register-control select { width: 100%; }
 }
+
+/* Management client card financial summary */
+.client-project-value {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #637083;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.client-project-value b {
+  color: #102a43;
+  font-weight: 800;
+}
+
+
+/* Management client financial summary */
+.operations-client-card .client-financial-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  margin: 4px 0;
+  border-top: 1px solid #e2e8f0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.client-financial-metric {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.client-financial-metric > span {
+  font-size: 11px;
+  font-weight: 500;
+  color: #637083;
+}
+
+.client-financial-metric > strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #102a43;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

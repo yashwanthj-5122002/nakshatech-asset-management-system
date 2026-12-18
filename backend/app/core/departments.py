@@ -14,6 +14,7 @@ from app.core.roles import (
     LASER_SCANNING_ROLE,
     LIDAR_ROLE,
     SURVEY_ROLE,
+    SOFTWARE_ROLE,
     MOBILE_MAPPING_ROLE,
     ORTHO_ROLE,
 )
@@ -21,6 +22,7 @@ from app.core.roles import (
 DEPARTMENT_ORTHO = "ortho"
 DEPARTMENT_LIDAR = "lidar"
 DEPARTMENT_SURVEY = "survey"
+DEPARTMENT_SOFTWARE = "software"
 DEPARTMENT_MOBILE_MAPPING = "mobile_mapping"
 DEPARTMENT_LASER_SCANNING = "laser_scanning"
 DEPARTMENT_CIVIL = "civil"
@@ -32,6 +34,7 @@ DEPARTMENT_PM_ROLE: dict[str, str] = {
     DEPARTMENT_ORTHO: ORTHO_ROLE,
     DEPARTMENT_LIDAR: LIDAR_ROLE,
     DEPARTMENT_SURVEY: SURVEY_ROLE,
+    DEPARTMENT_SOFTWARE: SOFTWARE_ROLE,
     DEPARTMENT_MOBILE_MAPPING: MOBILE_MAPPING_ROLE,
     DEPARTMENT_LASER_SCANNING: LASER_SCANNING_ROLE,
     DEPARTMENT_CIVIL: CIVIL_ROLE,
@@ -42,6 +45,7 @@ DEPARTMENT_LABELS: dict[str, str] = {
     DEPARTMENT_ORTHO: "Ortho",
     DEPARTMENT_LIDAR: "LiDAR",
     DEPARTMENT_SURVEY: "Survey",
+    DEPARTMENT_SOFTWARE: "Software",
     DEPARTMENT_MOBILE_MAPPING: "Mobile Mapping",
     DEPARTMENT_LASER_SCANNING: "Laser Scanning",
     DEPARTMENT_CIVIL: "Civil",
@@ -66,6 +70,8 @@ def normalize_department_code(value: str | None) -> str | None:
         "gis_/_mobile_mapping": DEPARTMENT_MOBILE_MAPPING,
         "laser_scanning": DEPARTMENT_LASER_SCANNING,
         "civil": DEPARTMENT_CIVIL,
+        "software_development": DEPARTMENT_SOFTWARE,
+        "software_team": DEPARTMENT_SOFTWARE,
     }
     canonical = aliases.get(token, token)
     return canonical if canonical in DEPARTMENT_PM_ROLE else None

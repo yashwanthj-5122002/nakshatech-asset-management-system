@@ -245,7 +245,7 @@ const ADMIN_SIDEBAR_PATHS = ['/admin', '/admin/client-master', '/future', '/soft
 /** Sidebar must never advertise a link the route guard will bounce back to the role home. */
 function canShowInSidebar(role: Role, item: NavItem): boolean {
   if (role === 'management' || role === 'admin') {
-    const inManagementSuite = Boolean(item.managementGroup) || (role === 'admin' && ADMIN_SIDEBAR_PATHS.includes(item.to))
+    const inManagementSuite = (role === 'management' && item.to === '/bd/clients') || Boolean(item.managementGroup) || (role === 'admin' && ADMIN_SIDEBAR_PATHS.includes(item.to))
     return (item.to.startsWith('/hrms/leave/') || inManagementSuite) && canViewItem(role, item)
   }
   return canViewItem(role, item)
@@ -466,9 +466,10 @@ canShowInSidebar(currentUser.role, item))
         <nav className={groupedNavigation ? 'grouped-navigation' : ''}>
           <TeamProjectsNav key={currentUser.id} userId={currentUser.id} onNavigate={() => setMobileOpen(false)} /> {/* NAKSHA_TEAM_PROJECTS */}
           {groupedNavigation && isManagement && available.filter(item => item.to === '/management/project-management').map(renderNavItem)}
+          {groupedNavigation && isManagement && available.filter(item => item.to === '/bd/clients').map(renderNavItem)}
           {groupedNavigation
             ? activeNavGroups.map(group => {
-                const items = available.filter(item => item.to !== '/management/project-management' && navigationGroupForItem(currentUser.role, item) === group.id)
+                const items = available.filter(item => item.to !== '/management/project-management' && !(isManagement && item.to === '/bd/clients') && navigationGroupForItem(currentUser.role, item) === group.id)
                 if (items.length === 0) return null
                 const isOpen = openGroups[group.id]
                 const hasActive = Boolean(activeNavItem && items.includes(activeNavItem))
