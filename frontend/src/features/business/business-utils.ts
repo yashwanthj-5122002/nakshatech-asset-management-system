@@ -2,8 +2,8 @@ import type { BusinessRecordStatus, BusinessViewer, Role } from '../../types'
 
 export { formatInr } from '../finance/finance-utils'
 
-export const BUSINESS_ENTER_ROLES: Role[] = ['finance', 'admin', 'software_team']
-export const BUSINESS_TOTAL_ROLES: Role[] = ['finance', 'bd', 'management', 'admin', 'software_team']
+export const BUSINESS_ENTER_ROLES: Role[] = ['finance', 'software_team']
+export const BUSINESS_TOTAL_ROLES: Role[] = ['finance', 'bd', 'management', 'software_team']
 
 export const businessDepartments: Array<{ code: string; label: string }> = [
   { code: 'ortho', label: 'Ortho' },

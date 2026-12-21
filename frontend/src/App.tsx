@@ -91,7 +91,6 @@ import { FinanceCommandCenter } from './features/finance/pages/FinanceCommandCen
 import { ManagementProject360Page } from './features/operations/pages/ManagementProject360Page'
 import { ManagementClientRegisterPage } from './features/management/ManagementClientRegisterPage'
 import { FinanceClientRegisterPage } from './features/finance/pages/FinanceClientRegisterPage'
-import { FinanceProjectRegisterPage } from './features/finance/pages/FinanceProjectRegisterPage'
 import { FinanceManagementProjectsPage } from './features/finance/pages/FinanceManagementProjectsPage'
 import { BusinessDashboardPage } from './features/business/BusinessDashboardPage'
 import { BDCommercialPage } from './features/commercial/pages/BDCommercialPage'
@@ -252,9 +251,8 @@ export default function App() {
       <Route path="/finance/claims" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClaimsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/reports" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceReportsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/clients" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClientRegisterPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/finance/projects" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceProjectRegisterPage /></WithLayout></ProtectedRoute>} />
-      {/* Retired Management-to-Finance request workflow. Old links go to the project register. */}
-      <Route path="/finance/projects/legacy-requests" element={<Navigate to="/finance/projects?source=management" replace />} />
+      {/* Retired Management-to-Finance request workflow. Old links go to the Finance Dashboard. */}
+      <Route path="/finance/projects/legacy-requests" element={<Navigate to="/finance" replace />} />
       <Route path="/finance/management-projects" element={<StrictProtectedRoute roles={['finance']}><WithLayout><FinanceManagementProjectsPage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/finance/billing" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceBillingPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/generate-invoice" element={<ProtectedRoute roles={['finance']}><WithLayout><GenerateInvoicePage /></WithLayout></ProtectedRoute>} />
@@ -262,7 +260,7 @@ export default function App() {
       <Route path="/finance/revenue" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><SalesRevenuePage mode="revenue" /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/command-center" element={<ProtectedRoute roles={['finance', 'admin', 'management', 'bd', ...TECHNICAL_PM_ROLES]}><WithLayout><FinanceCommandCenter /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/uat-2026" element={<ProtectedRoute roles={['finance']}><WithLayout><UAT2026ControlPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/business" element={<ProtectedRoute roles={['finance', 'bd', 'management', 'admin', 'software_team', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping']}><WithLayout><BusinessDashboardPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/business" element={<ProtectedRoute roles={['finance', 'bd', 'management', 'software_team', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping']}><WithLayout><BusinessDashboardPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/commercial" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceCommercialPage /></WithLayout></ProtectedRoute>} />
       <Route path="/admin/client-master" element={<ProtectedRoute roles={['admin']}><WithLayout><ClientManagementPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/claims/:id" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><ExpenseClaimDetailPage /></WithLayout></ProtectedRoute>} />

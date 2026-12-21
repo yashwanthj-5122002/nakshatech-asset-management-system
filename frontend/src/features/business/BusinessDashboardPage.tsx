@@ -121,7 +121,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
   const role = user?.role
   const isFinance = !employeeScoped && canEnterBusiness(role)
   const isPrivileged = employeeScoped || canSeeBusinessTotals(role)
-  const canVerify = !employeeScoped && (role === 'management' || role === 'admin' || role === 'software_team')
+  const canVerify = !employeeScoped && (role === 'management' || role === 'software_team')
   const overviewPath = employeeScoped ? '/bd-employee/direct/business/overview' : '/business/overview'
 
   const [month, setMonth] = useState(currentReportingMonth)
@@ -133,6 +133,14 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [savedRow, setSavedRow] = useState<number | null>(null)
+  // Rows open for editing: the table stays a compact read-only view until Finance chooses to edit a row.
+  const [editing, setEditing] = useState<Set<number>>(new Set())
+  const setRowEditing = (projectId: number, on: boolean) => setEditing((current) => {
+    const next = new Set(current)
+    if (on) next.add(projectId)
+    else next.delete(projectId)
+    return next
+  })
 
   const load = useCallback(() => {
     setLoading(true)
@@ -210,6 +218,29 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
 
   useEffect(() => { setProjectPage(1) }, [filters, month])
 
+  // Project Manager view: its own search / filters / 5-per-page list (display only).
+  const [pmSearch, setPmSearch] = useState('')
+  const [pmClient, setPmClient] = useState(ALL)
+  const [pmBilling, setPmBilling] = useState(ALL)
+  const [pmPage, setPmPage] = useState(1)
+  const pmClients = useMemo(() => [...new Set(allRows.map(clientOf))].sort((a, b) => a.localeCompare(b)), [allRows])
+  const pmBillingOptions = useMemo(() => [...new Set(allRows.map(billingStatusOf))].sort(), [allRows])
+  const pmRows = useMemo(() => {
+    const needle = pmSearch.trim().toLowerCase()
+    return allRows
+      .filter((row) => pmClient === ALL || clientOf(row) === pmClient)
+      .filter((row) => pmBilling === ALL || billingStatusOf(row) === pmBilling)
+      .filter((row) => !needle
+        || row.project_name.toLowerCase().includes(needle)
+        || row.project_code.toLowerCase().includes(needle)
+        || clientOf(row).toLowerCase().includes(needle))
+  }, [allRows, pmSearch, pmClient, pmBilling])
+  const PM_PAGE_SIZE = 5
+  const pmPageCount = Math.max(1, Math.ceil(pmRows.length / PM_PAGE_SIZE))
+  const pmCurrentPage = Math.min(pmPage, pmPageCount)
+  const pmPageRows = pmRows.slice((pmCurrentPage - 1) * PM_PAGE_SIZE, pmCurrentPage * PM_PAGE_SIZE)
+  useEffect(() => { setPmPage(1) }, [pmSearch, pmClient, pmBilling, month])
+
   function setFilter(patch: Partial<ProjectFilters>) {
     setFilters((current) => ({ ...current, ...patch }))
   }
@@ -234,6 +265,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
       for (const row of pendingBillingRows) next[row.project_id] = { ...next[row.project_id], ...draftFromBilling(row) }
       return next
     })
+    setEditing((current) => new Set([...current, ...pendingBillingRows.map((row) => row.project_id)]))
     setNotice(`Filled ${pendingBillingRows.length} project(s) from Billing & Invoices. Review, then save.`)
   }
 
@@ -265,6 +297,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
       })
       setNotice(`Saved ${row.project_code} for ${monthLabel(month)}.`)
       setSavedRow(row.project_id)
+      setRowEditing(row.project_id, false)
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save this month')
@@ -308,11 +341,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
 
   const headerActions = (
     <div className="finance-header-actions">
-      {isFinance && pendingBillingRows.length > 0 && (
-        <button className="finance-secondary-button" type="button" onClick={fillAllFromBilling}>
-          <Wand2 size={16} /> Fill {pendingBillingRows.length} from Billing
-        </button>
-      )}
+
       <button className="finance-secondary-button" type="button" onClick={load}><RefreshCcw size={16} /> Refresh</button>
       {canVerify && enteredRows.length > 0 && (verifiedCount < enteredRows.length
         ? <button className="finance-primary-button" type="button" disabled={busy} onClick={() => verifyMonth(true)}><CheckCircle2 size={16} /> Verify Month</button>
@@ -413,11 +442,34 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                   <p>No invoice or payment has been recorded for your projects in {monthLabel(data.month)} yet. Business done and client-paid figures appear here automatically as Billing & Invoices records them.</p>
                   <div className="nk-empty-action"><button type="button" className="finance-secondary-button" onClick={load}><RefreshCcw size={16} /> Refresh</button></div>
                 </div>
-              : <div className="finance-table-wrap">
+              : <>
+                <div className="business-filter-bar">
+                  <label className="business-filter-field business-filter-search">
+                    <span>Search</span>
+                    <input type="search" placeholder="Project name, code or client" value={pmSearch} onChange={(event) => setPmSearch(event.target.value)} />
+                  </label>
+                  <label className="business-filter-field">
+                    <span>Client</span>
+                    <select value={pmClient} onChange={(event) => setPmClient(event.target.value)}>
+                      <option value={ALL}>All</option>
+                      {pmClients.map((value) => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                  </label>
+                  <label className="business-filter-field">
+                    <span>Payment Status</span>
+                    <select value={pmBilling} onChange={(event) => setPmBilling(event.target.value)}>
+                      <option value={ALL}>All</option>
+                      {pmBillingOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" className="finance-secondary-button" onClick={() => { setPmSearch(''); setPmClient(ALL); setPmBilling(ALL) }}>Reset Filters</button>
+                </div>
+                <div className="finance-table-wrap">
                   <table className="finance-table">
                     <thead><tr><th>Project</th><th>Client</th><th>Business done</th><th>Client paid</th></tr></thead>
                     <tbody>
-                      {data.rows.map((row) => (
+                      {pmPageRows.length === 0 && <tr><td colSpan={4} className="business-table-empty">No projects match the current filters.</td></tr>}
+                      {pmPageRows.map((row) => (
                         <tr key={row.project_id}>
                           <td><strong>{row.project_code}</strong><br /><small>{row.project_name}</small></td>
                           <td>{row.client_name || '—'}</td>
@@ -427,7 +479,16 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                       ))}
                     </tbody>
                   </table>
-                </div>}
+                </div>
+                <div className="business-table-footer">
+                  <span><strong>{pmRows.length}</strong> project(s)</span>
+                  <span className="business-table-pager">
+                    <button type="button" className="finance-secondary-button" disabled={pmCurrentPage <= 1} onClick={() => setPmPage(pmCurrentPage - 1)}>Previous</button>
+                    <small>Page {pmCurrentPage} of {pmPageCount}</small>
+                    <button type="button" className="finance-secondary-button" disabled={pmCurrentPage >= pmPageCount} onClick={() => setPmPage(pmCurrentPage + 1)}>Next</button>
+                  </span>
+                </div>
+              </>}
           </section>
         </>
       )}
@@ -560,7 +621,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                       )}
                       {pageRows.map((row) => {
                         const draft = drafts[row.project_id]
-                        const editable = isFinance
+                        const editable = isFinance && editing.has(row.project_id)
                         const hasBilling = row.billing.invoice_count > 0 || row.billing.payment_count > 0
                         return (
                           <tr key={row.project_id} className={savedRow === row.project_id ? 'business-row-saved' : undefined}>
@@ -607,6 +668,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                               <div className="finance-header-actions">
                                 {editable && hasBilling && <button className="finance-secondary-button" type="button" disabled={busy} onClick={() => fillFromBilling(row)}><Wand2 size={15} /> Use Billing</button>}
                                 {editable && <button className="finance-primary-button" type="button" disabled={busy} onClick={() => saveRow(row)}><Save size={15} /> Save</button>}
+                                {editable && <button className="finance-secondary-button" type="button" disabled={busy} onClick={() => { setDrafts((current) => ({ ...current, [row.project_id]: row.record_id != null ? { amount_total: String(row.amount_total ?? 0), amount_released: String(row.amount_released ?? 0), amount_pending: String(row.amount_pending ?? 0), department_code: row.department_code, notes: row.notes ?? '' } : draftFromBilling(row) })); setRowEditing(row.project_id, false) }}>Cancel</button>}
                                 {row.record_id != null && <button className="finance-secondary-button" type="button" onClick={() => openHistory(row)}><History size={15} /> History</button>}
                               </div>
                             </td>
