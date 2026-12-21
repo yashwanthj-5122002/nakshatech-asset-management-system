@@ -33,6 +33,16 @@ export type BufferInfo = {
   days_late?: number
 }
 
+// Time Taken columns: "14 min" under an hour, "1 hr 10 min" above; "—" when nothing was recorded.
+const fmtTaken = (seconds?: number | null) => {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
+  const mins = Math.round(Number(seconds) / 60)
+  if (mins < 60) return `${mins} min`
+  const hrs = Math.floor(mins / 60)
+  const rest = mins % 60
+  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+}
+
 export type PackageTrackingRow = {
   work_package_id: number
   lot_batch?: string | null
@@ -65,6 +75,10 @@ export type PackageTrackingRow = {
   target_date?: string | null
   production_target_date?: string | null
   buffer?: BufferInfo
+  production_time_seconds?: number | null
+  qc_time_seconds?: number | null
+  qa_time_seconds?: number | null
+  total_time_seconds?: number | null
   files_expected?: number
   files_production_done?: number
   files_qc_passed?: number
@@ -95,6 +109,10 @@ export type ProjectTrackingRow = {
   pending_stages: Record<string, number>
   rework_packages: number
   blocked_packages: number
+  production_time_seconds?: number | null
+  qc_time_seconds?: number | null
+  qa_time_seconds?: number | null
+  total_time_seconds?: number | null
   employees?: { user_id: number; full_name?: string | null }[]
 }
 
@@ -446,6 +464,7 @@ export function ProductionTrackingPanel({ projects, showProjectColumn = true, vi
                 <th>QA %</th>
                 <th>Delivery %</th>
                 <th>Workflow %</th>
+                <th>Time Taken</th>
                 <th>Target Date / Buffer</th>
                 <th>Remarks</th>
               </tr>
@@ -493,6 +512,14 @@ export function ProductionTrackingPanel({ projects, showProjectColumn = true, vi
                     <td>{(row.files_expected ?? 0) > 0 ? `${row.file_qa_percent ?? 0}%` : '—'}</td>
                     <td>{(row.files_expected ?? 0) > 0 ? `${row.file_delivery_percent ?? 0}%` : '—'}</td>
                     <td>{row.workflow_progress_percent}%</td>
+                    <td>
+                      {row.total_time_seconds != null ? (
+                        <>
+                          <small>Prod {fmtTaken(row.production_time_seconds)} · QC {fmtTaken(row.qc_time_seconds)} · QA {fmtTaken(row.qa_time_seconds)}</small>
+                          <br /><strong>Total {fmtTaken(row.total_time_seconds)}</strong>
+                        </>
+                      ) : '—'}
+                    </td>
                     <td>
                       <div>{fmtDate(row.target_date)}</div>
                       {buffer && buffer.status !== 'no_target' && (
@@ -817,6 +844,7 @@ function PackageDetailDrawer({ row, readOnly, onClose }: { row: FlatTrackingRow;
           <div><span>Area QC</span><strong>{row.qc_user || '—'}{row.qc_decision ? ` · ${label(row.qc_decision)}` : ''}</strong></div>
           <div><span>Area QA</span><strong>{row.qa_user || '—'}{row.qa_decision ? ` · ${label(row.qa_decision)}` : ''}</strong></div>
           <div><span>DXF</span><strong>{row.dxf_user || '—'}</strong></div>
+          <div><span>Time Taken</span><strong>{row.total_time_seconds != null ? `Prod ${fmtTaken(row.production_time_seconds)} · QC ${fmtTaken(row.qc_time_seconds)} · QA ${fmtTaken(row.qa_time_seconds)} · Total ${fmtTaken(row.total_time_seconds)}` : '—'}</strong></div>
           <div><span>Remarks</span><strong>{row.remarks || '—'}</strong></div>
         </div>
 

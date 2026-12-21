@@ -65,7 +65,7 @@ from app.modules.operations.lifecycle_service import (
     rework_operation_completed,
     sync_rework_cycle_with_packages,
 )
-from app.modules.operations.pilot_support import is_non_billable_pilot
+from app.modules.operations.pilot_support import bd_project_type, is_non_billable_pilot
 from app.modules.operations.models import (
     OrthoDailyUpdate,
     OrthoProjectMember,
@@ -295,6 +295,8 @@ def _full_project_payload(db: Session, project: FinanceProject, workflow: Projec
         "project_source_team": project.project_source_team,
         "client_source_team": client.source_team if client else None,
         "management_free_pilot": project.project_source_team == "management" and is_non_billable_pilot(db, project.id),
+        # regular | pilot (free) | paid_pilot | unknown, from the stored project classification.
+        "pilot_kind": bd_project_type(db, project.id),
         "finance_review_only": True,
         "finance_feedback": workflow.finance_feedback,
         "submission_count": workflow.submission_count or sum(1 for event in events if event["event_type"] == "submitted_to_finance"),

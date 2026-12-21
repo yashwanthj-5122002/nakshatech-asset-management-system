@@ -73,6 +73,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   const { user } = useAuth()
   const managementViewer = user?.role === "management"
   const unified = !managementMode && (user?.role === "bd" || user?.role === "bd_employee")
+  const autoBdName = (user?.role === "bd" || user?.role === "bd_employee") ? (user.full_name || "") : ""
   const showClientTabs = unified || managementViewer
   const [clientTab,setClientTab] = useState<"all"|"my"|"management">("all")
   const [data,setData]=useState<Dashboard|null>(null);const [selectedId,setSelectedId]=useState<number|null>(null)
@@ -254,7 +255,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   const projects=(data?.projects??[]).filter(row=>row.client_id===selectedId).map(row=>({...row,status:row.workflow_status}))
 
   function openCreateClient(){
-    setEditingClient(null);setClientForm(emptyClient);clearError();setShowClientForm(true)
+    setEditingClient(null);setClientForm({...emptyClient,bd_name:autoBdName});clearError();setShowClientForm(true)
   }
   function openEditClient(row:RegisterClient){
     // Backend flags are the only gate: Management rows and other BD users'
@@ -412,7 +413,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
       <label className="operations-field"><span>Contact Person Name </span><input required value={clientForm.contact_person_name} onChange={e=>setClientForm({...clientForm,contact_person_name:e.target.value})}/></label>
       <label className="operations-field"><span>Contact Person Email ID</span><input type="email" value={clientForm.contact_person_email} onChange={e=>setClientForm({...clientForm,contact_person_email:e.target.value})}/></label>
       <label className="operations-field"><span>Contact Person Ph/no</span><input value={clientForm.contact_person_phone} onChange={e=>setClientForm({...clientForm,contact_person_phone:e.target.value})}/></label>
-      <label className="operations-field"><span>BD Person Name</span><input value={clientForm.bd_name} disabled={Boolean(editingClient)} title={editingClient?'BD Person is registration attribution and cannot be changed.':'BD Person is recorded with the registration.'} onChange={e=>setClientForm({...clientForm,bd_name:e.target.value})}/></label>
+      <label className="operations-field"><span>BD Person Name</span><input value={clientForm.bd_name} disabled={Boolean(editingClient)} readOnly={Boolean(autoBdName)} title={editingClient?'BD Person is registration attribution and cannot be changed.':autoBdName?'BD Person is filled automatically from your login.':'BD Person is recorded with the registration.'} onChange={e=>setClientForm({...clientForm,bd_name:e.target.value})}/></label>
       <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy}>{busy?(editingClient?'Saving…':'Creating…'):(editingClient?'Save Changes':'Create Client')}</button><button type="button" className="operations-button secondary" disabled={busy} onClick={closeClientForm}>Cancel</button></div>
     </form></section>}
 
@@ -439,7 +440,6 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
           <label className="operations-field"><span>Priority</span><select className={`bd-auto-priority bd-auto-priority--${automaticPriority || 'unset'}`} value={automaticPriority} disabled><option value="">Select dates first</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
           <label className="operations-field"><span>Sample quantity (optional)</span><input type="number" min="0" step="0.001" value={delivery.quantity} onChange={e=>setDelivery({...delivery,quantity:e.target.value})}/></label>
           <label className="operations-field"><span>Quantity Unit</span><input value={delivery.quantity_unit} onChange={e=>setDelivery({...delivery,quantity_unit:e.target.value})}/></label>
-          <label className="operations-field operations-span-2"><span>Remarks</span><textarea value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></label>
           <div className="operations-note operations-span-2">Non-billable pilot: ₹0 client payment and no internal expense transactions. Finance and Software receive informational notifications. The standard PM assignment, processing and QA/QC follow the existing workflow.</div>
           <div className="operations-actions operations-span-2"><button className="operations-button" disabled={busy}>{busy?'Creating…':'Create Pilot'}</button><button type="button" className="operations-button secondary" disabled={busy} onClick={()=>setShowPilotForm(false)}>Cancel</button></div>
         </form>
@@ -481,7 +481,6 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
         <label className="operations-field"><span>Start Date *</span><input required type="date" value={projectForm.start_date} onChange={e=>setProjectForm({...projectForm,start_date:e.target.value})}/></label>
         <label className="operations-field"><span>End Date *</span><input required type="date" min={projectForm.start_date||undefined} value={projectForm.end_date} onChange={e=>setProjectForm({...projectForm,end_date:e.target.value})}/></label>
         <label className="operations-field operations-span-2"><span>Project Scope *</span><textarea required value={projectForm.scope_text} onChange={e=>setProjectForm({...projectForm,scope_text:e.target.value})}/></label>
-        <label className="operations-field operations-span-2"><span>Remarks</span><textarea value={projectForm.description} onChange={e=>setProjectForm({...projectForm,description:e.target.value})}/></label>
 
         <div className="operations-span-2"><span className="operations-kicker">DELIVERY / DEPARTMENT INFORMATION</span></div>
         <label className="operations-field"><span>Performing Department *</span><select required value={delivery.performing_department_code} onChange={e=>setDelivery({...delivery,performing_department_code:e.target.value})}>

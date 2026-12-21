@@ -94,6 +94,7 @@ type WorkflowProject = {
   finance_review_only?: boolean
   project_source_team?: string
   management_free_pilot?: boolean
+  pilot_kind?: string
   finance_closable?: boolean
   finance_closure_blocker?: string | null
   finance_feedback?: string | null
@@ -268,6 +269,7 @@ export function FinanceDashboardPage() {
   // Table filtering & search
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<QueueFilter>('all')
+  const [pilotFilter, setPilotFilter] = useState<'all' | 'free' | 'paid'>('all')
 
   // Review Drawer state
   const [reviewId, setReviewId] = useState<number | null>(null)
@@ -351,6 +353,10 @@ export function FinanceDashboardPage() {
       )
       if (!matchesSearch) return false
 
+      // Pilot classification filter (Free Pilot / Paid Pilot)
+      if (pilotFilter === 'free' && row.pilot_kind !== 'pilot') return false
+      if (pilotFilter === 'paid' && row.pilot_kind !== 'paid_pilot') return false
+
       // Status pill filter
       const s = row.normalized_status
       if (filter === 'pending') return s === 'pending_finance_approval'
@@ -360,7 +366,10 @@ export function FinanceDashboardPage() {
       if (filter === 'closed') return s === 'closed'
       return true
     })
-  }, [workflow, search, filter])
+  }, [workflow, search, filter, pilotFilter])
+
+  const freePilotCount = (workflow?.projects ?? []).filter(p => p.pilot_kind === 'pilot').length
+  const paidPilotCount = (workflow?.projects ?? []).filter(p => p.pilot_kind === 'paid_pilot').length
 
   // Top financial totals
   const totalCommercialValue = workflow?.projects.reduce((sum, p) => sum + (p.commercial_value || 0), 0) ?? 0
@@ -638,6 +647,9 @@ export function FinanceDashboardPage() {
               <button className={`fin-filter-pill ${filter === 'approved' ? 'active' : ''}`} onClick={() => setFilter('approved')}>Operational ({workflow?.summary.approved ?? 0})</button>
               <button className={`fin-filter-pill ${filter === 'closure_pending' ? 'active' : ''}`} onClick={() => setFilter('closure_pending')}>Closure Pending ({workflow?.summary.closure_pending ?? 0})</button>
               <button className={`fin-filter-pill ${filter === 'closed' ? 'active' : ''}`} onClick={() => setFilter('closed')}>Closed ({workflow?.summary.closed ?? 0})</button>
+              <span style={{ width: 1, background: '#cbd5e1', margin: '0 4px' }} aria-hidden />
+              <button className={`fin-filter-pill ${pilotFilter === 'free' ? 'active' : ''}`} onClick={() => setPilotFilter(pilotFilter === 'free' ? 'all' : 'free')}>Free Pilot ({freePilotCount})</button>
+              <button className={`fin-filter-pill ${pilotFilter === 'paid' ? 'active' : ''}`} onClick={() => setPilotFilter(pilotFilter === 'paid' ? 'all' : 'paid')}>Paid Pilot ({paidPilotCount})</button>
             </div>
           </div>
 
@@ -678,6 +690,11 @@ export function FinanceDashboardPage() {
                       <td style={{ minWidth: 200 }}>
                         <div className="fin-cell-code">{row.project_code}</div>
                         <div className="fin-cell-name">{row.project_name}</div>
+                        {(row.pilot_kind === 'pilot' || row.pilot_kind === 'paid_pilot') && (
+                          <small style={{ fontWeight: 600, color: row.pilot_kind === 'pilot' ? '#b45309' : '#0f766e' }}>
+                            {row.pilot_kind === 'pilot' ? 'Free Pilot' : 'Paid Pilot'}
+                          </small>
+                        )}
                         <div className="fin-cell-client">
                           <User size={11} /> {row.client_name || row.client_code || 'Client unrecorded'}
                         </div>

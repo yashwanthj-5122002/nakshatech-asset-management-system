@@ -7,13 +7,25 @@ from pydantic import BaseModel, Field, field_validator
 
 BusinessViewer = Literal["finance", "management", "bd", "project_manager", "unavailable"]
 BusinessRecordStatus = Literal["submitted", "verified"]
+# live = derived on the fly from Billing & Invoices; saved = Finance snapshot; verified = Management-verified snapshot.
+BusinessFigureSource = Literal["live", "saved", "verified"]
 
 
 class BusinessTotals(BaseModel):
     total: float = 0.0
     released: float = 0.0
     pending: float = 0.0
+    # Approved bad-debt write-offs on this month's invoices (live rows): total = collected + pending + written off.
+    written_off: float = 0.0
     currency: str = "INR"
+    # Reconciliation helpers so a total can always be explained.
+    project_count: int = 0
+    live_rows: int = 0
+    saved_rows: int = 0
+    verified_rows: int = 0
+    excluded_non_inr_rows: int = 0
+    fx_missing_invoices: int = 0
+    fx_missing_payments: int = 0
 
 
 class BusinessBreakdownRow(BaseModel):
@@ -31,9 +43,13 @@ class BusinessBillingSuggestion(BaseModel):
     total: float = 0.0
     released: float = 0.0
     pending: float = 0.0
+    written_off: float = 0.0
     currency: str = "INR"
     invoice_count: int = 0
     payment_count: int = 0
+    # Invoices / payments left out of the INR figures because no FX rate was recorded.
+    fx_missing_invoices: int = 0
+    fx_missing_payments: int = 0
 
 
 class BusinessRecordRow(BaseModel):
@@ -46,8 +62,14 @@ class BusinessRecordRow(BaseModel):
     client_name: str | None = None
     project_manager_user_id: int | None = None
     project_manager_name: str | None = None
+    # Responsible BD Executive, resolved from persisted ownership links (current ownership).
+    bd_executive_user_id: int | None = None
+    bd_executive_name: str | None = None
+    bd_executive_basis: str | None = None
+    bd_attribution_verified: bool = False
     department_code: str
     department_label: str
+    figure_source: BusinessFigureSource = "live"
     amount_total: float = 0.0
     amount_released: float = 0.0
     amount_pending: float = 0.0
@@ -84,6 +106,7 @@ class BusinessOverview(BaseModel):
     totals: BusinessTotals = Field(default_factory=BusinessTotals)
     by_department: list[BusinessBreakdownRow] = Field(default_factory=list)
     by_project_manager: list[BusinessBreakdownRow] = Field(default_factory=list)
+    by_bd_executive: list[BusinessBreakdownRow] = Field(default_factory=list)
     by_client: list[BusinessBreakdownRow] = Field(default_factory=list)
     rows: list[BusinessRecordRow] = Field(default_factory=list)
     months: list[str] = Field(default_factory=list)

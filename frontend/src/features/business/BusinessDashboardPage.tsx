@@ -8,6 +8,7 @@ import '../finance/finance-expenses.css'
 import './business.css'
 import {
   businessDepartments,
+  businessSourceLabel,
   businessStatusTone,
   businessViewerLabel,
   canEnterBusiness,
@@ -23,6 +24,43 @@ interface Draft {
   amount_pending: string
   department_code: string
   notes: string
+}
+
+const PROJECT_PAGE_SIZE = 10
+const ALL = 'all'
+
+interface ProjectFilters {
+  search: string
+  client: string
+  bd: string
+  department: string
+  manager: string
+  billing: string
+  record: string
+  showAll: boolean
+}
+
+const EMPTY_FILTERS: ProjectFilters = { search: '', client: ALL, bd: ALL, department: ALL, manager: ALL, billing: ALL, record: ALL, showAll: false }
+
+const clientOf = (row: BusinessRecordRow) => row.client_name || 'Unassigned client'
+const bdOf = (row: BusinessRecordRow) => row.bd_executive_name || 'Unassigned BD'
+const managerOf = (row: BusinessRecordRow) => row.project_manager_name || 'PM not assigned'
+const recordStatusOf = (row: BusinessRecordRow) => (row.record_id == null ? 'Live' : row.status)
+
+function hasFinancialActivity(row: BusinessRecordRow): boolean {
+  return row.record_id != null
+    || row.billing.invoice_count > 0
+    || row.billing.payment_count > 0
+    || row.amount_total > 0
+    || row.amount_released > 0
+    || row.amount_pending > 0
+}
+
+function billingStatusOf(row: BusinessRecordRow): string {
+  if (row.amount_total <= 0.004 && row.amount_released <= 0.004) return 'No billing'
+  if (row.amount_pending <= 0.004) return 'Fully paid'
+  if (row.amount_released > 0.004) return 'Partially paid'
+  return 'Unpaid'
 }
 
 type HistoryState = { row: BusinessRecordRow; entries: BusinessHistoryEntry[] } | null
@@ -127,16 +165,54 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
     setDrafts(next)
   }, [data])
 
-  const groups = useMemo(() => {
-    const map = new Map<string, BusinessRecordRow[]>()
-    for (const row of data?.rows ?? []) {
-      const key = row.client_name || 'Unassigned client'
-      const list = map.get(key)
-      if (list) list.push(row)
-      else map.set(key, [row])
+  const [filters, setFilters] = useState<ProjectFilters>(EMPTY_FILTERS)
+  const [projectPage, setProjectPage] = useState(1)
+
+  const allRows = data?.rows ?? []
+  const filterOptions = useMemo(() => {
+    const uniq = (values: string[]) => [...new Set(values)].sort((a, b) => a.localeCompare(b))
+    return {
+      clients: uniq(allRows.map(clientOf)),
+      bds: uniq(allRows.map(bdOf)),
+      departments: uniq(allRows.map((row) => row.department_label)),
+      managers: uniq(allRows.map(managerOf)),
+      billing: uniq(allRows.map(billingStatusOf)),
+      records: uniq(allRows.map(recordStatusOf)),
     }
-    return [...map.entries()]
-  }, [data])
+  }, [allRows])
+
+  // Table-only filtering: the KPI cards and the analytics panels read data.totals / breakdowns and never this list.
+  const filteredRows = useMemo(() => {
+    const needle = filters.search.trim().toLowerCase()
+    return allRows
+      .filter((row) => filters.showAll || hasFinancialActivity(row))
+      .filter((row) => filters.client === ALL || clientOf(row) === filters.client)
+      .filter((row) => filters.bd === ALL || bdOf(row) === filters.bd)
+      .filter((row) => filters.department === ALL || row.department_label === filters.department)
+      .filter((row) => filters.manager === ALL || managerOf(row) === filters.manager)
+      .filter((row) => filters.billing === ALL || billingStatusOf(row) === filters.billing)
+      .filter((row) => filters.record === ALL || recordStatusOf(row) === filters.record)
+      .filter((row) => !needle
+        || row.project_name.toLowerCase().includes(needle)
+        || row.project_code.toLowerCase().includes(needle)
+        || clientOf(row).toLowerCase().includes(needle))
+      .sort((a, b) => clientOf(a).localeCompare(clientOf(b)) || a.project_code.localeCompare(b.project_code))
+  }, [allRows, filters])
+
+  const filteredTotals = useMemo(() => filteredRows.reduce(
+    (sum, row) => ({ total: sum.total + row.amount_total, released: sum.released + row.amount_released, pending: sum.pending + row.amount_pending }),
+    { total: 0, released: 0, pending: 0 },
+  ), [filteredRows])
+
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / PROJECT_PAGE_SIZE))
+  const currentPage = Math.min(projectPage, pageCount)
+  const pageRows = filteredRows.slice((currentPage - 1) * PROJECT_PAGE_SIZE, currentPage * PROJECT_PAGE_SIZE)
+
+  useEffect(() => { setProjectPage(1) }, [filters, month])
+
+  function setFilter(patch: Partial<ProjectFilters>) {
+    setFilters((current) => ({ ...current, ...patch }))
+  }
 
   const enteredRows = (data?.rows ?? []).filter((row) => row.record_id != null)
   const verifiedCount = enteredRows.filter((row) => row.status === 'verified').length
@@ -358,14 +434,22 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
 
       {!loading && data && isPrivileged && (
         <>
-          <section className="finance-kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+          <section className="finance-kpi-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
             <article className="finance-kpi-card"><span><TrendingUp size={15} /> Total business</span><strong>{formatInr(data.totals.total)}</strong><small>{monthLabel(data.month)} · invoiced</small></article>
             <article className="finance-kpi-card"><span><IndianRupee size={15} /> Released</span><strong>{formatInr(data.totals.released)}</strong><small>Received from clients this month</small></article>
-            <article className="finance-kpi-card"><span><WalletCards size={15} /> Pending</span><strong>{formatInr(data.totals.pending)}</strong><small>Still outstanding</small></article>
+            <article className="finance-kpi-card"><span><WalletCards size={15} /> Pending</span><strong>{formatInr(data.totals.pending)}</strong><small>Outstanding at month-end on this month's invoices</small></article>
+            <article className="finance-kpi-card"><span><WalletCards size={15} /> Bad debt</span><strong>{formatInr(data.totals.written_off ?? 0)}</strong><small>Approved write-offs on this month's invoices, not pending</small></article>
           </section>
 
+          <p className="business-basis-note" aria-label="Figure sources">
+            Figures: {data.totals.live_rows ?? 0} live from Billing &amp; Invoices · {data.totals.saved_rows ?? 0} saved snapshot(s) · {data.totals.verified_rows ?? 0} verified snapshot(s).
+            {!!data.totals.fx_missing_invoices && <> {data.totals.fx_missing_invoices} foreign-currency invoice(s) have no FX rate and are not included.</>}
+            {!!data.totals.fx_missing_payments && <> {data.totals.fx_missing_payments} foreign-currency payment(s) have no FX rate and are not included.</>}
+            {!!data.totals.excluded_non_inr_rows && <> {data.totals.excluded_non_inr_rows} saved snapshot(s) in another currency are shown but not added to the INR totals.</>}
+          </p>
+
           <section className="finance-breakdown-grid">
-            {([['By Department', data.by_department], ['By Project Manager', data.by_project_manager], ['By Client', data.by_client]] as const).map(([title, items]) => (
+            {([['By Department', data.by_department], ['By BD Executive', data.by_bd_executive ?? []], ['By Client', data.by_client]] as const).map(([title, items]) => (
               <BreakdownPanel key={title} title={title} items={items} />
             ))}
           </section>
@@ -379,12 +463,12 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                   ? 'Values are pre-filled from Billing & Invoices. Check them against the billing record, adjust if needed, then Save. Every change is kept in history.'
                   : employeeScoped
                     ? 'Only your authorized BD projects. Values are recorded by Finance and cannot be edited here.'
-                    : 'Project-wise business recorded by Finance for the selected month.'}</p>
+                    : 'Project-wise business for the selected month: live from Billing & Invoices, or the saved / verified Finance snapshot where one exists.'}</p>
               </div>
               {isPrivileged && <small>{verifiedCount} of {enteredRows.length} record(s) verified</small>}
             </div>
 
-            {groups.length === 0 && (
+            {allRows.length === 0 && (
               <div className="nk-empty">
                 <span className="nk-empty-icon"><FolderOpen size={22} /></span>
                 <h3>No projects to record for this month</h3>
@@ -393,14 +477,74 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
               </div>
             )}
 
-            {groups.map(([clientName, rows]) => (
-              <div key={clientName} style={{ marginBottom: '1rem' }}>
-                <h3 className="finance-panel-subheading">{clientName}</h3>
-                <div className="finance-table-wrap">
-                  <table className="finance-table business-entry-table">
+            {allRows.length > 0 && (
+              <>
+                <div className="business-filter-bar">
+                  <label className="business-filter-field business-filter-search">
+                    <span>Search</span>
+                    <input
+                      type="search"
+                      placeholder="Project name, code or client"
+                      value={filters.search}
+                      onChange={(event) => setFilter({ search: event.target.value })}
+                    />
+                  </label>
+              <label className="business-filter-field">
+                <span>Client</span>
+                <select value={filters.client} onChange={(event) => setFilter({ client: event.target.value })}>
+                  <option value={ALL}>All</option>
+                  {filterOptions.clients.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="business-filter-field">
+                <span>BD Executive</span>
+                <select value={filters.bd} onChange={(event) => setFilter({ bd: event.target.value })}>
+                  <option value={ALL}>All</option>
+                  {filterOptions.bds.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="business-filter-field">
+                <span>Department</span>
+                <select value={filters.department} onChange={(event) => setFilter({ department: event.target.value })}>
+                  <option value={ALL}>All</option>
+                  {filterOptions.departments.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="business-filter-field">
+                <span>Project Manager</span>
+                <select value={filters.manager} onChange={(event) => setFilter({ manager: event.target.value })}>
+                  <option value={ALL}>All</option>
+                  {filterOptions.managers.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="business-filter-field">
+                <span>Billing Status</span>
+                <select value={filters.billing} onChange={(event) => setFilter({ billing: event.target.value })}>
+                  <option value={ALL}>All</option>
+                  {filterOptions.billing.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label className="business-filter-field">
+                <span>Record Status</span>
+                <select value={filters.record} onChange={(event) => setFilter({ record: event.target.value })}>
+                  <option value={ALL}>All</option>
+                  {filterOptions.records.map((value) => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+                  <label className="business-filter-check">
+                    <input type="checkbox" checked={filters.showAll} onChange={(event) => setFilter({ showAll: event.target.checked })} />
+                    <span>Show all projects</span>
+                  </label>
+                  <button type="button" className="finance-secondary-button" onClick={() => setFilters(EMPTY_FILTERS)}>Reset Filters</button>
+                </div>
+
+                <div className="business-table-scroll">
+                  <table className="finance-table business-entry-table business-compact-table">
                     <thead>
                       <tr>
+                        <th>Client Name</th>
                         <th>Project</th>
+                        <th>BD Executive</th>
                         <th>Project Manager</th>
                         <th>Department</th>
                         <th>Total</th>
@@ -411,17 +555,22 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map((row) => {
+                      {pageRows.length === 0 && (
+                        <tr><td colSpan={10} className="business-table-empty">No projects match the current filters.</td></tr>
+                      )}
+                      {pageRows.map((row) => {
                         const draft = drafts[row.project_id]
                         const editable = isFinance
                         const hasBilling = row.billing.invoice_count > 0 || row.billing.payment_count > 0
                         return (
                           <tr key={row.project_id} className={savedRow === row.project_id ? 'business-row-saved' : undefined}>
+                            <td>{clientOf(row)}</td>
                             <td>
                               <strong>{row.project_code}</strong><br /><small>{row.project_name}</small>
-                              {!row.record_id && hasBilling && <><br /><span className="business-source-tag">From Billing</span></>}
+                              <br /><span className="business-source-tag">{businessSourceLabel(row.figure_source)}</span>
                               {billingDiffers(row) && <><br /><small className="business-drift">Billing now: {formatInr(row.billing.total)} / {formatInr(row.billing.released)}</small></>}
                             </td>
+                            <td title={row.bd_executive_basis ? `Current ownership (${row.bd_executive_basis.replace(/_/g, ' ')}); not a verified historical snapshot` : 'No BD ownership mapping found'}>{row.bd_executive_name || 'Unassigned BD'}</td>
                             <td>{row.project_manager_name || 'PM not assigned'}</td>
                             <td>
                               {editable ? (
@@ -451,7 +600,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                             )}
                             <td>
                               {row.record_id == null
-                                ? <span className="finance-status tone-draft">Not recorded</span>
+                                ? <span className="finance-status tone-draft">Live</span>
                                 : <span className={`finance-status tone-${businessStatusTone(row.status)}`}>{row.status}</span>}
                             </td>
                             <td>
@@ -467,8 +616,20 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
                     </tbody>
                   </table>
                 </div>
-              </div>
-            ))}
+
+                <div className="business-table-footer">
+                  <span><strong>{filteredRows.length}</strong> project(s)</span>
+                  <span>Total business <strong>{formatInr(filteredTotals.total)}</strong></span>
+                  <span>Released <strong>{formatInr(filteredTotals.released)}</strong></span>
+                  <span>Pending <strong>{formatInr(filteredTotals.pending)}</strong></span>
+                  <span className="business-table-pager">
+                    <button type="button" className="finance-secondary-button" disabled={currentPage <= 1} onClick={() => setProjectPage(currentPage - 1)}>Previous</button>
+                    <small>Page {currentPage} of {pageCount}</small>
+                    <button type="button" className="finance-secondary-button" disabled={currentPage >= pageCount} onClick={() => setProjectPage(currentPage + 1)}>Next</button>
+                  </span>
+                </div>
+              </>
+            )}
 
             {history && (
               <div className="business-history-panel">
@@ -495,25 +656,34 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
 
 function BreakdownPanel({ title, items }: { title: string; items: BusinessOverview['by_department'] }) {
   const max = useMemo(() => Math.max(1, ...items.map((item) => item.total)), [items])
+  // Footer reconciles with the KPI cards: every panel adds up the same business total and project count.
+  const totalBusiness = useMemo(() => items.reduce((sum, item) => sum + item.total, 0), [items])
+  const totalProjects = useMemo(() => items.reduce((sum, item) => sum + item.project_count, 0), [items])
   return (
-    <article className="finance-panel">
+    <article className="finance-panel business-breakdown-panel">
       <div className="finance-panel-header">
         <div><span className="finance-panel-kicker">ANALYTICS</span><h2>{title}</h2><p>Business done in the selected month.</p></div>
       </div>
+      <div className="business-breakdown-scroll">
       {items.length === 0
         ? <div className="nk-empty">
             <span className="nk-empty-icon"><IndianRupee size={22} /></span>
             <h3>Nothing recorded yet</h3>
-            <p>No business has been recorded in this breakdown for the selected month. Figures appear as soon as Finance saves project entries.</p>
+            <p>No invoice or payment falls in this breakdown for the selected month. Figures appear automatically as Billing &amp; Invoices records them.</p>
           </div>
         : <div className="finance-breakdown-list">
-            {items.slice(0, 8).map((item) => (
+            {items.map((item) => (
               <div className="finance-breakdown-row" key={item.key}>
                 <div><span>{item.label}</span><span>{formatInr(item.total)} · {item.project_count} project(s)</span></div>
-                <div className="finance-breakdown-track"><i style={{ width: `${Math.max(4, (item.total / max) * 100)}%` }} /></div>
+                <div className="finance-breakdown-track"><i style={{ width: `${item.total > 0 ? Math.max(4, (item.total / max) * 100) : 0}%` }} /></div>
               </div>
             ))}
           </div>}
+      </div>
+      <footer className="business-breakdown-footer">
+        <span>Total business <strong>{formatInr(totalBusiness)}</strong></span>
+        <span><strong>{totalProjects}</strong> project(s)</span>
+      </footer>
     </article>
   )
 }

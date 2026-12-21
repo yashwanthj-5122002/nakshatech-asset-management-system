@@ -76,12 +76,23 @@ const emptyForm: ClientForm = {
 }
 
 const endpoint = '/management/client-register'
+// Time is shown as minutes under an hour (14 min), else hours and minutes (1 hr 10 min); "—" when no time was recorded.
+const fmtTime = (seconds?: number | null) => {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
+  const mins = Math.round(Number(seconds) / 60)
+  if (mins < 60) return `${mins} min`
+  const hrs = Math.floor(mins / 60)
+  const rest = mins % 60
+  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+}
 type StageKey = 'production' | 'qc' | 'qa' | 'delivery'
 type Stage = { completed: number; total: number; percent: number; in_progress: number }
 type TrackingSummary = {
   overall_percent: number; operational_status: string; work_units: number
   active_files: number; legacy_areas: number; rework_count: number
   last_activity_at: string | null; stages: Record<StageKey, Stage>
+  production_time_seconds?: number | null; qc_time_seconds?: number | null
+  qa_time_seconds?: number | null; total_time_seconds?: number | null
 }
 type ManagementProject = {
   id: number; management_client_id: number; project_code: string; project_name: string
@@ -207,6 +218,10 @@ function ManagementTrackingDialog({ project, client, onClose }: {
             <dt>Administrative Status</dt><dd>{readable(projectInfo.workflow_status)}</dd>
             <dt>Active Files</dt><dd>{summary.active_files}</dd>
             <dt>Rework Items</dt><dd>{summary.rework_count}</dd>
+            <dt>Production Time</dt><dd>{fmtTime(summary.production_time_seconds)}</dd>
+            <dt>QC Time</dt><dd>{fmtTime(summary.qc_time_seconds)}</dd>
+            <dt>QA Time</dt><dd>{fmtTime(summary.qa_time_seconds)}</dd>
+            <dt>Grand Total Time</dt><dd><strong>{fmtTime(summary.total_time_seconds)}</strong></dd>
           </dl>
         </div>
       </div>
@@ -668,13 +683,14 @@ export function ManagementClientRegisterPage() {
             </div>
           </nav></div>) :
         <div className="operations-table-wrap"><table className="operations-table mct-register-table"><thead><tr>
-          <th>Project Code</th><th>Client / Source</th><th>Project Name</th><th>Department</th><th>Progress</th><th>Operational Status</th><th>Action</th>
+          <th>Project Code</th><th>Client / Source</th><th>Project Name</th><th>Department</th><th>Progress</th><th>Time Taken</th><th>Operational Status</th><th>Action</th>
         </tr></thead><tbody>{filteredProjects.map(project => {
           const client = clients.find(item => item.id === project.management_client_id)
           return <tr key={project.id}><td><strong>{project.project_code}</strong></td>
             <td><strong>{client?.client_name || 'Management client'}</strong><small>{project.source_person_name}</small></td>
             <td><strong>{project.project_name}</strong>{project.project_type === 'pilot' && <small style={{ color: '#176d79', fontWeight: 700 }}>PILOT · {project.pilot_payment_type?.toUpperCase()}</small>}<small>PM: {project.project_manager_name || 'Not assigned'}</small></td>
             <td>{project.department_label}</td><td><div className="mct-progress-cell"><div className={'mct-management-progress-tone mct-v8-' + managementProgressTone(project.tracking.overall_percent)}><ProgressMeter value={project.tracking.overall_percent} label={`${project.project_code} stage completion`} /></div><span>{percentText(project.tracking.overall_percent)}</span></div></td>
+            <td>{fmtTime(project.tracking.total_time_seconds)}<small>Prod {fmtTime(project.tracking.production_time_seconds)} · QC {fmtTime(project.tracking.qc_time_seconds)} · QA {fmtTime(project.tracking.qa_time_seconds)}</small></td>
             <td>{project.tracking.operational_status}<small> · {project.source_approved && project.workflow_status === 'READY_FOR_BILLING' ? 'Approved / Ready for Billing' : readable(project.workflow_status)}</small></td>
             <td><div className="operations-actions"><button type="button" className="mct-track-button" onClick={() => setTrackingProjectId(project.id)}><Eye size={14} /> View Tracking</button>{project.can_approve && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void approveProject(project)}><CheckCircle2 size={14} /> Approve</button>}{project.can_revoke && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void revokeProject(project)}>Revoke Approval</button>}{project.can_change_department && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => setDepartmentEdit({projectId:project.id,department:'',manager:'',reason:''})}>Change Department</button>}</div></td>
           </tr>

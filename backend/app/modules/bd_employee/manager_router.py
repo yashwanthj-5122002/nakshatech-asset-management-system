@@ -28,6 +28,7 @@ from app.modules.finance.visibility import hidden_client_ids, hidden_project_ids
 from app.modules.management_clients.models import ManagementClientIntake
 from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.operations.models import ProjectWorkflow
+from app.modules.operations.pilot_support import is_non_billable_pilot
 
 router = APIRouter(prefix="/bd-employee/manager", tags=["BD Manager My Team"])
 
@@ -106,6 +107,19 @@ def _confirmed_project_amount(revisions: list[ProjectCommercialEstimateRevision]
         return None
     value = _baseline_sales_inr(baseline, workflow)
     return value if value >= 0 else None
+
+
+def _project_sales_amount(db: Session, project_id: int, revisions: list[ProjectCommercialEstimateRevision], workflow: ProjectWorkflow) -> Decimal | None:
+    """Confirmed value of one project, or None when it is genuinely unknown.
+
+    A free pilot has no customer contract value and no baseline by design, so it
+    counts as zero instead of making the whole total "Not fully linked". A paid
+    pilot or regular project without a baseline stays unknown.
+    """
+    amount = _confirmed_project_amount(revisions, workflow)
+    if amount is None and is_non_billable_pilot(db, project_id):
+        return Decimal("0.00")
+    return amount
 
 
 def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop: datetime, breakdown: dict | None = None) -> dict[int, dict]:
@@ -200,7 +214,7 @@ def _employee_sales(db: Session, *, employees: list[User], start: datetime, stop
         # baseline, NOT when an unverified prospect was marked Won.
         if workflow.submitted_at is None or not (start <= workflow.submitted_at < stop):
             continue
-        amount = _confirmed_project_amount(revisions_by_project.get(project_id, []), workflow)
+        amount = _project_sales_amount(db, project_id, revisions_by_project.get(project_id, []), workflow)
         if breakdown is not None:
             key = f"management:{management_keys[project_id]}" if project_id in management_keys else f"finance:{projects[project_id].client_id}"
             breakdown.setdefault(owner_id, {}).setdefault(key, []).append({

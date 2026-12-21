@@ -92,6 +92,8 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [search, setSearch] = useState('')
+  const [pipelinePage, setPipelinePage] = useState(1)
+  const PIPELINE_PAGE_SIZE = 5
   const [preview, setPreview] = useState<InvoiceDocumentPayload | null>(null)
   const [template, setTemplate] = useState<InvoiceTemplate>('modern_teal')
   const [badDebts, setBadDebts] = useState<BadDebtRow[]>([])
@@ -629,10 +631,10 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
     <div className="operations-workflow-console-grid" style={embedded ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
       {!embedded && <section className="operations-panel">
         <header><div><span className="operations-kicker">PROJECT REGISTER</span><h2>Billing Pipeline</h2></div></header>
-        <div className="operations-field operations-span-2"><input placeholder="Search Project ID or Client" value={search} onChange={e => setSearch(e.target.value)} /></div>
+        <div className="operations-field operations-span-2"><input placeholder="Search Project ID or Client" value={search} onChange={e => { setSearch(e.target.value); setPipelinePage(1) }} /></div>
         {loading && <div className="operations-empty">Loading...</div>}
         <div className="operations-workflow-tree">
-          {projects.map(row => {
+          {projects.slice((Math.min(pipelinePage, Math.max(1, Math.ceil(projects.length / PIPELINE_PAGE_SIZE))) - 1) * PIPELINE_PAGE_SIZE, Math.min(pipelinePage, Math.max(1, Math.ceil(projects.length / PIPELINE_PAGE_SIZE))) * PIPELINE_PAGE_SIZE).map(row => {
             const projectBadDebt = badDebts.find(item => item.project_id === row.id)
             const projectBadDebtMeta = projectBadDebt ? badDebtStatusMeta(projectBadDebt.status) : null
             return <button key={row.id} type="button" className={row.id === selectedId ? 'active' : ''} onClick={() => setSelectedId(row.id)}>
@@ -667,6 +669,15 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
             </div>
           ))}
         </div>
+        {projects.length > PIPELINE_PAGE_SIZE && (() => {
+          const totalPages = Math.ceil(projects.length / PIPELINE_PAGE_SIZE)
+          const page = Math.min(pipelinePage, totalPages)
+          return <div className="operations-actions" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+            <button type="button" className="operations-button secondary" disabled={page <= 1} onClick={() => setPipelinePage(page - 1)}>Previous</button>
+            <small>Page {page} of {totalPages} · {projects.length} projects</small>
+            <button type="button" className="operations-button secondary" disabled={page >= totalPages} onClick={() => setPipelinePage(page + 1)}>Next</button>
+          </div>
+        })()}
       </section>}
 
       <section className="operations-panel">

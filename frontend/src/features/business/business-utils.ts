@@ -12,6 +12,8 @@ export const businessDepartments: Array<{ code: string; label: string }> = [
   { code: 'laser_scanning', label: 'Laser Scanning' },
   { code: 'bim', label: 'BIM' },
   { code: 'mobile_mapping', label: 'Mobile Mapping' },
+  { code: 'software', label: 'Software' },
+  { code: 'unassigned', label: 'Unassigned' },
 ]
 
 export function canEnterBusiness(role: Role | undefined): boolean {
@@ -35,6 +37,12 @@ export function businessViewerLabel(viewer: BusinessViewer): string {
 
 export function businessStatusTone(status: BusinessRecordStatus): string {
   return status === 'verified' ? 'success' : 'pending'
+}
+
+export function businessSourceLabel(source: 'live' | 'saved' | 'verified' | undefined): string {
+  if (source === 'verified') return 'Verified snapshot'
+  if (source === 'saved') return 'Saved snapshot'
+  return 'Live from Billing'
 }
 
 export function currentReportingMonth(): string {

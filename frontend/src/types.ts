@@ -1572,11 +1572,22 @@ export type BusinessViewer = 'finance' | 'management' | 'bd' | 'project_manager'
 
 export type BusinessRecordStatus = 'submitted' | 'verified'
 
+/** live = derived from Billing & Invoices; saved = Finance snapshot; verified = Management-verified snapshot. */
+export type BusinessFigureSource = 'live' | 'saved' | 'verified'
+
 export interface BusinessTotals {
   total: number
   released: number
   pending: number
   currency: string
+  written_off?: number
+  project_count?: number
+  live_rows?: number
+  saved_rows?: number
+  verified_rows?: number
+  excluded_non_inr_rows?: number
+  fx_missing_invoices?: number
+  fx_missing_payments?: number
 }
 
 export interface BusinessBreakdownRow {
@@ -1595,6 +1606,8 @@ export interface BusinessBillingSuggestion {
   currency: string
   invoice_count: number
   payment_count: number
+  fx_missing_invoices?: number
+  fx_missing_payments?: number
 }
 
 export interface BusinessRecordRow {
@@ -1607,8 +1620,14 @@ export interface BusinessRecordRow {
   client_name?: string | null
   project_manager_user_id?: number | null
   project_manager_name?: string | null
+  bd_executive_user_id?: number | null
+  bd_executive_name?: string | null
+  bd_executive_basis?: string | null
+  /** Always false: ownership is resolved from current links, not a verified historical snapshot. */
+  bd_attribution_verified?: boolean
   department_code: string
   department_label: string
+  figure_source?: BusinessFigureSource
   amount_total: number
   amount_released: number
   amount_pending: number
@@ -1650,6 +1669,7 @@ export interface BusinessOverview {
   totals: BusinessTotals
   by_department: BusinessBreakdownRow[]
   by_project_manager: BusinessBreakdownRow[]
+  by_bd_executive?: BusinessBreakdownRow[]
   by_client: BusinessBreakdownRow[]
   rows: BusinessRecordRow[]
   months: string[]

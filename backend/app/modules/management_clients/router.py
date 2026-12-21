@@ -690,6 +690,34 @@ def _display_rework_count(packages, aggregates, historical_rework):
     return count
 
 
+def _project_time_totals(db: Session, project_ids: list[int]) -> dict[int, dict]:
+    """Read-only time totals per project (seconds), summed from recorded activity durations."""
+    if not project_ids:
+        return {}
+    rows = db.execute(select(
+        WorkPackageItemActivity.project_id, WorkPackageItemActivity.stage,
+        func.sum(WorkPackageItemActivity.duration_seconds),
+    ).where(
+        WorkPackageItemActivity.project_id.in_(project_ids),
+        WorkPackageItemActivity.stage.in_(("production", "qc", "qa")),
+        WorkPackageItemActivity.duration_seconds.is_not(None),
+    ).group_by(WorkPackageItemActivity.project_id, WorkPackageItemActivity.stage)).all()
+    stages: dict[int, dict[str, int]] = {}
+    for project_id, stage, total in rows:
+        stages.setdefault(int(project_id), {})[str(stage)] = int(total or 0)
+    return {pid: _time_fields(values) for pid, values in stages.items()}
+
+
+def _time_fields(stages: dict[str, int] | None) -> dict:
+    stages = stages or {}
+    production, qc, qa = stages.get("production"), stages.get("qc"), stages.get("qa")
+    present = [value for value in (production, qc, qa) if value is not None]
+    return {
+        "production_time_seconds": production, "qc_time_seconds": qc, "qa_time_seconds": qa,
+        "total_time_seconds": sum(present) if present else None,
+    }
+
+
 # Management tracking and project-specific source approval share the same records.
 @router.get("/project-tracking")
 def management_client_project_tracking(
@@ -714,6 +742,7 @@ def management_client_project_tracking(
             WorkPackageItemActivity.project_id,
         )).all())
 
+    time_totals = _project_time_totals(db, project_ids)
     projects = []
     by_client = {}
     for link in links:
@@ -724,6 +753,7 @@ def management_client_project_tracking(
         )
         display_summary = {
             **summary,
+            **(time_totals.get(link.project_id) or _time_fields(None)),
             "rework_count": _display_rework_count(
                 packages_by_project[link.project_id], aggregates, historical_rework,
             ),
@@ -794,6 +824,9 @@ def management_client_project_tracking_detail(
             "production_employee": row.get("production_employee"),
             "qc_employee": row.get("qc_employee"),
             "qa_employee": row.get("qa_employee"),
+            "production_time_seconds": row.get("production_duration_seconds"),
+            "qc_time_seconds": row.get("qc_duration_seconds"),
+            "qa_time_seconds": row.get("qa_duration_seconds"),
         })
     for package in packages:
         if package.id in active_packages:
@@ -830,6 +863,7 @@ def management_client_project_tracking_detail(
     summary = _tracking_rollup(packages, aggregates, activity_at)
     display_summary = {
         **summary,
+        **(_project_time_totals(db, [project_id]).get(project_id) or _time_fields(None)),
         "rework_count": _display_rework_count(
             packages, aggregates, historical_rework,
         ),

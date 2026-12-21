@@ -26,7 +26,24 @@ type HeatCell = {
   type: string
 }
 
-type Project = {
+// Time is shown as minutes under an hour (14 min), else hours and minutes (1 hr 10 min); "—" when no time was recorded.
+const fmtTime = (seconds?: number | null) => {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
+  const mins = Math.round(Number(seconds) / 60)
+  if (mins < 60) return `${mins} min`
+  const hrs = Math.floor(mins / 60)
+  const rest = mins % 60
+  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+}
+
+type TimeTaken = {
+  production_time_seconds?: number | null
+  qc_time_seconds?: number | null
+  qa_time_seconds?: number | null
+  total_time_seconds?: number | null
+}
+
+type Project = TimeTaken & {
   id: number
   project_code: string
   project_name: string
@@ -66,7 +83,7 @@ type Dashboard = {
   read_only: boolean
 }
 
-type Package = {
+type Package = TimeTaken & {
   id: number
   code: string
   name: string
@@ -1030,6 +1047,7 @@ export default function ProjectTrackingPage() {
                 <th>Project Manager</th>
                 <th>Project Details</th>
                 <th>Progress / Heatmap</th>
+                <th>Time Taken</th>
                 <th>Project Description</th>
               </tr>
             </thead>
@@ -1078,6 +1096,13 @@ export default function ProjectTrackingPage() {
                         openDetails(p, cell)
                       }
                     />
+                  </td>
+
+                  <td className="ptm-time-cell">
+                    <small>Prod {fmtTime(p.production_time_seconds)}</small><br />
+                    <small>QC {fmtTime(p.qc_time_seconds)}</small><br />
+                    <small>QA {fmtTime(p.qa_time_seconds)}</small><br />
+                    <b>Total {fmtTime(p.total_time_seconds)}</b>
                   </td>
 
                   <td className="ptm-description">
@@ -1245,6 +1270,14 @@ export default function ProjectTrackingPage() {
                 <h3>Overall Progress</h3>
                 <Progress project={detail.project} />
 
+                <h3>Time Taken</h3>
+                <div className="ptm-tags">
+                  <span>Production {fmtTime(detail.project.production_time_seconds)}</span>
+                  <span>QC {fmtTime(detail.project.qc_time_seconds)}</span>
+                  <span>QA {fmtTime(detail.project.qa_time_seconds)}</span>
+                  <span><b>Grand Total {fmtTime(detail.project.total_time_seconds)}</b></span>
+                </div>
+
                 <ProjectProjectionPanel
                   key={detail.project.id}
                   projectId={detail.project.id}
@@ -1284,6 +1317,7 @@ export default function ProjectTrackingPage() {
                           <th>QA</th>
                           <th>Team Lead</th>
                           <th>Target Date</th>
+                          <th>Time Taken</th>
                         </tr>
                       </thead>
 
@@ -1316,6 +1350,12 @@ export default function ProjectTrackingPage() {
                               {displayDate(
                                 x.target_date
                               )}
+                            </td>
+
+                            <td>
+                              <small>Prod {fmtTime(x.production_time_seconds)} · QC {fmtTime(x.qc_time_seconds)} · QA {fmtTime(x.qa_time_seconds)}</small>
+                              <br />
+                              <b>Total {fmtTime(x.total_time_seconds)}</b>
                             </td>
                           </tr>
                         ))}

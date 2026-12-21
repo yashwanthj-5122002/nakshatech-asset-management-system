@@ -122,3 +122,129 @@
     gap: 0.5rem;
   }
 }
+.business-basis-note {
+  margin: 0 0 1rem;
+  color: #5a6b7c;
+  font-size: 0.8rem;
+}
+/* Analytics panels: equal height, internal scroll, fixed footer. */
+.business-breakdown-panel {
+  display: flex;
+  flex-direction: column;
+  height: 26rem;
+}
+.business-breakdown-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+.business-breakdown-footer {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid #d9e2ec;
+  font-size: 0.85rem;
+  color: #5a6b7c;
+}
+.business-breakdown-footer strong { color: #12263a; }
+
+.business-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.65rem;
+  margin-bottom: 0.6rem;
+}
+
+.business-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #48586a;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.business-filter-field select,
+.business-filter-field input {
+  padding: 0.35rem 0.45rem;
+  border: 1px solid #cfd9e3;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  background: #fff;
+  color: #23303d;
+  min-width: 8.5rem;
+  max-width: 12rem;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+
+.business-filter-search input {
+  min-width: 14rem;
+}
+
+.business-filter-check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  padding-bottom: 0.4rem;
+}
+
+.business-table-scroll {
+  max-height: 30rem;
+  overflow: auto;
+  border: 1px solid #e3eaf1;
+  border-radius: 8px 8px 0 0;
+}
+
+.business-compact-table {
+  margin: 0;
+}
+
+.business-compact-table th,
+.business-compact-table td {
+  padding: 0.4rem 0.55rem;
+  font-size: 0.82rem;
+}
+
+.business-compact-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f3f7fa;
+  box-shadow: 0 1px 0 #d9e3ec;
+}
+
+.business-table-empty {
+  text-align: center;
+  color: #5a6b7c;
+  padding: 1.2rem 0.5rem;
+}
+
+.business-table-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.4rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #e3eaf1;
+  border-top: 2px solid #d9e3ec;
+  border-radius: 0 0 8px 8px;
+  background: #f8fafc;
+  font-size: 0.85rem;
+}
+
+.business-table-pager {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
