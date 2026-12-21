@@ -17,7 +17,7 @@ function monthLabel(month: number): string {
 function buildQuery(values: Record<string, string | number | undefined | null>): string {
   const params = new URLSearchParams()
   Object.entries(values).forEach(([key, value]) => {
-    if (value === undefined || value === null || value === '' || value === 'all') return
+    if (value === undefined || value === null || value === '' || (value === 'all' && key !== 'period')) return
     params.set(key, String(value))
   })
   return params.toString()
@@ -187,7 +187,7 @@ export function FinanceReportsPage() {
           </section>
 
           <section className="finance-kpi-grid finance-kpi-grid-4 finance-kpi-grid-secondary">
-            <article className="finance-kpi-card"><span>Cash Paid in Period</span><strong>{formatInr(data.payment_period_amount)}</strong><small>{data.payment_period_count} payment transaction(s) dated in this period</small></article>
+            <article className="finance-kpi-card"><span>Cash Paid in Period</span><strong>{formatInr(data.payment_period_amount)}</strong><small>{data.payment_period_count} payment transaction(s) dated in this period{!!data.payables_payment_count && <> · incl. Payables {formatInr(data.payables_paid_amount ?? 0)} ({data.payables_payment_count})</>}</small></article>
             <article className="finance-kpi-card"><span>Pending Admin</span><strong>{formatInr(data.pending_admin_amount)}</strong><small>Awaiting legitimacy verification</small></article>
             <article className="finance-kpi-card"><span>Pending Finance</span><strong>{formatInr(data.pending_finance_amount)}</strong><small>Admin-verified and awaiting Finance</small></article>
             <article className={`finance-kpi-card ${data.integrity_issue_count ? 'finance-integrity-card-warning' : ''}`}><span><ShieldCheck size={15} /> Integrity Review</span><strong>{data.integrity_issue_count}</strong><small>{data.integrity_issue_count ? 'Record(s) require Finance review' : `${years.length} reporting year(s) available`}</small></article>

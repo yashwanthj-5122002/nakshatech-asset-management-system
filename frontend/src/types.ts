@@ -390,6 +390,8 @@ export interface FinanceReport {
   outstanding_amount: number
   payment_period_amount: number
   payment_period_count: number
+  payables_paid_amount?: number
+  payables_payment_count?: number
   pending_admin_amount: number
   pending_finance_amount: number
   integrity_issue_count: number
