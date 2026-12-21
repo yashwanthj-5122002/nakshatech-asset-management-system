@@ -1,19 +1,21 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, useRef, type FormEvent } from 'react'
 import { NavLink } from 'react-router-dom'
 import { FolderKanban } from 'lucide-react'
 import { apiFetch, downloadFile } from '../../lib/api'
 import './teamProjects.css'
 import { AutomaticProgress, InternalTasks, MyInternalTasks, type OwnTask, type Task } from './AutomaticProgress'
 import { DepartmentDashboard } from './DepartmentDashboard'
-import { departmentLabel, type Department, type Project, type Contribution } from './dashboardMath'
+import { formatDate, statusLabel, type DashboardRow, departmentLabel, type Department, type Project, type Contribution } from './dashboardMath'
 
-type Access = { oversight: boolean; departments: Record<string, 'manager' | 'leader'>; department_catalog: Department[]; auto_progress?: boolean }
+type Access = { all_departments: boolean; oversight: boolean; departments: Record<string, 'manager' | 'leader'>; department_catalog: Department[]; auto_progress?: boolean }
 type Employee = { id: number; name: string; number: string }
 type Member = { id: number; employee_id: number; employee_name: string; responsibility: string; start_date: string; end_date: string; allocation: number | string }
 type Daily = { id: number; work_date: string; revision: number; work_completed: string; blockers: string; next_plan: string; reason: string }
 type Manual = { employee_id: number; work_date: string; revision: number; minutes: number }
 type Detail = { tasks?: Task[]; contribution: Contribution; project: Project; members: Member[]; updates: Daily[]; effort: {employee_id:number;work_date:string;seconds:number;source:string}[]; manual_history: Manual[]; history: {id:number;action:string;details:string;created_at:string}[] }
 type Directory = { client: Project[]; internal: Project[] }
+type PipelineRow = {code:string;name:string;department:string|null;start_date:string|null;stage:string;tracked:boolean}
+type Dashboard = {access:Access;rows:DashboardRow[];pipeline:PipelineRow[];staff:Record<string,number>}
 const base = '/team-projects'
 const isoToday = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const message = (e: unknown) => e instanceof Error ? e.message : String(e)
@@ -28,7 +30,7 @@ export function TeamProjectsNav({ userId, onNavigate }: {userId: number; onNavig
 }
 
 export function TeamProjectsPage() {
-  const [access,setAccess]=useState<Access|null>(null), [rows,setRows]=useState<Contribution[]>([]), [detail,setDetail]=useState<Detail|null>(null)
+  const [access,setAccess]=useState<Access|null>(null), [detail,setDetail]=useState<Detail|null>(null)
   const [ownTasks,setOwnTasks]=useState<OwnTask[]|null>(null)
   const [error,setError]=useState(''), [busy,setBusy]=useState(false), [notice,setNotice]=useState('')
   const [start,setStart]=useState(()=>isoToday().slice(0,7)+'-01'),[end,setEnd]=useState(isoToday),[department,setDepartment]=useState('')
@@ -37,13 +39,65 @@ export function TeamProjectsPage() {
   const [typeFilter,setTypeFilter]=useState('all')
   const [loading,setLoading]=useState(true),[loadFailed,setLoadFailed]=useState(false)
   const [releaseMember,setReleaseMember]=useState('')
+  const [data,setData]=useState<Dashboard|null>(null)
+  const [summaryId,setSummaryId]=useState<number|null>(null)
+  const [syncError,setSyncError]=useState('')
+  const [lastRefresh,setLastRefresh]=useState('')
+  const request=useRef(0)
+  const inFlight=useRef(false)
+  const rows=data?.rows||[]
   const query=()=>`?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}${department?'&department='+encodeURIComponent(department):''}`
-  async function refresh() { if(access?.auto_progress)await apiFetch(`${base}/sync`,body('POST',{})); setRows(await apiFetch<Contribution[]>(`${base}/${query()}`));setLoadFailed(false) }
+  async function refresh() {
+    const id=++request.current
+    inFlight.current=true
+    try {
+      if(access?.auto_progress) await apiFetch(`${base}/sync`,body('POST',{}))
+      if(id!==request.current) return
+      const next=await apiFetch<Dashboard>(`${base}/dashboard${query()}`)
+      if(id!==request.current) return
+      setAccess(next.access)
+      setData(next)
+      setLoadFailed(false)
+      setSyncError('')
+      setLastRefresh(new Date().toLocaleTimeString())
+    } catch(e) {
+      if(id!==request.current) return
+      setSyncError(message(e))
+      setLoadFailed(true)
+      setData(null)
+      setDetail(null)
+      setEmployees([])
+      throw e
+    } finally {
+      if(id===request.current){inFlight.current=false;setLoading(false)}
+    }
+  }
   async function open(id:number) { const d=await apiFetch<Detail>(`${base}/contributions/${id}`);setDetail(d);if(access?.departments[d.contribution.department_code])setEmployees(await apiFetch<Employee[]>(`${base}/employees?department=${encodeURIComponent(d.contribution.department_code)}`));else setEmployees([]) }
   useEffect(()=>{let alive=true;apiFetch<Access>(`${base}/access`).then(a=>{if(alive)setAccess(a)}).catch(e=>apiFetch<OwnTask[]>(`${base}/my-tasks`).then(tasks=>{if(alive)setOwnTasks(tasks)}).catch(()=>{if(alive)setError(message(e))}));return()=>{alive=false}},[])
-  useEffect(()=>{if(!access)return;let active=true;setLoading(true);setLoadFailed(false);(async()=>{if(access.auto_progress)await apiFetch(`${base}/sync`,body('POST',{}));return apiFetch<Contribution[]>(`${base}/${query()}`)})().then(r=>{if(active)setRows(r)}).catch(e=>{if(active){setRows([]);setLoadFailed(true);setError(message(e))}}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[access,start,end,department])
-  // Poll dashboard only while visible. Detail forms are not reloaded while a user is editing.
-  useEffect(()=>{if(!access?.auto_progress)return;let live=true;const tick=()=>{if(document.hidden||busy)return;void (async()=>{await apiFetch(`${base}/sync`,body('POST',{}));return apiFetch<Contribution[]>(`${base}/${query()}`)})().then(r=>{if(live)setRows(r)}).catch(e=>{if(live)setError(message(e))})};const timer=window.setInterval(tick,30000);return()=>{live=false;window.clearInterval(timer)}},[access,start,end,department,busy])
+  const ready=Boolean(access)
+  const autoProgress=Boolean(access?.auto_progress)
+  useEffect(()=>{
+    if(!ready)return
+    setLoading(true)
+    setSummaryId(null)
+    void refresh().catch(()=>{})
+    return ()=>{request.current++;inFlight.current=false}
+  },[ready,autoProgress,start,end,department])
+  // Refresh on tab return. Never replace a form the user may be editing.
+  useEffect(()=>{
+    if(!ready)return
+    const tick=()=>{
+      if(!document.hidden&&!busy&&!inFlight.current)void refresh().catch(()=>{})
+    }
+    const timer=window.setInterval(tick,10000)
+    document.addEventListener('visibilitychange',tick)
+    window.addEventListener('focus',tick)
+    return ()=>{
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange',tick)
+      window.removeEventListener('focus',tick)
+    }
+  },[ready,autoProgress,start,end,department,busy])
   useEffect(()=>{if(detail?.contribution.id)document.getElementById('tp-project-detail')?.scrollIntoView({behavior:'smooth',block:'start'})},[detail?.contribution.id])
   useEffect(()=>{if(!create)return;let active=true;apiFetch<Directory>(`${base}/directory?q=${encodeURIComponent(search)}`).then(r=>{if(active)setDirectory(r)}).catch(e=>{if(active)setError(message(e))});return()=>{active=false}},[create,search])
   async function action(fn:()=>Promise<unknown>, text='Saved successfully') {setBusy(true);setError('');setNotice('');try{await fn();if(ownTasks!==null)setOwnTasks(await apiFetch<OwnTask[]>(`${base}/my-tasks`));else await refresh();if(detail)await open(detail.contribution.id);setNotice(text)}catch(e){setError(message(e))}finally{setBusy(false)}}
@@ -51,27 +105,59 @@ export function TeamProjectsPage() {
   const visible=rows.filter(r=>(!department||r.department_code===department)&&(typeFilter==='all'||r.project.kind===typeFilter))
   const catalog:Department[]=access?.department_catalog||Object.keys(access?.departments||{}).map(code=>({code,label:departmentLabel(code,[])}))
   const allDepts=[...new Map([...catalog,...rows.map(r=>({code:r.department_code,label:departmentLabel(r.department_code,catalog)}))].map(d=>[d.code,d])).values()].sort((a,b)=>a.label.localeCompare(b.label))
-  const showDetails=(id:number)=>{setError('');if(detail?.contribution.id===id){document.getElementById('tp-project-detail')?.scrollIntoView({behavior:'smooth',block:'start'});return}void open(id).catch(e=>setError(message(e)))}
+  const summary=visible.find(r=>r.summary_only&&r.id===summaryId)
+  const pipeline=typeFilter==='internal'?[]:data?.pipeline||[]
+  useEffect(()=>{if(summaryId!==null)document.getElementById('tp-summary')?.scrollIntoView({behavior:'smooth',block:'center'})},[summaryId])
+  const showDetails=(id:number)=>{setError('');
+    if(visible.some(r=>r.id===id&&r.summary_only)){
+      setDetail(null);setSummaryId(id)
+      if(id===summaryId)document.getElementById('tp-summary')?.scrollIntoView({behavior:'smooth',block:'center'})
+      return
+    }
+    setSummaryId(null)
+    if(detail?.contribution.id===id){document.getElementById('tp-project-detail')?.scrollIntoView({behavior:'smooth',block:'start'});return}void open(id).catch(e=>setError(message(e)))}
   const c=detail?.contribution, role=c&&access?.departments[c.department_code], writable=Boolean(role&&c&&(access?.auto_progress?c.status!=='cancelled':['active','on_hold'].includes(c.status)))
   const dailyRevision=detail?.updates.filter(r=>r.work_date===dailyDate).reduce((max,r)=>Math.max(max,r.revision),0)||0
   const effortRevision=detail?.manual_history.filter(r=>r.work_date===effortDate&&r.employee_id===Number(effortEmployee)).reduce((max,r)=>Math.max(max,r.revision),0)||0
   const active=visible.filter(r=>['active','on_hold'].includes(r.status)).length
   return <div className="tp-root">
-    <header className="tp-heading tp2-title"><div><h1>Team Projects & Department Performance</h1><p>{access?.oversight?'Organization-wide department monitoring':'Register projects, manage deadlines and track daily progress.'}</p></div><div className="tp-actions">{access&&<button type="button" aria-pressed={false} disabled={busy||loading} onClick={()=>{setLoading(true);setError('');void refresh().catch(e=>{setLoadFailed(true);setError(message(e))}).finally(()=>setLoading(false))}}>Refresh dashboard</button>}{access&&Object.keys(access.departments).length>0&&<button type="button" onClick={()=>setCreate(!create)}>{create?'Close form':access.auto_progress?'+ Register internal project':'+ Register / link project'}</button>}</div></header>
+    <header className="tp-heading tp2-title"><div><h1>Team Projects & Department Performance</h1><p>{access?.all_departments?'Organization-wide department monitoring':'Register projects, manage deadlines and track daily progress.'}</p></div><div className="tp-actions">{access&&<button type="button" aria-pressed={false} disabled={busy||loading} onClick={()=>{setLoading(true);setError('');void refresh().catch(()=>{})}}>Refresh dashboard</button>}{access&&Object.keys(access.departments).length>0&&<button type="button" onClick={()=>setCreate(!create)}>{create?'Close form':access.auto_progress?'+ Register internal project':'+ Register / link project'}</button>}</div></header>
     {error&&<div role="alert" className="tp-error">{error}</div>}{notice&&<div role="status" className="tp-notice">{notice}</div>}
     {!access&&ownTasks===null&&!error&&<p>Checking permissions…</p>}
     {ownTasks!==null&&<MyInternalTasks tasks={ownTasks} busy={busy} submit={submit} refresh={()=>void apiFetch<OwnTask[]>(`${base}/my-tasks`).then(setOwnTasks).catch(e=>setError(message(e)))} save={(id,payload)=>apiFetch(`${base}/my-tasks/${id}`,body('PATCH',payload))}/>}
     {access&&<>
-      <section className="tp-panel tp-formrow"><label>From<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label><label>Department<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All authorized departments</option>{allDepts.map(d=><option key={d.code} value={d.code}>{d.label}</option>)}</select></label><label>Project type<select value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="all">All</option><option value="internal">Internal</option><option value="client">Client</option></select></label></section>
+      <section className="tp-panel tp-formrow"><label>From<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To<input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label><label>Department<select value={department} onChange={e=>setDepartment(e.target.value)}><option value="">All Departments</option>{allDepts.map(d=><option key={d.code} value={d.code}>{d.label}</option>)}</select></label><label>Project type<select value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="all">All</option><option value="internal">Internal</option><option value="client">Client</option></select></label></section>
       {create&&<section className="tp-panel"><h2>Register department project</h2><label>Project type<select value={kind} onChange={e=>setKind(e.target.value)}><option value="internal">New internal project</option><option value="join">Join existing internal project</option>{!access.auto_progress&&<option value="client">Link existing client project</option>}</select></label><label>Search existing projects<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name or project code"/></label><form onSubmit={e=>submit(e,async f=>{const common={department:get(f,'department'),scope:get(f,'scope'),start_date:get(f,'start'),due_date:get(f,'due'),priority:get(f,'priority')};if(kind==='internal')await apiFetch(`${base}/internal`,body('POST',{...common,name:get(f,'name')}));else if(kind==='client')await apiFetch(`${base}/link-client`,body('POST',{...common,existing_project_id:Number(get(f,'id'))}));else await apiFetch(`${base}/${Number(get(f,'id'))}/join`,body('POST',common));setCreate(false)})}>
         {kind==='internal'?<label>Project name<input name="name" required maxLength={255}/></label>:<label>Existing project<select name="id" required><option value="">Select project</option>{(kind==='client'?directory.client:directory.internal).map(p=><option key={p.id} value={p.id}>{p.code} — {p.name}</option>)}</select></label>}
         <div className="tp-formrow"><label>Department<select name="department">{Object.keys(access.departments).map(d=><option key={d} value={d}>{departmentLabel(d,catalog)}</option>)}</select></label><label>Start<input name="start" type="date" defaultValue={isoToday()} required/></label><label>Deadline<input name="due" type="date" required/></label><label>Priority<select name="priority" defaultValue="medium"><option>low</option><option>medium</option><option>high</option><option>critical</option></select></label></div><label>Department scope<textarea name="scope" required/></label><button disabled={busy}>Save project</button></form></section>}
-      <p className="tp2-muted tp2-filter-note">Showing contributions overlapping the selected reporting period. Progress and status are current; deadlines are evaluated against today. {access.auto_progress&&'Client projects are discovered automatically. Dashboard refreshes every 30 seconds.'}</p>
-      {loading&&<section className="tp-panel" role="status">Loading department performance…</section>}{!loading&&loadFailed&&<section className="tp-panel">Unable to load projects. Use Refresh dashboard to try again.</section>}
+      <p className="tp2-muted tp2-filter-note">Totals include contributions overlapping the selected dates. Refreshes every 10 seconds while visible. {lastRefresh&&<>Last update: {lastRefresh}. </>}{!autoProgress&&'Automatic client linking is off.'}</p>
+      {loading&&<section className="tp-panel" role="status">Loading department performance…</section>}{!loading&&loadFailed&&<section className="tp-panel">Unable to refresh projects. {syncError} Use Refresh dashboard to retry.</section>}
       <div className="tp2-dashboard" hidden={loading||loadFailed}>
-      <div className="tp-kpis">{[['Unique projects',new Set(visible.map(r=>r.project.id)).size],['Open contributions',active],['Completed contributions',visible.filter(r=>r.status==='completed').length],['Overdue contributions',visible.filter(r=>r.overdue).length],['Assigned employees',new Set(visible.flatMap(r=>r.metrics.employee_ids)).size],['Actual hours',(visible.reduce((s,r)=>s+r.metrics.seconds,0)/3600).toFixed(2)]].map(([label,v])=><div className="tp-panel" key={label}><small>{label}</small><strong>{v}</strong></div>)}</div>
-      <DepartmentDashboard rows={visible} catalog={allDepts} selected={department} oversight={access.oversight} today={isoToday()} onSelect={setDepartment} onOpen={showDetails}/>
+      {pipeline.length>0&&<section className="tp-panel">
+        <h2>Pending &amp; upcoming client projects ({pipeline.length})</h2>
+        <p className="tp2-muted">Current ERP projects not yet linked to a team, or starting after the selected period. Excluded from the totals below.</p>
+        <div className="tp-scroll" style={{maxHeight:260}}>
+          <table><thead><tr><th>Code</th><th>Project</th><th>Department</th><th>Start</th><th>Tracking</th></tr></thead>
+          <tbody>{pipeline.map(p=><tr key={JSON.stringify([p.code,p.department])}>
+            <td>{p.code}</td><td>{p.name}</td>
+            <td>{p.department?departmentLabel(p.department,catalog):'Not assigned'}</td>
+            <td>{formatDate(p.start_date||'')}</td>
+            <td>{p.tracked?p.stage:'Not linked · '+p.stage}</td>
+          </tr>)}</tbody></table>
+        </div>
+      </section>}
+      <div className="tp-kpis">{[['Unique projects',new Set(visible.map(r=>r.project.id)).size],['Open contributions',active],['Completed contributions',visible.filter(r=>r.status==='completed').length],['Overdue contributions',visible.filter(r=>r.overdue).length],['Assigned employees',data?.staff[typeFilter]??0],['Actual hours',(visible.reduce((s,r)=>s+r.metrics.seconds,0)/3600).toFixed(2)]].map(([label,v])=><div className="tp-panel" key={label}><small>{label}</small><strong>{v}</strong></div>)}</div>
+      <DepartmentDashboard rows={visible} catalog={allDepts} selected={department} oversight={access.all_departments} today={isoToday()} onSelect={setDepartment} onOpen={showDetails}/>
       </div>
+      {summary&&!loadFailed&&!loading&&<section className="tp-panel" id="tp-summary">
+        <div className="tp-heading"><h2>{summary.project.name} · {summary.project.code}</h2>
+          <button type="button" onClick={()=>setSummaryId(null)}>Close summary</button>
+        </div>
+        <p>{departmentLabel(summary.department_code,catalog)} · {statusLabel(summary.status)} · {summary.progress===null?'Progress unavailable':summary.progress+'%'} · Read only</p>
+        <p>Start: {formatDate(summary.start_date)} · Deadline: {formatDate(summary.due_date)} · Assigned employees: {summary.staff_count}</p>
+        {summary.breakdown?.mode==='tasks'&&<p>Tasks completed: {summary.breakdown.completed_tasks} / {summary.breakdown.items}</p>}
+        {summary.breakdown?.groups.map(g=><p key={g.unit}>{g.unit} · Planned: {g.total} · Production: {g.production} · QC: {g.qc} · QA: {g.qa}</p>)}
+      </section>}
       {detail&&c&&<section className="tp-panel tp2-detail" id="tp-project-detail" key={c.id}><div className="tp-heading"><div><h2>{detail.project.name}</h2><p>{departmentLabel(c.department_code,catalog)} · {c.status} · {c.progress===null?'Progress unavailable':`${Number(c.progress)}%`} · Deadline: {c.due_date||'Not set'}</p></div><button onClick={()=>setDetail(null)}>Close details</button></div><p>{c.scope}</p>{c.automatic&&<AutomaticProgress data={c.automatic}/>}
         {c.automatic?.mode==='tasks'&&<InternalTasks c={c} tasks={detail.tasks||[]} employees={employees} writable={writable} busy={busy} submit={submit} save={(id,payload)=>apiFetch(`${base}/contributions/${c.id}/tasks${id===null?'':'/'+id}`,body(id===null?'POST':'PATCH',payload))}/>}
         {c.automatic&&<button type="button" disabled={busy} onClick={()=>void open(c.id).catch(e=>setError(message(e)))}>Refresh project details</button>}

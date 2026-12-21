@@ -17,6 +17,7 @@ from app.modules.operations.uom import normalize_quantity
 from .models import Project, Contribution, Audit, InternalTask
 from .analytics import today
 
+TRACKABLE = set(SUPPORTED_DEPARTMENTS) | {'software_team'}
 NO_DEADLINE = date.max  # storage compatibility only; never shown as an actual deadline
 WEIGHTS = (Decimal(70), Decimal(20), Decimal(10))
 FILE_LEVEL = {'not_started':0,'in_progress':0,'production_completed':1,'qc_passed':2,'qa_passed':3,'delivered':3,'qc_rejected':0,'qa_rejected':0}
@@ -37,7 +38,7 @@ def assigned_workflow(w):
 
 def owner_department(db,pid):
     wf=db.get(ProjectWorkflow,pid)
-    if wf and wf.performing_department_code in SUPPORTED_DEPARTMENTS:
+    if wf and wf.performing_department_code in TRACKABLE:
         return wf.performing_department_code if assigned_workflow(wf) else None
     # Legacy package schema has no department foreign key. Only use the profile's
     # explicit PM role when no modern workflow exists.
@@ -50,21 +51,27 @@ def candidates(db,access):
     out={}
     for w in db.scalars(select(ProjectWorkflow).join(FinanceProject,FinanceProject.id==ProjectWorkflow.project_id).where(FinanceProject.is_active.is_(True))).all():
         status=(w.status or '').strip().lower()
-        if w.performing_department_code in SUPPORTED_DEPARTMENTS and assigned_workflow(w):
-            if access.can_read(w.performing_department_code): out[(w.project_id,w.performing_department_code)]=(w.pm_assigned_at or w.team_assigned_at or w.created_at,w.scope_text,w.priority)
+        if w.performing_department_code in TRACKABLE and assigned_workflow(w):
+            if access.can_monitor(w.performing_department_code): out[(w.project_id,w.performing_department_code)]=(w.pm_assigned_at or w.team_assigned_at or w.created_at,w.scope_text,w.priority)
     for w in db.scalars(select(ProjectWorkstream).join(FinanceProject,FinanceProject.id==ProjectWorkstream.project_id).where(ProjectWorkstream.is_active.is_(True),FinanceProject.is_active.is_(True))).all():
-        if w.department_code in SUPPORTED_DEPARTMENTS and access.can_read(w.department_code): out.setdefault((w.project_id,w.department_code),(w.created_at,w.notes,'medium'))
+        if w.department_code in TRACKABLE and access.can_monitor(w.department_code): out.setdefault((w.project_id,w.department_code),(w.created_at,w.notes,'medium'))
     for p in db.scalars(select(OrthoProjectProfile).join(FinanceProject,FinanceProject.id==OrthoProjectProfile.project_id).where(FinanceProject.is_active.is_(True),OrthoProjectProfile.project_manager_user_id.is_not(None))).all():
         if db.get(ProjectWorkflow,p.project_id): continue
         d=owner_department(db,p.project_id)
-        if d and access.can_read(d): out.setdefault((p.project_id,d),(p.created_at,p.scope_text,'medium'))
+        if d and access.can_monitor(d): out.setdefault((p.project_id,d),(p.created_at,p.scope_text,'medium'))
     return out
 
 def sync(db,access):
     """Idempotent system discovery. Finance row lock serializes concurrent discovery and manual links."""
     found=candidates(db,access); created=0
+    # One lookup per refresh, not one lookup per already-linked project.
+    linked = set(db.execute(
+        select(Project.existing_project_id, Contribution.department_code)
+        .join(Contribution, Contribution.project_id == Project.id)
+        .where(Project.kind == 'client')
+    ).all()) if found else set()
     for (pid,dept),(assigned,scope,priority) in sorted(found.items()):
-        if db.scalar(select(Contribution.id).join(Project,Project.id==Contribution.project_id).where(Project.existing_project_id==pid,Contribution.department_code==dept)): continue
+        if (pid, dept) in linked: continue
         f=db.scalar(select(FinanceProject).where(FinanceProject.id==pid,FinanceProject.is_active.is_(True)).with_for_update())
         if not f: continue
         # Recheck under the same lock as the existing link-client endpoint.

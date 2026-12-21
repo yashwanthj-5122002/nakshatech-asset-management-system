@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CalendarClock, FolderKanban, Users } from 'lucide-react'
-import { active, averageProgress, deadlineRows, daysUntil, departmentColor, departmentGroups, departmentLabel, distribution, formatDate, progressValue, statusLabel, statusSlices, type ChartSlice, type Contribution, type Department, type DistributionMode } from './dashboardMath'
+import { active, averageProgress, deadlineRows, daysUntil, departmentColor, departmentGroups, departmentLabel, distribution, formatDate, progressValue, statusLabel, statusSlices, type ChartSlice, type DashboardRow as Contribution, type Department, type DistributionMode } from './dashboardMath'
 
 function Donut({slices, centerLabel, unit, empty}: {slices:ChartSlice[];centerLabel:string;unit:string;empty:string}) {
   const values=slices.filter(s=>s.value>0)
@@ -29,7 +29,7 @@ export function DepartmentDashboard({rows,catalog,selected,oversight,today,onSel
   const currentRows = rows.filter(row => row.status !== 'completed')
   const completedRows = rows.filter(row => row.status === 'completed')
   function renderProject(r: Contribution) {
-    return <article key={r.id} className="tp2-project"><Ring value={progressValue(r)} color={departmentColor(r.department_code)}/><div><strong>{r.project.name}</strong><small>{departmentLabel(r.department_code,catalog)} · {statusLabel(r.status)}</small><small>Deadline: {formatDate(r.due_date)}</small>{r.automatic&&<small>{r.automatic.mode==='quantity'?'Auto · ERP quantity':'Auto · internal tasks'}{r.progress===null?' · data needed':''}</small>}<button type="button" onClick={()=>onOpen(r.id)}>View details</button></div></article>
+    return <article key={r.id} className="tp2-project"><Ring value={progressValue(r)} color={departmentColor(r.department_code)}/><div><strong>{r.project.name}</strong><small>{departmentLabel(r.department_code,catalog)} · {statusLabel(r.status)}</small><small>Deadline: {formatDate(r.due_date)}</small>{r.automatic&&<small>{r.automatic.mode==='quantity'?'Auto · ERP quantity':'Auto · internal tasks'}{r.progress===null?' · data needed':''}</small>}<button type="button" onClick={()=>onOpen(r.id)}>{r.summary_only?'View summary':'View details'}</button></div></article>
   }
   return <div className="tp2-dashboard">
     <div className="tp2-chart-grid">
@@ -46,7 +46,7 @@ export function DepartmentDashboard({rows,catalog,selected,oversight,today,onSel
       <p className="tp2-muted tp2-note">Department panels show registered contributions in the selected period. The progress ring is a simple descriptive mean, not a weighted overall completion measure. A dash means no eligible contributions or insufficient quantity/task data.</p>
     </section>
     <section className="tp-panel"><div className="tp-heading"><div><h2><CalendarClock size={20}/> Project deadlines</h2><p className="tp2-muted">Open contributions · earliest deadline first · as of {formatDate(today)}</p></div><span className="tp2-count">{upcoming.length} open</span></div>
-      {upcoming.length?<div className="tp2-deadline-list">{upcoming.map(r=><div className="tp2-deadline-row" key={r.id}><Ring value={progressValue(r)} color={departmentColor(r.department_code)} small/><div className="tp2-project-name"><strong>{r.project.name}</strong><small>{r.project.code} · {departmentLabel(r.department_code,catalog)} · {statusLabel(r.status)}</small></div><Deadline row={r} today={today}/><button type="button" onClick={()=>onOpen(r.id)}>View project</button></div>)}</div>:<p className="tp2-muted">No open deadlines in the selected period.</p>}
+      {upcoming.length?<div className="tp2-deadline-list">{upcoming.map(r=><div className="tp2-deadline-row" key={r.id}><Ring value={progressValue(r)} color={departmentColor(r.department_code)} small/><div className="tp2-project-name"><strong>{r.project.name}</strong><small>{r.project.code} · {departmentLabel(r.department_code,catalog)} · {statusLabel(r.status)}</small></div><Deadline row={r} today={today}/><button type="button" onClick={()=>onOpen(r.id)}>{r.summary_only?'View summary':'View project'}</button></div>)}</div>:<p className="tp2-muted">No open deadlines in the selected period.</p>}
     </section>
     <section className="tp-panel">
       <h2><Users size={20}/> Project-wise progress</h2>

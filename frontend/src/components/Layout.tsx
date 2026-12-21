@@ -451,11 +451,24 @@ canShowInSidebar(currentUser.role, item))
       <button className="mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu /></button>
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
         <button className="mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close menu"><X /></button>
-        <Logo inverse compact />
-        <div className="sidebar-title">
-          <strong>NakshaTech ERP</strong>
-          <span>Inspiring geospatial standards</span>
-        </div>
+        <div style={{
+  display: 'flex',
+  alignItems: 'center',
+  gap: '16px',
+  paddingBottom: '15px'
+}}>
+  <Logo inverse compact />
+
+  <strong style={{
+    color: '#38BDF8',
+    fontSize: '30px',
+    fontWeight: 800,
+    letterSpacing: '2px',
+    flexShrink: 0
+  }}>
+    OPI
+  </strong>
+</div>
         <span className="sidebar-section-label">
           {isManagement || location.pathname.startsWith('/management')
             ? 'Management Suite'

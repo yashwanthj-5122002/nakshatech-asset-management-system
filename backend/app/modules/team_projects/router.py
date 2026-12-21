@@ -71,15 +71,12 @@ def add_contribution(db,a,p,data):
 @router.get('/access')
 def access(db: Session = Depends(get_db), a: Access = Depends(module_access)):
     # A directory is not an access grant. Oversight sees even departments with no projects.
-    if a.oversight:
+    if a.all_departments:
         codes = set(SUPPORTED_DEPARTMENTS) | {'software_team', 'drone', 'bd'} | set(a.departments)
 
         codes.update(db.scalars(
             select(EmployeeMaster.department_code).where(
-                EmployeeMaster.employment_status == 'active',
-                EmployeeMaster.department_code.notin_(
-                    ['housekeeping', 'tender']
-                )
+                EmployeeMaster.employment_status == 'active'
             ).distinct()
         ).all())
 
@@ -90,7 +87,7 @@ def access(db: Session = Depends(get_db), a: Access = Depends(module_access)):
         codes=set(a.departments)
     labels={'software_team':'Software Development','drone':'Drone','ortho':'Ortho'}
     catalog=[dict(code=code,label=labels.get(code,department_label(code))) for code in sorted(c for c in codes if c and c!='*')]
-    return dict(oversight=a.oversight,departments=a.departments,department_catalog=sorted(catalog,key=lambda d:d['label'].casefold()),auto_progress=auto.enabled())
+    return dict(oversight=a.oversight,all_departments=a.all_departments,departments=a.departments,department_catalog=sorted(catalog,key=lambda d:d['label'].casefold()),auto_progress=auto.enabled())
 
 @router.get('/directory')
 def directory(q:str='',db:Session=Depends(get_db),a:Access=Depends(module_access)):
@@ -139,12 +136,31 @@ def sync_projects(db:Session=Depends(get_db),a:Access=Depends(module_access)):
 
 @router.get('/')
 def listing(department:str|None=None,start:date|None=None,end:date|None=None,db:Session=Depends(get_db),a:Access=Depends(module_access)):
+    rows, _ = _tracking(db, a, department, start, end)
+    return rows
+
+
+def _monitor_summary(item):
+    # Explicit allowlist: no employee IDs/names, notes, scope, audit or financial data.
+    row = {k: item[k] for k in ('id', 'project', 'department_code', 'start_date',
+                                'due_date', 'progress', 'status', 'overdue')}
+    row['summary_only'] = True
+    row['metrics'] = {k: item['metrics'][k] for k in ('seconds', 'person_days')}
+    row['staff_count'] = len(item['metrics']['employee_ids'])
+    if 'automatic' in item:
+        snap = item['automatic']
+        row['breakdown'] = {k: snap[k] for k in ('mode', 'items', 'groups', 'completed_tasks') if k in snap}
+    return row
+
+
+def _tracking(db, a, department, start, end):
+    staff = {'all': set(), 'client': set(), 'internal': set()}
     end=end or today(); start=start or end.replace(day=1)
     if end<start or (end-start).days>3660: raise HTTPException(422,'Invalid reporting range')
-    if department and not a.can_read(department): raise HTTPException(403,'Department permission denied')
+    if department and not a.can_monitor(department): raise HTTPException(403,'Department permission denied')
     q=select(Contribution).where(Contribution.start_date<=end)
     if not auto.enabled(): q=q.where(Contribution.completed_on.is_(None)| (Contribution.completed_on>=start))
-    if not a.oversight: q=q.where(Contribution.department_code.in_(list(a.departments)))
+    if not a.all_departments: q=q.where(Contribution.department_code.in_(list(a.departments)))
     if department: q=q.where(Contribution.department_code==department)
     result=[]
     for c in db.scalars(q.order_by(Contribution.id.desc())).all():
@@ -152,8 +168,55 @@ def listing(department:str|None=None,start:date|None=None,end:date|None=None,db:
         if auto.enabled() and item['completed_on'] and item['completed_on']<start: continue
         item['metrics']=metrics(db,c,start,end,view=item if auto.enabled() else None)
         if not auto.enabled(): item['overdue']=c.status in {'active','on_hold'} and c.due_date<today()
-        result.append(item)
+        for key in ('all', item['project']['kind']):
+            staff[key].update(item['metrics']['employee_ids'])
+        result.append(item if a.can_read(c.department_code) else _monitor_summary(item))
+    return result, {k: len(v) for k, v in staff.items()}
+
+
+def _pipeline(db, department, end):
+    """Read-only: never manufacture a department, work package or completion value."""
+    from app.modules.operations.models import ProjectWorkflow
+    linked = select(Project.id).join(Contribution, Contribution.project_id == Project.id).where(
+        Project.existing_project_id == FinanceProject.id).exists()
+    unlinked = (select(FinanceProject.project_code, FinanceProject.project_name,
+                       FinanceProject.start_date, ProjectWorkflow.performing_department_code,
+                       ProjectWorkflow.status)
+                .outerjoin(ProjectWorkflow, ProjectWorkflow.project_id == FinanceProject.id)
+                .where(FinanceProject.is_active.is_(True), ~linked)
+                .order_by(FinanceProject.id.desc()))
+    if department:
+        unlinked = unlinked.where(ProjectWorkflow.performing_department_code == department)
+    result = []
+    for code, name, begins, dept, status in db.execute(unlinked):
+        state = (status or '').strip().lower()
+        if state in {'cancelled', 'canceled', 'rejected', 'closed', 'completed', 'delivered', 'archived'}:
+            continue
+        result.append(dict(code=code, name=name, start_date=begins, department=dept,
+                           stage=state.replace('_', ' ') or 'No workflow', tracked=False))
+    planned = (select(FinanceProject.project_code, FinanceProject.project_name,
+                      Contribution.start_date, Contribution.department_code)
+               .join(Project, Project.existing_project_id == FinanceProject.id)
+               .join(Contribution, Contribution.project_id == Project.id)
+               .where(FinanceProject.is_active.is_(True), Contribution.start_date > end,
+                      Contribution.status.in_(['active', 'on_hold']))
+               .order_by(Contribution.start_date))
+    if department:
+        planned = planned.where(Contribution.department_code == department)
+    for code, name, begins, dept in db.execute(planned):
+        result.append(dict(code=code, name=name, start_date=begins, department=dept,
+                           stage='Starts after reporting period', tracked=True))
     return result
+
+
+@router.get('/dashboard')
+def dashboard(department:str|None=None, start:date|None=None, end:date|None=None,
+              db:Session=Depends(get_db), a:Access=Depends(module_access)):
+    end = end or today()
+    start = start or end.replace(day=1)
+    rows, staff = _tracking(db, a, department, start, end)
+    pipeline = _pipeline(db, department, end) if a.all_departments and start <= today() <= end else []
+    return dict(access=access(db, a), rows=rows, staff=staff, pipeline=pipeline)
 
 @router.get('/contributions/{cid}')
 def detail(cid:int,db:Session=Depends(get_db),a:Access=Depends(module_access)):
