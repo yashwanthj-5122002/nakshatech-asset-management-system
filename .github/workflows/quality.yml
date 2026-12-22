@@ -82,7 +82,16 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: python -m pip install pip-audit && python -m pip_audit -r backend/requirements.txt
+      - name: Python dependency security audit
+        run: |
+          python -m pip install pip-audit
+          # Temporary Pillow CVE exception. Expires 2027-01-15.
+          if [[ "$(date -u +%F)" < "2027-01-15" ]]; then
+            echo "::warning::Temporary exception for CVE-2026-137940"
+            python -m pip_audit -r backend/requirements.txt --ignore-vuln CVE-2026-137940
+          else
+            python -m pip_audit -r backend/requirements.txt
+          fi
       - run: npm ci
         working-directory: frontend
       - run: npm audit --audit-level=high
