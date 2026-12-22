@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { DashboardHeader } from '../../components/DashboardHeader'
 import { useAuth } from '../../context/AuthContext'
 import { apiFetch } from '../../lib/api'
-import type { BusinessHistoryEntry, BusinessOverview, BusinessRecordRow } from '../../types'
+import type { BusinessBreakdownRow, BusinessHistoryEntry, BusinessOverview, BusinessRecordRow } from '../../types'
+import { BusinessAnalyticsModal, type AnalyticsDimension } from './BusinessAnalyticsModal'
 import '../finance/finance-expenses.css'
 import './business.css'
 import {
@@ -133,6 +134,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [savedRow, setSavedRow] = useState<number | null>(null)
+  const [analyticsSelection, setAnalyticsSelection] = useState<{ dimension: AnalyticsDimension; item: BusinessBreakdownRow } | null>(null)
   // Rows open for editing: the table stays a compact read-only view until Finance chooses to edit a row.
   const [editing, setEditing] = useState<Set<number>>(new Set())
   const setRowEditing = (projectId: number, on: boolean) => setEditing((current) => {
@@ -510,10 +512,20 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
           </p>
 
           <section className="finance-breakdown-grid">
-            {([['By Department', data.by_department], ['By BD Executive', data.by_bd_executive ?? []], ['By Client', data.by_client]] as const).map(([title, items]) => (
-              <BreakdownPanel key={title} title={title} items={items} />
+            {([['By Department', data.by_department, 'department'], ['By BD Executive', data.by_bd_executive ?? [], 'bd_executive'], ['By Client', data.by_client, 'client']] as const).map(([title, items, dimension]) => (
+              <BreakdownPanel key={title} title={title} items={items} onSelect={(item) => setAnalyticsSelection({ dimension, item })} />
             ))}
           </section>
+
+          {analyticsSelection && (
+            <BusinessAnalyticsModal
+              dimension={analyticsSelection.dimension}
+              item={analyticsSelection.item}
+              monthLabel={monthLabel(data.month)}
+              rows={data.rows}
+              onClose={() => setAnalyticsSelection(null)}
+            />
+          )}
 
           <section className="finance-panel">
             <div className="finance-panel-header">
@@ -716,7 +728,7 @@ export function BusinessDashboardPage({ employeeScoped = false }: { employeeScop
   )
 }
 
-function BreakdownPanel({ title, items }: { title: string; items: BusinessOverview['by_department'] }) {
+function BreakdownPanel({ title, items, onSelect }: { title: string; items: BusinessOverview['by_department']; onSelect?: (item: BusinessBreakdownRow) => void }) {
   const max = useMemo(() => Math.max(1, ...items.map((item) => item.total)), [items])
   // Footer reconciles with the KPI cards: every panel adds up the same business total and project count.
   const totalBusiness = useMemo(() => items.reduce((sum, item) => sum + item.total, 0), [items])
@@ -735,7 +747,19 @@ function BreakdownPanel({ title, items }: { title: string; items: BusinessOvervi
           </div>
         : <div className="finance-breakdown-list">
             {items.map((item) => (
-              <div className="finance-breakdown-row" key={item.key}>
+              <div
+                className={onSelect ? 'finance-breakdown-row business-breakdown-row-clickable' : 'finance-breakdown-row'}
+                key={item.key}
+                {...(onSelect ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': `${item.label}: show project details`,
+                  onClick: () => onSelect(item),
+                  onKeyDown: (event: React.KeyboardEvent) => {
+                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(item) }
+                  },
+                } : {})}
+              >
                 <div><span>{item.label}</span><span>{formatInr(item.total)} · {item.project_count} project(s)</span></div>
                 <div className="finance-breakdown-track"><i style={{ width: `${item.total > 0 ? Math.max(4, (item.total / max) * 100) : 0}%` }} /></div>
               </div>

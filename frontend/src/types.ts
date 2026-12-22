@@ -1606,6 +1606,7 @@ export interface BusinessBillingSuggestion {
   released: number
   pending: number
   currency: string
+  written_off?: number
   invoice_count: number
   payment_count: number
   fx_missing_invoices?: number
