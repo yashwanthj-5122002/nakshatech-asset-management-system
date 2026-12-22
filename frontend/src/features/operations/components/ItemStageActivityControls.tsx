@@ -406,7 +406,7 @@ export function ItemStageActivityControls({
     try {
       await action()
       setNotice(success)
-      onChanged()
+      await onChanged()
       return true
     } catch (e) {
       setError(

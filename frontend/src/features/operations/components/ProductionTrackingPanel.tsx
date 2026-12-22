@@ -1,5 +1,5 @@
 import { History, Loader2, Upload, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { PaginationBar } from '../../../components/PaginationBar'
@@ -570,20 +570,27 @@ function PackageDetailDrawer({ row, readOnly, onClose }: { row: FlatTrackingRow;
 
   // employee session + stop form
 
+  const itemVersion = useRef(0)
+  const currentPackage = useRef(row.work_package_id)
   function loadItems() {
+    if (currentPackage.current !== row.work_package_id) return
+    const version = ++itemVersion.current
     setItemsError('')
-    void apiFetch<ItemListResponse>(`/operations/workflow/ortho/work-packages/${row.work_package_id}/items`)
-      .then(setItems)
-      .catch((e) => setItemsError(e instanceof Error ? e.message : 'Unable to load files'))
+    return apiFetch<ItemListResponse>(`/operations/workflow/ortho/work-packages/${row.work_package_id}/items`)
+      .then(data => { if (version === itemVersion.current) setItems(data) })
+      .catch((e) => { if (version === itemVersion.current) setItemsError(e instanceof Error ? e.message : 'Unable to load files') })
   }
 
   useEffect(() => {
+    currentPackage.current = row.work_package_id
+    setItems(null)
     setHistory(null)
     setHistoryError('')
     void apiFetch<{ events: HistoryEvent[] }>(`/operations/workflow/ortho/work-packages/${row.work_package_id}/history`)
       .then((v) => setHistory(v.events))
       .catch((e) => setHistoryError(e instanceof Error ? e.message : 'Unable to load history'))
-    loadItems()
+    void loadItems()
+    return () => { itemVersion.current++ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.work_package_id])
 

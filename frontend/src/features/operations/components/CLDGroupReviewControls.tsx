@@ -40,7 +40,7 @@ function StageActions({ stage, projectId, items, myUserId, onChanged, reworkCycl
     if (status !== 'passed') return false
     return stage === 'qc' ? item.qa_status === 'not_started' : item.qc_status === 'passed'
   })
-  const canStart = owned.some(item => {
+  const startable = owned.filter(item => {
     if (item.open_session || item.production_status !== 'completed') return false
     if (stage === 'qa' && item.qc_status !== 'passed') return false
     const status = stage === 'qc' ? item.qc_status : item.qa_status
@@ -53,25 +53,6 @@ function StageActions({ stage, projectId, items, myUserId, onChanged, reworkCycl
     }
     return true
   })
-  // Label only: show pending review files, never the entire CLD import size.
-  // Keep act() targets, canStart, Complete/Rework gates and per-file UI unchanged.
-  const pendingCount = owned.filter(item => {
-    const status = stage === 'qc' ? item.qc_status : item.qa_status
-    if (status === 'passed') return false
-    if (item.open_session) {
-      return item.open_session.employee_user_id === myUserId && item.open_session.stage === stage
-    }
-    if (item.production_status !== 'completed') return false
-    if (stage === 'qa' && item.qc_status !== 'passed') return false
-    if (status === 'in_progress') return false
-    if (isRework(status)) {
-      const productionEnd = item.production_end ? parseTimestamp(item.production_end) : null
-      const lastReview = stage === 'qc' ? item.qc_end : item.qa_end
-      const reviewEnd = lastReview ? parseTimestamp(lastReview) : null
-      return productionEnd !== null && reviewEnd !== null && productionEnd > reviewEnd
-    }
-    return true
-  }).length
   const filtered = eligibleRework.filter(item =>
     `${item.item_number} ${item.item_name ?? ''}`.toLowerCase().includes(search.toLowerCase()))
 
@@ -87,17 +68,19 @@ function StageActions({ stage, projectId, items, myUserId, onChanged, reworkCycl
       setError('Select one or more files and enter a rework reason (at least 3 characters).')
       return
     }
-    if (action === 'complete' && !window.confirm(`Complete ${stage.toUpperCase()} for all eligible active files in this ${owned.length}-file block?`)) return
+    if (action === 'complete' && !window.confirm(`Complete ${stage.toUpperCase()} for ${active.length} active file(s)? Unstarted files will not change.`)) return
     if (action === 'rework' && !window.confirm(`Send ${target.length} selected MARCENA file(s) to Production for correction?`)) return
     setBusy(true); setError(''); setNotice('')
     try {
       const response = await apiFetch<{ count: number }>(
         `/operations/workflow/ortho/projects/${projectId}/cld-review/${stage}/${action}`,
-        { method: 'POST', body: JSON.stringify({ item_ids: target, ...(reworkCycleId ? { rework_cycle_id: reworkCycleId } : {}), ...(action === 'rework' ? { reason: reason.trim() } : {}) }) },
+        { method: 'POST', body: JSON.stringify({ item_ids: target,
+          // Keep the full block for server-side ownership and source validation.
+          ...(action === 'complete' ? { expected_active_ids: active.map(item => item.work_package_item_id) } : {}), ...(reworkCycleId ? { rework_cycle_id: reworkCycleId } : {}), ...(action === 'rework' ? { reason: reason.trim() } : {}) }) },
       )
       setNotice(`${stage.toUpperCase()}: ${response.count} file(s) ${action === 'start' ? 'started' : action === 'complete' ? 'passed' : 'sent to Production for rework'}.`)
       if (action === 'rework') { setOpen(false); setSelectedIds([]); setReason('') }
-      onChanged()
+      await onChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save block review action')
     } finally { setBusy(false) }
@@ -110,10 +93,10 @@ function StageActions({ stage, projectId, items, myUserId, onChanged, reworkCycl
         <span>{passed.length} of {owned.length} passed · {active.length} in progress · {rework.length} rework</span>
       </div>
       <div className="assignment-review-buttons">
-        <button type="button" className="operations-button" disabled={busy || !canStart}
-          onClick={() => void act('start')}>Start All {pendingCount}</button>
+        <button type="button" className="operations-button" disabled={busy || !startable.length}
+          onClick={() => void act('start')}>Start All {startable.length}</button>
         <button type="button" className="operations-button success" disabled={busy || !active.length}
-          onClick={() => void act('complete')}>Complete All {pendingCount}</button>
+          onClick={() => void act('complete')}>Complete All {active.length}</button>
         <button type="button" className="operations-button secondary" disabled={busy}
           aria-expanded={open} onClick={() => setOpen(v => !v)}>Rework ▾</button>
       </div>

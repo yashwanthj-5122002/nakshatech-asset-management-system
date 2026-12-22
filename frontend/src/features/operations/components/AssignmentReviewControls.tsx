@@ -41,7 +41,7 @@ function ReviewStageControls({ stage, packageId, items, myUserId, onChanged }: P
     if (stage === 'qc') return item.qa_status === 'not_started'
     return item.qc_status === 'passed'
   })
-  const readyToStart = owned.some(item => {
+  const readyToStart = owned.filter(item => {
     if (item.open_session) return false
     if (item.production_status !== 'completed') return false
     if (stage === 'qa' && item.qc_status !== 'passed') return false
@@ -84,7 +84,7 @@ function ReviewStageControls({ stage, packageId, items, myUserId, onChanged }: P
       setNotice(endpoint === 'rework/bulk'
         ? `${result.count ?? 0} selected file(s) sent to Production for rework.`
         : `${stage.toUpperCase()}: ${result.count ?? 0} file(s) ${endpoint === 'start' ? 'started' : 'passed'}.`)
-      onChanged()
+      await onChanged()
       return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save review activity')
@@ -116,10 +116,10 @@ function ReviewStageControls({ stage, packageId, items, myUserId, onChanged }: P
           <span>{alreadyPassed} of {owned.length} passed · {reviewing.length} in progress · {previouslySent.length} rework</span>
         </div>
         <div className="assignment-review-buttons">
-          <button type="button" className="operations-button" disabled={busy || !readyToStart}
-            onClick={() => void execute('start')}>Start All {owned.length}</button>
+          <button type="button" className="operations-button" disabled={busy || !readyToStart.length}
+            onClick={() => void execute('start')}>Start All {readyToStart.length}</button>
           <button type="button" className="operations-button success" disabled={busy || reviewing.length === 0}
-            onClick={() => void execute('complete')}>Complete All {owned.length}</button>
+            onClick={() => void execute('complete')}>Complete All {reviewing.length}</button>
           <button type="button" className="operations-button secondary" disabled={busy}
             aria-expanded={openRework} onClick={() => setOpenRework(v => !v)}>Rework ▾</button>
         </div>

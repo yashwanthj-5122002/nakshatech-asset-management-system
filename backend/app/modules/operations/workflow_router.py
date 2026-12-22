@@ -1774,6 +1774,7 @@ def workflow_ready_for_delivery(
 # project-scoped to the authenticated reviewer and one import source. Existing
 # per-package and per-file QC/QA endpoints above are unchanged.
 class CLDSourceReviewRequest(BaseModel):
+    expected_active_ids: list[int] | None = Field(default=None, min_length=1, max_length=512)
     item_ids: list[int] = Field(min_length=1, max_length=512)
     reason: str | None = Field(default=None, max_length=2000)
     rework_cycle_id: int | None = None  # BD client-feedback rework block only
@@ -1795,6 +1796,7 @@ def workflow_cld_source_review(
         result = assignment_review.cld_source_review(
             db, actor=auth.user, role=_role(auth), project_id=project_id,
             stage=stage, action=action, item_ids=payload.item_ids,
+            expected_active_ids=payload.expected_active_ids,
             reason=payload.reason, rework_cycle_id=payload.rework_cycle_id,
         )
         if payload.rework_cycle_id is not None:
