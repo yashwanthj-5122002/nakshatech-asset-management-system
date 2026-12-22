@@ -17,7 +17,7 @@ type ClientRow = {
   contact_person_name?:string|null; project_count?:number
 }
 type Dashboard = {
-  summary:{total:number;draft:number;pending_finance:number;returned:number;approved:number;completion_pending:number;closed:number};
+  summary:{total:number;draft:number;pending_finance:number;returned:number;outstanding_payments:number;rework_in_progress:number;active_projects:number;approved:number;completion_pending:number;closed:number};
   clients:ClientRow[]; projects:ProjectRow[]
 }
 
@@ -45,14 +45,14 @@ export function BDDashboardPage(){
   },[data])
 
   return <div className="operations-page">
-    <DashboardHeader variant="ops" icon={BriefcaseBusiness} eyebrow="BUSINESS DEVELOPMENT · PROJECT OPERATIONS" title={greeting} description="Here is your portfolio at a glance — clients, live projects and projects shared with Finance for review." actions={<button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>} summary={data?<><StatCard icon={Building2} label="Total Clients" value={data.clients.length} note="Registered BD clients"/><StatCard icon={BriefcaseBusiness} label="Total Projects" value={data.summary.total} tone="blue" note="Across the V8.1 workflow"/><StatCard icon={Clock3} label="Legacy Finance Queue" value={data.summary.pending_finance} tone="orange" note="Can proceed to PM assignment"/><StatCard icon={CheckCircle2} label="Submitted / Active" value={data.summary.approved} tone="green" note="No Finance approval required"/></>:undefined} meta={<><span className="nk-meta-chip"><BriefcaseBusiness size={14}/> Portfolio overview</span><span className="nk-meta-chip"><Workflow size={14}/> BD → Finance → PM → Delivery</span>{data&&<span className="nk-meta-chip"><Building2 size={14}/> {data.clients.length} clients · {data.summary.total} projects</span>}</>}/>
+    <DashboardHeader variant="ops" icon={BriefcaseBusiness} eyebrow="BUSINESS DEVELOPMENT · PROJECT OPERATIONS" title={greeting} description="Here is your portfolio at a glance — clients, live projects and projects shared with Finance for review." actions={<button className="operations-button secondary" onClick={load}><RefreshCcw size={16}/> Refresh</button>} summary={data?<><StatCard icon={Building2} label="Total Clients" value={data.clients.length} note="Registered BD clients"/><StatCard icon={BriefcaseBusiness} label="Total Projects" value={data.summary.total} tone="blue" note="Across the V8.1 workflow"/><StatCard icon={Clock3} label="Outstanding Payments" value={data.summary.outstanding_payments} tone="orange" note="Invoices with outstanding balance"/><StatCard icon={CheckCircle2} label="Active Projects" value={data.summary.active_projects} tone="green" note="Live projects not yet closed"/></>:undefined} meta={<><span className="nk-meta-chip"><BriefcaseBusiness size={14}/> Portfolio overview</span><span className="nk-meta-chip"><Workflow size={14}/> BD → Finance → PM → Delivery</span>{data&&<span className="nk-meta-chip"><Building2 size={14}/> {data.clients.length} clients · {data.summary.total} projects</span>}</>}/>
 
     {error&&<div className="operations-alert error" aria-live="polite">{error}<button className="operations-button secondary" onClick={load} style={{marginLeft:'8px'}}><RefreshCw size={14}/> Retry</button></div>}
     {loading&&<section className="operations-panel"><div className="operations-empty"><span className="spinner"/> Loading BD summary…</div></section>}
     {data&&<>
       <section className="operations-stats-grid">
         <StatCard icon={FileText} label="Draft" value={data.summary.draft} tone="blue"/>
-        <StatCard icon={RotateCcw} label="Returned for Correction" value={data.summary.returned} tone="purple"/>
+        <StatCard icon={RotateCcw} label="Rework in Progress" value={data.summary.rework_in_progress} tone="purple"/>
         <StatCard icon={WalletCards} label="Closure Pending" value={data.summary.completion_pending} tone="orange"/>
         <StatCard icon={Shield} label="Closed" value={data.summary.closed} tone="teal"/>
       </section>

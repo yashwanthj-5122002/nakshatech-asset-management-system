@@ -402,6 +402,71 @@ def employee_options(db: Session, *, department_code: str | None = None) -> list
     ]
 
 
+def _bd_outstanding_and_rework(db: Session, project_ids: list[int]) -> tuple[set[int], set[int]]:
+    """(outstanding_project_ids, open_rework_project_ids) for the BD dashboard.
+
+    Outstanding Payments: projects with at least one issued (not draft/cancelled) invoice whose balance
+    after cash payments, applied advance and approved write-off is still > 0. Reuses Finance's
+    settlement helpers; each project counts once. Rework in Progress: projects with a rework cycle that
+    was formally opened and has not yet been resubmitted to the client (repeat cycles supported).
+    """
+    if not project_ids:
+        return set(), set()
+    from app.modules.finance.advance_settlement_service import (
+        advance_applied_original_by_invoice, invoice_cash_payments_by_invoice, invoice_total_original,
+    )
+    from app.modules.operations.lifecycle_models import ProjectInvoiceBadDebt
+    from app.modules.operations.lifecycle_service import approved_bad_debt_remaining
+    invoices = {
+        int(row.id): row for row in db.scalars(select(ProjectInvoice).where(
+            ProjectInvoice.project_id.in_(project_ids),
+            func.upper(func.coalesce(ProjectInvoice.status, "")).not_in(("INVOICE_DRAFT", "INVOICE_CANCELLED")),
+        )).all()
+    }
+    payment_projects: set[int] = set()
+    if invoices:
+        cash = invoice_cash_payments_by_invoice(db, list(invoices))
+        advance = advance_applied_original_by_invoice(db, invoices)
+        bad_debts = {row.invoice_id: row for row in db.scalars(
+            select(ProjectInvoiceBadDebt).where(ProjectInvoiceBadDebt.invoice_id.in_(list(invoices)))).all()}
+        for invoice_id, invoice in invoices.items():
+            balance = (invoice_total_original(invoice) - cash.get(invoice_id, Decimal("0"))
+                       - advance.get(invoice_id, Decimal("0")) - approved_bad_debt_remaining(bad_debts.get(invoice_id)))
+            if balance > Decimal("0.005"):
+                payment_projects.add(int(invoice.project_id))
+    rework_projects = {int(value) for value in db.scalars(select(ProjectReworkCycle.project_id).where(
+        ProjectReworkCycle.project_id.in_(project_ids),
+        ProjectReworkCycle.status.in_(("REWORK_OPEN", "REWORK_PRODUCTION", "REWORK_QC", "REWORK_QA", "REWORK_DELIVERED")),
+    ).distinct())}
+    return payment_projects, rework_projects
+
+
+# BD dashboard lifecycle categories. Every project lands in exactly one, by this precedence:
+# closed > finance closure pending > draft > rework in progress > outstanding payments > active.
+# "active" is the catch-all for every other (non-terminal) status, including ready_for_billing and the
+# legacy pending/returned statuses, so no valid workflow status can fall outside the dashboard.
+BD_CATEGORY_CLOSED = "closed"
+BD_CATEGORY_CLOSURE_PENDING = "closure_pending"
+BD_CATEGORY_DRAFT = "draft"
+BD_CATEGORY_REWORK = "rework_in_progress"
+BD_CATEGORY_OUTSTANDING = "outstanding_payments"
+BD_CATEGORY_ACTIVE = "active_projects"
+
+
+def bd_dashboard_category(normalized_status: str, *, has_open_rework: bool, has_outstanding_payment: bool) -> str:
+    if normalized_status == WORKFLOW_CLOSED:
+        return BD_CATEGORY_CLOSED  # historical rework / balances never reopen a closed project's card
+    if normalized_status == WORKFLOW_FINANCE_CLOSURE_PENDING:
+        return BD_CATEGORY_CLOSURE_PENDING
+    if normalized_status == WORKFLOW_DRAFT:
+        return BD_CATEGORY_DRAFT
+    if has_open_rework:
+        return BD_CATEGORY_REWORK
+    if has_outstanding_payment:
+        return BD_CATEGORY_OUTSTANDING
+    return BD_CATEGORY_ACTIVE
+
+
 def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
     query = _project_query().join(ProjectWorkflow, ProjectWorkflow.project_id == FinanceProject.id)
     query = exclude_hidden_projects(db, query)
@@ -440,13 +505,23 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
         attach_client_permission_flags(
             client_rows, bd_client_permissions(db, actor=actor, clients=clients),
         )
+    outstanding_ids, rework_ids = _bd_outstanding_and_rework(db, [int(p["id"]) for p in payloads])
+    for p in payloads:
+        p["dashboard_category"] = bd_dashboard_category(
+            p["normalized_status"], has_open_rework=int(p["id"]) in rework_ids,
+            has_outstanding_payment=int(p["id"]) in outstanding_ids,
+        )
+    by_category = lambda name: sum(1 for p in payloads if p["dashboard_category"] == name)  # noqa: E731
     return {
         "summary": {
+            "outstanding_payments": by_category(BD_CATEGORY_OUTSTANDING),
+            "rework_in_progress": by_category(BD_CATEGORY_REWORK),
+            "active_projects": by_category(BD_CATEGORY_ACTIVE),
             "total": len(payloads),
             "draft": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_DRAFT),
             "pending_finance": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_PENDING_FINANCE),
             "returned": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_FINANCE_RETURNED),
-            "approved": sum(1 for p in payloads if p["normalized_status"] in {WORKFLOW_FINANCE_APPROVED, WORKFLOW_PM_ASSIGNED, WORKFLOW_TEAM_ASSIGNED, WORKFLOW_IN_PROGRESS}),
+            "approved": sum(1 for p in payloads if p["normalized_status"] in {WORKFLOW_FINANCE_APPROVED,WORKFLOW_PM_ASSIGNED, WORKFLOW_TEAM_ASSIGNED, WORKFLOW_IN_PROGRESS}),
             "completion_pending": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_FINANCE_CLOSURE_PENDING),
             "closed": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_CLOSED),
         },
