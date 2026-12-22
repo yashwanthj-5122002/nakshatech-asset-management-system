@@ -1273,6 +1273,8 @@ def build_finance_report_workbook(
         pass
 
     output = BytesIO()
+    # Preserve the original worksheet order.
+    wb.move_sheet("Payables Payments", offset=len(wb.sheetnames) - 1 - wb.index(wb["Payables Payments"]))
     wb.save(output)
     output.seek(0)
     return output, resolved, len(claims)
