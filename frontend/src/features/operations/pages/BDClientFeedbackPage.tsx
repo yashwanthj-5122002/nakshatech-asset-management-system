@@ -35,6 +35,8 @@ export function BDClientFeedbackPage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [lastLink, setLastLink] = useState('')
+  const [pipelineSearch, setPipelineSearch] = useState('')
+  const [pipelinePage, setPipelinePage] = useState(1)
 
   const [sendMessage, setSendMessage] = useState('')
   const [sendExpiry, setSendExpiry] = useState(14)
@@ -68,6 +70,21 @@ export function BDClientFeedbackPage() {
   useEffect(() => { if (selectedId) loadDetail(selectedId) }, [selectedId])
 
   const projects = useMemo(() => dashboard?.projects ?? [], [dashboard])
+  const filteredProjects = useMemo(() => {
+    const query = pipelineSearch.trim().toLowerCase()
+    return projects.filter(row => [row.project_code, row.project_name, row.client_id, row.client_name, row.workflow_status, lifecycleStatusLabel(row.workflow_status)].some(value => String(value ?? '').toLowerCase().includes(query)))
+  }, [projects, pipelineSearch])
+  const pageCount = Math.ceil(filteredProjects.length / 5)
+  const currentPage = Math.min(pipelinePage, Math.max(1, pageCount))
+  const pageStart = (currentPage - 1) * 5
+  const visibleProjects = filteredProjects.slice(pageStart, pageStart + 5)
+  useEffect(() => { setPipelinePage(page => Math.min(page, Math.max(1, pageCount))) }, [pageCount])
+  useEffect(() => {
+    if (!requestedProjectId || !projects.length) return
+    const index = projects.findIndex(row => row.id === requestedProjectId)
+    if (index >= 0) setPipelinePage(Math.floor(index / 5) + 1)
+  }, [requestedProjectId, projects])
+
 
   async function run(key: string, action: () => Promise<unknown>, successMessage: string) {
     setBusy(key)
@@ -210,14 +227,27 @@ export function BDClientFeedbackPage() {
     <div className="operations-workflow-console-grid">
       <section className="operations-panel">
         <header><div><span className="operations-kicker">MY PROJECTS</span><h2>Feedback Pipeline</h2></div></header>
+        <label className="operations-field" style={{marginBottom: 12}}>
+          <span>Search projects</span>
+          <input type="search" placeholder="Search project ID, name, client or status..." value={pipelineSearch} onChange={e => { setPipelineSearch(e.target.value); setPipelinePage(1) }}/>
+        </label>
         {loading && <div className="operations-empty">Loading...</div>}
         {!loading && !projects.length && <div className="operations-empty">No projects have reached operational completion yet.</div>}
+        {!loading && projects.length > 0 && !filteredProjects.length && <div className="operations-empty">No matching projects found.</div>}
         <div className="operations-workflow-tree">
-          {projects.map(row => <button key={row.id} type="button" className={row.id === selectedId ? 'active' : ''} onClick={() => setSelectedId(row.id)}>
+          {visibleProjects.map(row => <button key={row.id} type="button" className={row.id === selectedId ? 'active' : ''} onClick={() => setSelectedId(row.id)}>
             <span className="operations-workflow-step-number">{row.project_code.slice(-2)}</span>
-            <span><strong>{row.project_code}</strong><small>{row.client_name || row.client_id || 'Client not recorded'}</small><small className={`operations-status ${lifecycleStatusTone(row.workflow_status)}`}>{lifecycleStatusLabel(row.workflow_status)}</small></span>
+            <span><strong>{row.project_code}</strong><small>{row.project_name}</small><small>{row.client_name || row.client_id || 'Client not recorded'}</small><small className={`operations-status ${lifecycleStatusTone(row.workflow_status)}`}>{lifecycleStatusLabel(row.workflow_status)}</small></span>
           </button>)}
         </div>
+        <footer style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 16}}>
+          <span className="operations-muted">Showing {filteredProjects.length ? pageStart + 1 : 0}–{Math.min(pageStart + 5, filteredProjects.length)} of {filteredProjects.length} projects</span>
+          <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
+            <button type="button" className="operations-button secondary" disabled={currentPage <= 1} onClick={() => setPipelinePage(currentPage - 1)}>Previous</button>
+            <span>Page {pageCount ? currentPage : 0} of {pageCount}</span>
+            <button type="button" className="operations-button secondary" disabled={currentPage >= pageCount} onClick={() => setPipelinePage(currentPage + 1)}>Next</button>
+          </div>
+        </footer>
       </section>
 
       <section className="operations-panel">
