@@ -2,8 +2,8 @@ import type { BusinessRecordStatus, BusinessViewer, Role } from '../../types'
 
 export { formatInr } from '../finance/finance-utils'
 
-export const BUSINESS_ENTER_ROLES: Role[] = ['finance', 'admin', 'software_team']
-export const BUSINESS_TOTAL_ROLES: Role[] = ['finance', 'bd', 'management', 'admin', 'software_team']
+export const BUSINESS_ENTER_ROLES: Role[] = ['finance', 'software_team']
+export const BUSINESS_TOTAL_ROLES: Role[] = ['finance', 'bd', 'management', 'software_team']
 
 export const businessDepartments: Array<{ code: string; label: string }> = [
   { code: 'ortho', label: 'Ortho' },
@@ -12,6 +12,8 @@ export const businessDepartments: Array<{ code: string; label: string }> = [
   { code: 'laser_scanning', label: 'Laser Scanning' },
   { code: 'bim', label: 'BIM' },
   { code: 'mobile_mapping', label: 'Mobile Mapping' },
+  { code: 'software', label: 'Software' },
+  { code: 'unassigned', label: 'Unassigned' },
 ]
 
 export function canEnterBusiness(role: Role | undefined): boolean {
@@ -35,6 +37,12 @@ export function businessViewerLabel(viewer: BusinessViewer): string {
 
 export function businessStatusTone(status: BusinessRecordStatus): string {
   return status === 'verified' ? 'success' : 'pending'
+}
+
+export function businessSourceLabel(source: 'live' | 'saved' | 'verified' | undefined): string {
+  if (source === 'verified') return 'Verified snapshot'
+  if (source === 'saved') return 'Saved snapshot'
+  return 'Live from Billing'
 }
 
 export function currentReportingMonth(): string {

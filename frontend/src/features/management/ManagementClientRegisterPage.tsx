@@ -1,5 +1,5 @@
 import './naksha-management-tracking-light-v4.css';
-import { Activity, ArrowLeft, Building2, CheckCircle2, ChevronDown, ChevronRight, Eye, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { Activity, ArrowLeft, Building2, CheckCircle2, ChevronDown, ChevronRight, Eye, Pencil, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -27,6 +27,9 @@ type Client = {
   created_at: string
   updated_at: string
   assigned_bd_name?: string | null
+  assigned_bd_user_id?: number | null
+  can_edit?: boolean
+  can_delete?: boolean
 }
 
 type ClientForm = {
@@ -73,12 +76,23 @@ const emptyForm: ClientForm = {
 }
 
 const endpoint = '/management/client-register'
+// Time is shown as minutes under an hour (14 min), else hours and minutes (1 hr 10 min); "—" when no time was recorded.
+const fmtTime = (seconds?: number | null) => {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
+  const mins = Math.round(Number(seconds) / 60)
+  if (mins < 60) return `${mins} min`
+  const hrs = Math.floor(mins / 60)
+  const rest = mins % 60
+  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+}
 type StageKey = 'production' | 'qc' | 'qa' | 'delivery'
 type Stage = { completed: number; total: number; percent: number; in_progress: number }
 type TrackingSummary = {
   overall_percent: number; operational_status: string; work_units: number
   active_files: number; legacy_areas: number; rework_count: number
   last_activity_at: string | null; stages: Record<StageKey, Stage>
+  production_time_seconds?: number | null; qc_time_seconds?: number | null
+  qa_time_seconds?: number | null; total_time_seconds?: number | null
 }
 type ManagementProject = {
   id: number; management_client_id: number; project_code: string; project_name: string
@@ -204,6 +218,10 @@ function ManagementTrackingDialog({ project, client, onClose }: {
             <dt>Administrative Status</dt><dd>{readable(projectInfo.workflow_status)}</dd>
             <dt>Active Files</dt><dd>{summary.active_files}</dd>
             <dt>Rework Items</dt><dd>{summary.rework_count}</dd>
+            <dt>Production Time</dt><dd>{fmtTime(summary.production_time_seconds)}</dd>
+            <dt>QC Time</dt><dd>{fmtTime(summary.qc_time_seconds)}</dd>
+            <dt>QA Time</dt><dd>{fmtTime(summary.qa_time_seconds)}</dd>
+            <dt>Grand Total Time</dt><dd><strong>{fmtTime(summary.total_time_seconds)}</strong></dd>
           </dl>
         </div>
       </div>
@@ -420,6 +438,19 @@ export function ManagementClientRegisterPage() {
   }
 
   function openEdit(client: Client) {
+    if (!client.can_edit || busy) return
+
+    setAssignedBdId(
+      client.assigned_bd_user_id != null
+        ? String(client.assigned_bd_user_id)
+        : ''
+    )
+
+    void apiFetch<typeof bdAssignees>(endpoint + '/bd-assignees')
+      .then(setBdAssignees)
+      .catch(err => setError(
+        err instanceof Error ? err.message : 'Unable to load BD users'
+      ))
     setForm({
       client_code: client.client_code, client_name: client.client_name,
       client_email: client.client_email || '', organization_email: client.organization_email || '',
@@ -434,6 +465,29 @@ export function ManagementClientRegisterPage() {
     setNotice('')
   }
 
+  async function deleteClient(client: Client) {
+    if (busy || !client.can_delete) return
+    if (!window.confirm(`Permanently delete ${client.client_code} - ${client.client_name}? This cannot be undone.`)) return
+
+    setBusy(true)
+    setError('')
+    setNotice('')
+
+    try {
+      await apiFetch(`${endpoint}/${client.id}`, { method: 'DELETE' })
+      setSelectedId(null)
+      setExpandedClientId(null)
+      setShowForm(false)
+      setEditingId(null)
+      setNotice(`Client ${client.client_code} deleted successfully.`)
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete client')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function saveClient(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
@@ -445,7 +499,7 @@ export function ManagementClientRegisterPage() {
         ...form,
         client_code: form.client_code.trim().toUpperCase(),
         gst_number: form.gst_number.trim().toUpperCase(),
-        ...(editingId === null
+        ...(assignedBdId
           ? { assigned_bd_user_id: Number(assignedBdId) }
           : {}),
       }
@@ -503,9 +557,7 @@ export function ManagementClientRegisterPage() {
         <label className="operations-field"><span>Organization Email ID</span><input type="email" value={form.organization_email} onChange={event => updateField('organization_email',event.target.value)} /></label>       
 
         <div className={
-          editingId === null
-            ? 'operations-span-2 mct-country-gst-row'
-            : 'operations-span-2 mct-country-gst-row mct-country-gst-row--editing'
+          'operations-span-2 mct-country-gst-row'
         }>
 <CountrySelect
   value={form.country || 'India'}
@@ -528,7 +580,7 @@ export function ManagementClientRegisterPage() {
     }
   />
 </label>
-        {editingId === null && (
+        {(
           <label className="operations-field">
             <span>Assign To BD *</span>
             <select required value={assignedBdId} onChange={event => setAssignedBdId(event.target.value)}>
@@ -569,7 +621,8 @@ export function ManagementClientRegisterPage() {
       </div>
       <div className="operations-actions">
         <button type="button" className="operations-button secondary" onClick={() => setSelectedId(null)}><ArrowLeft size={16} /> Back to Register</button>
-        <button type="button" className="operations-button" onClick={() => openEdit(selected)}><Pencil size={16} /> Edit Client</button>
+        {selected.can_edit && <button type="button" className="operations-button" disabled={busy} onClick={() => openEdit(selected)}><Pencil size={16} /> Edit Client</button>}
+        {selected.can_delete && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void deleteClient(selected)}><Trash2 size={16} /> Delete Client</button>}
       </div>
     </section>}
 
@@ -602,7 +655,8 @@ export function ManagementClientRegisterPage() {
               <td>{client.client_name}</td><td>{client.contact_person_name}</td><td>{client.source_person_name}{client.assigned_bd_name && <small>Assigned BD: {client.assigned_bd_name}</small>}</td><td>{formatDate(client.created_at)}</td>
               <td><button type="button" className="mct-count" onClick={() => setExpandedClientId(expanded ? null : client.id)}>{clientTracking ? `${clientTracking.project_count} ${clientTracking.project_count === 1 ? 'Project' : 'Projects'}` : '—'}</button></td>
               <td>{clientTracking && clientTracking.project_count ? <div className="mct-progress-cell"><div className={'mct-management-progress-tone mct-v8-' + managementProgressTone(clientTracking.overall_percent)}><ProgressMeter value={clientTracking.overall_percent} label={`${client.client_name} stage completion`} /></div><span>{percentText(clientTracking.overall_percent)}</span></div> : '—'}</td>
-              <td><div className="operations-actions"><button type="button" className="operations-button secondary" onClick={() => { setSelectedId(client.id); setShowForm(false) }}>View</button><button type="button" className="operations-button secondary" onClick={() => openEdit(client)}><Pencil size={14} /> Edit</button>
+              <td><div className="operations-actions"><button type="button" className="operations-button secondary" onClick={() => { setSelectedId(client.id); setShowForm(false) }}>View</button>{client.can_edit && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => openEdit(client)}><Pencil size={14} /> Edit</button>}
+                {client.can_delete && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void deleteClient(client)}><Trash2 size={14} /> Delete</button>}
                 {hasApprovableProject && <button type="button" className="operations-button secondary" onClick={() => setExpandedClientId(client.id)}><CheckCircle2 size={14} /> Approve</button>}{hasRevocableProject && <button type="button" className="operations-button secondary" onClick={() => setExpandedClientId(client.id)}>Revoke Approval</button>}</div></td>
             </tr>
             {expanded && <tr className="mct-expanded-row"><td colSpan={8}>
@@ -629,13 +683,14 @@ export function ManagementClientRegisterPage() {
             </div>
           </nav></div>) :
         <div className="operations-table-wrap"><table className="operations-table mct-register-table"><thead><tr>
-          <th>Project Code</th><th>Client / Source</th><th>Project Name</th><th>Department</th><th>Progress</th><th>Operational Status</th><th>Action</th>
+          <th>Project Code</th><th>Client / Source</th><th>Project Name</th><th>Department</th><th>Progress</th><th>Time Taken</th><th>Operational Status</th><th>Action</th>
         </tr></thead><tbody>{filteredProjects.map(project => {
           const client = clients.find(item => item.id === project.management_client_id)
           return <tr key={project.id}><td><strong>{project.project_code}</strong></td>
             <td><strong>{client?.client_name || 'Management client'}</strong><small>{project.source_person_name}</small></td>
             <td><strong>{project.project_name}</strong>{project.project_type === 'pilot' && <small style={{ color: '#176d79', fontWeight: 700 }}>PILOT · {project.pilot_payment_type?.toUpperCase()}</small>}<small>PM: {project.project_manager_name || 'Not assigned'}</small></td>
             <td>{project.department_label}</td><td><div className="mct-progress-cell"><div className={'mct-management-progress-tone mct-v8-' + managementProgressTone(project.tracking.overall_percent)}><ProgressMeter value={project.tracking.overall_percent} label={`${project.project_code} stage completion`} /></div><span>{percentText(project.tracking.overall_percent)}</span></div></td>
+            <td>{fmtTime(project.tracking.total_time_seconds)}<small>Prod {fmtTime(project.tracking.production_time_seconds)} · QC {fmtTime(project.tracking.qc_time_seconds)} · QA {fmtTime(project.tracking.qa_time_seconds)}</small></td>
             <td>{project.tracking.operational_status}<small> · {project.source_approved && project.workflow_status === 'READY_FOR_BILLING' ? 'Approved / Ready for Billing' : readable(project.workflow_status)}</small></td>
             <td><div className="operations-actions"><button type="button" className="mct-track-button" onClick={() => setTrackingProjectId(project.id)}><Eye size={14} /> View Tracking</button>{project.can_approve && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void approveProject(project)}><CheckCircle2 size={14} /> Approve</button>}{project.can_revoke && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => void revokeProject(project)}>Revoke Approval</button>}{project.can_change_department && <button type="button" className="operations-button secondary" disabled={busy} onClick={() => setDepartmentEdit({projectId:project.id,department:'',manager:'',reason:''})}>Change Department</button>}</div></td>
           </tr>

@@ -91,7 +91,6 @@ import { FinanceCommandCenter } from './features/finance/pages/FinanceCommandCen
 import { ManagementProject360Page } from './features/operations/pages/ManagementProject360Page'
 import { ManagementClientRegisterPage } from './features/management/ManagementClientRegisterPage'
 import { FinanceClientRegisterPage } from './features/finance/pages/FinanceClientRegisterPage'
-import { FinanceProjectRegisterPage } from './features/finance/pages/FinanceProjectRegisterPage'
 import { FinanceManagementProjectsPage } from './features/finance/pages/FinanceManagementProjectsPage'
 import { BusinessDashboardPage } from './features/business/BusinessDashboardPage'
 import { BDCommercialPage } from './features/commercial/pages/BDCommercialPage'
@@ -146,11 +145,11 @@ export default function App() {
       <Route path="/forgot-password" element={user ? <Navigate to={needsBranchSelection ? '/select-branch' : roleHomePath(user.role)} replace /> : <ForgotPasswordPage />} />
       <Route path="/verify-authenticator" element={<AuthenticatorPage />} />
       <Route path="/select-branch" element={<BranchSelectionPage />} />
-      <Route path="/hrms/leave/balance" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="balance" /></EmployeeAttendanceLayout></ProtectedRoute>} />
-      <Route path="/hrms/leave/apply" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="apply" /></EmployeeAttendanceLayout></ProtectedRoute>} />
-      <Route path="/hrms/leave/calendar" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="calendar" /></EmployeeAttendanceLayout></ProtectedRoute>} />
-      <Route path="/hrms/leave/holidays" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="holidays" /></EmployeeAttendanceLayout></ProtectedRoute>} />
-      <Route path="/hrms/attendance" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><AttendancePage /></EmployeeAttendanceLayout></ProtectedRoute>} />
+      <Route path="/hrms/leave/balance" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="balance" /></EmployeeAttendanceLayout></ProtectedRoute>} />
+      <Route path="/hrms/leave/apply" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="apply" /></EmployeeAttendanceLayout></ProtectedRoute>} />
+      <Route path="/hrms/leave/calendar" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="calendar" /></EmployeeAttendanceLayout></ProtectedRoute>} />
+      <Route path="/hrms/leave/holidays" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><LeavePage mode="holidays" /></EmployeeAttendanceLayout></ProtectedRoute>} />
+      <Route path="/hrms/attendance" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee', 'bd_employee']}><EmployeeAttendanceLayout><AttendancePage /></EmployeeAttendanceLayout></ProtectedRoute>} />
       {/* NAKSHA_ORG_POLICIES_ROUTE */}
       <Route
   path="/organisation-policies"
@@ -170,7 +169,7 @@ export default function App() {
   }
 />
       <Route path="/hrms/hr" element={<ProtectedRoute roles={['hr', 'admin']}><WithLayout><HRManagementPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/profile" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee']}><WithLayout><ProfilePage /></WithLayout></ProtectedRoute>} />
+      <Route path="/profile" element={<ProtectedRoute roles={['software_team', 'admin', 'management', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'employee']}><WithLayout><ProfilePage /></WithLayout></ProtectedRoute>} />
       <Route path="/client-feedback/:token" element={<ClientFeedbackPage />} />
       <Route path="/travel-km" element={<ProtectedRoute roles={['employee', 'bd_employee']}>{user?.role === 'bd_employee' ? <BDEmployeeWorkspace travelContent={<TravelKmClaimsPage />} /> : <WithLayout><TravelKmClaimsPage /></WithLayout>}</ProtectedRoute>} />
       <Route path="/travel-km/new" element={<ProtectedRoute roles={['employee', 'bd_employee']}>{user?.role === 'bd_employee' ? <BDEmployeeWorkspace travelContent={<TravelKmCreatePage />} /> : <WithLayout><TravelKmCreatePage /></WithLayout>}</ProtectedRoute>} />
@@ -239,10 +238,10 @@ export default function App() {
       <Route path="/bd/tracking" element={<StrictProtectedRoute roles={['bd', 'management', 'admin']}><WithLayout><BDProjectTrackingPage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/bd/feedback" element={<StrictProtectedRoute roles={['bd', 'management', 'admin']}><WithLayout><BDClientFeedbackPage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/bd/commercial" element={<StrictProtectedRoute roles={['bd', 'admin', 'management']}><WithLayout><BDCommercialPage /></WithLayout></StrictProtectedRoute>} />
-      <Route path="/notifications" element={<ProtectedRoute roles={['employee', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'management', 'admin', 'software_team']}><WithLayout><NotificationsPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/ortho" element={<StrictProtectedRoute roles={['ortho', 'lidar', 'survey', 'mobile_mapping', 'laser_scanning', 'civil', 'employee', 'management', 'admin']}><WithLayout><OrthoDashboardPage /></WithLayout></StrictProtectedRoute>} />
-      <Route path="/production-tracking" element={<StrictProtectedRoute roles={['ortho', 'lidar', 'survey', 'mobile_mapping', 'laser_scanning', 'civil', 'employee', 'management', 'admin']}><WithLayout><ProductionTrackingPage /></WithLayout></StrictProtectedRoute>} />
-      <Route path="/ortho/project-360/:projectId" element={<StrictProtectedRoute roles={['ortho', 'lidar', 'survey', 'mobile_mapping', 'laser_scanning', 'civil', 'management', 'admin']}><WithLayout><ManagementProject360Page /></WithLayout></StrictProtectedRoute>} />
+      <Route path="/notifications" element={<ProtectedRoute roles={['employee', 'it', 'drone', 'finance', 'hr', 'bd', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping', 'management', 'admin', 'software_team']}><WithLayout><NotificationsPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/ortho" element={<StrictProtectedRoute roles={['ortho', 'lidar', 'survey', 'software', 'mobile_mapping', 'laser_scanning', 'civil', 'employee', 'management', 'admin']}><WithLayout><OrthoDashboardPage /></WithLayout></StrictProtectedRoute>} />
+      <Route path="/production-tracking" element={<StrictProtectedRoute roles={['ortho', 'lidar', 'survey', 'software', 'mobile_mapping', 'laser_scanning', 'civil', 'employee', 'management', 'admin']}><WithLayout><ProductionTrackingPage /></WithLayout></StrictProtectedRoute>} />
+      <Route path="/ortho/project-360/:projectId" element={<StrictProtectedRoute roles={['ortho', 'lidar', 'survey', 'software', 'mobile_mapping', 'laser_scanning', 'civil', 'management', 'admin']}><WithLayout><ManagementProject360Page /></WithLayout></StrictProtectedRoute>} />
       {/* NAKSHA_PAYABLES_ROUTES: independent module; existing paths untouched */}
       <Route path="/payables" element={<ProtectedRoute roles={['admin','finance','management']}><WithLayout><PayablesListPage /></WithLayout></ProtectedRoute>} />
       <Route path="/payables/new" element={<ProtectedRoute roles={['admin','finance']}><WithLayout><PayableNewPage /></WithLayout></ProtectedRoute>} />
@@ -252,9 +251,8 @@ export default function App() {
       <Route path="/finance/claims" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClaimsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/reports" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceReportsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/clients" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClientRegisterPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/finance/projects" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceProjectRegisterPage /></WithLayout></ProtectedRoute>} />
-      {/* Retired Management-to-Finance request workflow. Old links go to the project register. */}
-      <Route path="/finance/projects/legacy-requests" element={<Navigate to="/finance/projects?source=management" replace />} />
+      {/* Retired Management-to-Finance request workflow. Old links go to the Finance Dashboard. */}
+      <Route path="/finance/projects/legacy-requests" element={<Navigate to="/finance" replace />} />
       <Route path="/finance/management-projects" element={<StrictProtectedRoute roles={['finance']}><WithLayout><FinanceManagementProjectsPage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/finance/billing" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceBillingPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/generate-invoice" element={<ProtectedRoute roles={['finance']}><WithLayout><GenerateInvoicePage /></WithLayout></ProtectedRoute>} />
@@ -262,7 +260,7 @@ export default function App() {
       <Route path="/finance/revenue" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><SalesRevenuePage mode="revenue" /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/command-center" element={<ProtectedRoute roles={['finance', 'admin', 'management', 'bd', ...TECHNICAL_PM_ROLES]}><WithLayout><FinanceCommandCenter /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/uat-2026" element={<ProtectedRoute roles={['finance']}><WithLayout><UAT2026ControlPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/business" element={<ProtectedRoute roles={['finance', 'bd', 'management', 'admin', 'software_team', 'ortho', 'lidar', 'civil', 'laser_scanning', 'bim', 'mobile_mapping']}><WithLayout><BusinessDashboardPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/business" element={<ProtectedRoute roles={['finance', 'bd', 'management', 'software_team', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping']}><WithLayout><BusinessDashboardPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/commercial" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceCommercialPage /></WithLayout></ProtectedRoute>} />
       <Route path="/admin/client-master" element={<ProtectedRoute roles={['admin']}><WithLayout><ClientManagementPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/claims/:id" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><ExpenseClaimDetailPage /></WithLayout></ProtectedRoute>} />

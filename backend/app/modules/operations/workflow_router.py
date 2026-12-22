@@ -7,6 +7,7 @@ from io import BytesIO
 from fastapi import APIRouter, Depends, File, HTTPException,Query, Request, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import Literal
@@ -18,6 +19,14 @@ from app.core.department_access import ensure_project_department_access
 from app.modules.commercial.fx_service import FxUnavailableError
 from app.modules.commercial.service import commercial_summary
 from app.modules.employee_portal.service import record_audit
+from app.modules.finance.client_access import (
+    DEPENDENCY_BLOCKED_MESSAGE,
+    client_response_with_flags,
+    delete_owned_bd_client,
+    owned_bd_client,
+    require_bd_client_actor,
+    update_owned_bd_client,
+)
 from app.modules.finance.schemas import FinanceClientCreateRequest
 from app.modules.finance.service import client_payload
 from app.modules.operations.lifecycle_models import ProjectReworkCycle
@@ -270,6 +279,78 @@ def workflow_create_client(
     except Exception as exc:
         db.rollback()
         raise _error(exc) from exc
+
+
+@router.put("/bd/clients/{client_id}")
+def workflow_update_client(
+    client_id: int,
+    payload: FinanceClientCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Edit a client this BD Manager personally registered.
+
+    Team supervision never grants edit rights: only the persisted creator may
+    update the client, and the check is repeated inside the transaction.
+    """
+    _roles(auth, BD_ROLE)
+    actor = require_bd_client_actor(auth, role=BD_ROLE)
+    try:
+        client = owned_bd_client(db, actor=actor, client_id=client_id, lock=True)
+        changes = update_owned_bd_client(db, actor=actor, client=client, payload=payload)
+        _audit(request, db, auth, "WORKFLOW_BD_CLIENT_UPDATED", "finance_client", client.id, {
+            "client_code": client.client_code,
+            "user_id": actor.id,
+            "user_role": actor.role,
+            "changed_fields": changes,
+        })
+        db.commit()
+        db.refresh(client)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise _error(exc) from exc
+    return client_response_with_flags(db, actor=actor, client=client)
+
+
+@router.delete("/bd/clients/{client_id}")
+def workflow_delete_client(
+    client_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    """Delete a dependency-free client this BD Manager personally registered."""
+    _roles(auth, BD_ROLE)
+    actor = require_bd_client_actor(auth, role=BD_ROLE)
+    try:
+        client = delete_owned_bd_client(db, actor=actor, client_id=client_id)
+        deleted = {
+            "client_id": client.id,
+            "client_code": client.client_code,
+            "client_name": client.client_name,
+            "created_by_id": client.created_by_id,
+        }
+        _audit(request, db, auth, "WORKFLOW_BD_CLIENT_DELETED", "finance_client",
+               deleted["client_id"], {
+                   **deleted,
+                   "deleted_by_user_id": actor.id,
+                   "deleted_by_role": actor.role,
+               })
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=DEPENDENCY_BLOCKED_MESSAGE) from None
+    except Exception as exc:
+        db.rollback()
+        raise _error(exc) from exc
+    return {"success": True, **deleted}
 
 
 @router.post("/bd/projects", status_code=status.HTTP_201_CREATED)

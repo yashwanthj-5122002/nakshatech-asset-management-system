@@ -213,6 +213,47 @@ def _project_row(p: FinanceProject, data: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _time_by_package(db: Session, project_ids: list[int]) -> dict[int, dict[int, dict[str, int]]]:
+    """Read-only time totals: {project_id: {work_package_id: {stage: seconds}}}.
+
+    Sums the recorded duration of every finished production / QC / QA session
+    (rework attempts included), never a typed-in value.
+    """
+    if not project_ids:
+        return {}
+    from sqlalchemy import func, inspect
+    if not inspect(db.get_bind()).has_table(WorkPackageItemActivity.__tablename__):
+        return {}
+    rows = db.execute(
+        select(WorkPackageItemActivity.project_id, WorkPackageItemActivity.work_package_id,
+               WorkPackageItemActivity.stage, func.sum(WorkPackageItemActivity.duration_seconds))
+        .where(WorkPackageItemActivity.project_id.in_(project_ids),
+               WorkPackageItemActivity.stage.in_(("production", "qc", "qa")),
+               WorkPackageItemActivity.duration_seconds.is_not(None))
+        .group_by(WorkPackageItemActivity.project_id, WorkPackageItemActivity.work_package_id, WorkPackageItemActivity.stage)
+    ).all()
+    result: dict[int, dict[int, dict[str, int]]] = {}
+    for project_id, package_id, stage, total in rows:
+        result.setdefault(int(project_id), {}).setdefault(int(package_id), {})[str(stage)] = int(total or 0)
+    return result
+
+
+def _time_summary(stages: dict[str, int] | None) -> dict[str, int | None]:
+    stages = stages or {}
+    production, qc, qa = stages.get("production"), stages.get("qc"), stages.get("qa")
+    present = [v for v in (production, qc, qa) if v is not None]
+    return dict(production_time_seconds=production, qc_time_seconds=qc, qa_time_seconds=qa,
+                total_time_seconds=sum(present) if present else None)
+
+
+def _project_time(packages: dict[int, dict[str, int]] | None) -> dict[str, int | None]:
+    combined: dict[str, int] = {}
+    for stages in (packages or {}).values():
+        for stage, seconds in stages.items():
+            combined[stage] = combined.get(stage, 0) + seconds
+    return _time_summary(combined)
+
+
 def _active_between(p: FinanceProject, data: dict[str, Any], start: date, end: date) -> bool:
     wf = data["workflow"].get(p.id)
 
@@ -234,7 +275,13 @@ def _get_projects(db: Session, start: date, end: date) -> tuple[list[dict[str, A
     projects = list(db.scalars(select(FinanceProject).order_by(FinanceProject.id.desc()).limit(3000)).all())
     data = _workload(projects, db)
     data["department_catalog"] = sorted({_department(p, data) for p in projects})
-    result = [_project_row(p, data) for p in projects if _active_between(p, data, start, end)]
+    visible = [p for p in projects if _active_between(p, data, start, end)]
+    times = _time_by_package(db, [p.id for p in visible])
+    result = []
+    for p in visible:
+        row = _project_row(p, data)
+        row.update(_project_time(times.get(p.id)))
+        result.append(row)
     return result, data
 
 
@@ -284,6 +331,7 @@ def project_details(project_id: int, db: Session = Depends(get_db), user: User =
     members = [dict(name=_name(data["users"], m.user_id), role=m.member_role, active=m.is_active)
                for m in data["members"].get(p.id, [])]
     packages = []
+    times = _time_by_package(db, [p.id])
     for pkg in data["packages"].get(p.id, []):
         packages.append(dict(id=pkg.id, code=pkg.package_code, name=pkg.package_name,
                              current_stage=pkg.current_stage, production_state=pkg.production_state,
@@ -294,12 +342,15 @@ def project_details(project_id: int, db: Session = Depends(get_db), user: User =
                              production_employee=_name(data["users"], pkg.production_user_id),
                              qc_employee=_name(data["users"], pkg.qc_user_id),
                              qa_employee=_name(data["users"], pkg.qa_user_id),
-                             delivered_at=_iso(pkg.delivered_at), rework_source=pkg.rework_source))
+                             delivered_at=_iso(pkg.delivered_at), rework_source=pkg.rework_source,
+                             **_time_summary(times.get(p.id, {}).get(pkg.id))))
     events = []
     for e in sorted(data["events"].get(p.id, []), key=lambda x: x.created_at, reverse=True):
         events.append(dict(action=e.event_type, status=e.to_status, comments=e.comments,
                            at=_iso(e.created_at), actor=_name(data["users"], e.actor_user_id)))
-    payload = dict(project=_project_row(p, data), members=members, packages=packages,
+    project_row = _project_row(p, data)
+    project_row.update(_project_time(times.get(p.id)))
+    payload = dict(project=project_row, members=members, packages=packages,
                    items_total=len([x for x in data["items"].get(p.id, []) if x.is_active]),
                    workflow_history=events,
                    info="Item and activity history is available through paged read-only endpoints.")

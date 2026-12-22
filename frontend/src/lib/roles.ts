@@ -9,7 +9,7 @@ export function isFullAccessRole(role: Role): boolean {
 // One shared operational workflow (BD -> Finance -> PM -> Team Lead -> Production/QC/QA ->
 // Delivery -> Billing) covers all five technical Project Manager roles. Use this helper instead
 // of scattering role === 'lidar' / 'civil' / ... checks across components.
-export const TECHNICAL_PM_ROLES: Role[] = ['ortho', 'lidar', 'survey', 'mobile_mapping', 'laser_scanning', 'civil']
+export const TECHNICAL_PM_ROLES: Role[] = ['ortho', 'lidar', 'survey', 'software', 'mobile_mapping', 'laser_scanning', 'civil']
 
 export function isTechnicalProjectManager(role: Role): boolean {
   return TECHNICAL_PM_ROLES.includes(role)
@@ -23,6 +23,7 @@ const ROLE_DEPARTMENT_CODE: Partial<Record<Role, string>> = {
   ortho: 'ortho',
   lidar: 'lidar',
   survey: 'survey',
+  software: 'software',
   mobile_mapping: 'mobile_mapping',
   laser_scanning: 'laser_scanning',
   civil: 'civil',
@@ -53,6 +54,7 @@ export function roleHomePath(role: Role): string {
     // Same shared operational dashboard as Ortho (one workflow, department-aware inside).
     lidar: '/ortho',
     survey: '/ortho',
+    software: '/ortho',
     civil: '/ortho',
     laser_scanning: '/ortho',
     mobile_mapping: '/ortho',
@@ -76,6 +78,7 @@ export function roleDisplayName(role: Role): string {
     ortho: 'Ortho',
     lidar: 'LiDAR',
     survey: 'Survey',
+    software: 'Software',
     civil: 'Civil Department',
     laser_scanning: 'Laser Scanning',
     bim: 'BIM Department',

@@ -21,6 +21,15 @@ const STAGE_LABELS: Record<string, string> = {
 }
 const fmtStage = (v?: string | null) => v ? (STAGE_LABELS[v] || v.replace(/_/g, ' ').toUpperCase()) : 'Not started'
 const fmtNumber = (v?: number | null) => v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+// Total time is shown as minutes under an hour (14 min), else hours and minutes (1 hr 10 min); "—" when no time was recorded.
+const fmtTime = (seconds?: number | null) => {
+  if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
+  const mins = Math.round(Number(seconds) / 60)
+  if (mins < 60) return `${mins} min`
+  const hrs = Math.floor(mins / 60)
+  const rest = mins % 60
+  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+}
 const pct = (v?: number | null) => {
   const number = Number(v ?? 0)
   return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : 0
@@ -110,6 +119,12 @@ function ProjectDetails({ project }: { project: ProjectTrackingRow }) {
         </button>
       </div>
     </header>
+    <div className="bdpt-time-strip" aria-label={`Time taken for project ${project.project_code}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 16, padding: '8px 4px 12px', fontSize: 13 }}>
+      <span>⏱ Production <strong>{fmtTime(project.production_time_seconds)}</strong></span>
+      <span>QC <strong>{fmtTime(project.qc_time_seconds)}</strong></span>
+      <span>QA <strong>{fmtTime(project.qa_time_seconds)}</strong></span>
+      <span>Grand Total <strong>{fmtTime(project.total_time_seconds)}</strong></span>
+    </div>
     <div id={tableId} hidden={!isOpen}>
     {isOpen && <>
     {!project.package_rows.length ? (
@@ -118,7 +133,7 @@ function ProjectDetails({ project }: { project: ProjectTrackingRow }) {
       <div className="bdpt-table-scroll"><table className="operations-table bdpt-table">
         <thead><tr>
           <th>Lot / Code</th><th>Area</th><th>Target</th><th>Actual</th><th>Current Stage</th>
-          <th>Production</th><th>QC files</th><th>QA files</th><th>Delivered</th><th>Workflow</th><th>Rework</th><th>Details</th>
+          <th>Production</th><th>QC files</th><th>QA files</th><th>Delivered</th><th>Workflow</th><th>Time Taken</th><th>Rework</th><th>Details</th>
         </tr></thead>
         <tbody>{project.package_rows.map((pkg) => <Fragment key={pkg.work_package_id}>
           <tr key={`row-${pkg.work_package_id}`}>
@@ -132,12 +147,13 @@ function ProjectDetails({ project }: { project: ProjectTrackingRow }) {
             <td><FileCount row={pkg} kind="qa" /></td>
             <td><FileCount row={pkg} kind="delivered" /></td>
             <td><Progress label="Workflow" value={pkg.workflow_progress_percent} /></td>
+            <td><small>Prod {fmtTime(pkg.production_time_seconds)}<br />QC {fmtTime(pkg.qc_time_seconds)}<br />QA {fmtTime(pkg.qa_time_seconds)}</small><strong>Total {fmtTime(pkg.total_time_seconds)}</strong></td>
             <td>{pkg.rework || ['rework', 'rejected'].includes(pkg.stage_statuses?.qc ?? '') || ['rework', 'rejected'].includes(pkg.stage_statuses?.qa ?? '') ? <span className="operations-status warning">Rework</span> : '—'}</td>
             <td><button type="button" className="operations-button secondary" aria-expanded={expandedId === pkg.work_package_id} onClick={() => setExpandedId((v) => v === pkg.work_package_id ? null : pkg.work_package_id)}>
               <Eye size={14} /> {expandedId === pkg.work_package_id ? 'Hide' : 'View'}
             </button></td>
           </tr>
-          {expandedId === pkg.work_package_id && <tr key={`details-${pkg.work_package_id}`}><td colSpan={12}>
+          {expandedId === pkg.work_package_id && <tr key={`details-${pkg.work_package_id}`}><td colSpan={13}>
             <div className="bdpt-details">
               <strong>{pkg.package_code} · {pkg.area_name || 'Work package'} · Stage breakdown</strong>
               <div className="bdpt-stage-list">{pkg.applicable_stages.map((stage) => <div key={stage}>
@@ -199,6 +215,7 @@ export function BDEmployeeProjectTracking() {
     blocked: visible.reduce((n, p) => n + p.blocked_packages, 0),
     production: visible.length ? visible.reduce((n, p) => n + p.production_progress_percent, 0) / visible.length : 0,
     workflow: visible.length ? visible.reduce((n, p) => n + p.workflow_progress_percent, 0) / visible.length : 0,
+    seconds: visible.reduce((n, p) => n + (p.total_time_seconds ?? 0), 0),
   }), [visible])
 
   return <div className="operations-page bdpt-page">
@@ -212,6 +229,7 @@ export function BDEmployeeProjectTracking() {
         <StatCard icon={Workflow} label="Work Packages" value={totals.packages} tone="blue" note={`${totals.rework} in rework · ${totals.blocked} blocked`} />
         <StatCard icon={BarChart3} label="Production %" value={Number(totals.production.toFixed(2))} tone="purple" note="Average across visible projects" />
         <StatCard icon={BarChart3} label="Workflow %" value={Number(totals.workflow.toFixed(2))} tone="green" note="Average across visible projects" />
+        <StatCard icon={ClipboardList} label="Total Time Taken" value={fmtTime(totals.seconds || null)} tone="blue" note="Production + QC + QA" />
       </>}
     />
     <ProgressGuide />

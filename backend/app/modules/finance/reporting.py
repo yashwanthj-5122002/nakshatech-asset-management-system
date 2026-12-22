@@ -15,6 +15,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.entities import User, utc_now
+from app.modules.payables.models import Payable, PayablePayment
 from app.modules.finance.models import (
     ExpenseClaim,
     ExpenseClaimAttachment,
@@ -247,6 +248,32 @@ def _payment_filter_conditions(
     return conditions
 
 
+def filtered_payables_payments(
+    db: Session,
+    *,
+    period: ResolvedPeriod,
+    project_id: int | None = None,
+    claim_type: str | None = None,
+    status: str | None = None,
+    employee_query: str | None = None,
+    category: str | None = None,
+    search: str | None = None,
+) -> list[tuple[PayablePayment, Payable]]:
+    """Vendor-bill payments made through Payables, by payment date.
+
+    Payables are separate from expense claims and have no project, employee or
+    claim type, so they are left out whenever a claim-specific filter is set.
+    """
+    if any((project_id, claim_type, status, category, (employee_query or "").strip(), (search or "").strip())):
+        return []
+    stmt = select(PayablePayment, Payable).join(Payable, Payable.id == PayablePayment.payable_id)
+    if period.start_date is not None:
+        stmt = stmt.where(PayablePayment.payment_date >= period.start_date)
+    if period.end_date is not None:
+        stmt = stmt.where(PayablePayment.payment_date <= period.end_date)
+    return list(db.execute(stmt.order_by(PayablePayment.payment_date, PayablePayment.id)).all())
+
+
 def filtered_finance_payments(
     db: Session,
     *,
@@ -436,6 +463,12 @@ def finance_report_payload(
     ).one()
     payment_period_count = int(payment_period_row.payment_count or 0)
     payment_period_amount = money(payment_period_row.payment_amount)
+    # Payables payments are cash out in the same period; stored in paise, reported in rupees.
+    payables_rows = filtered_payables_payments(db, **filter_kwargs)
+    payables_paid_amount = money(Decimal(sum(payment.amount_paise for payment, _ in payables_rows)) / Decimal(100))
+    payables_payment_count = len(payables_rows)
+    payment_period_amount = money(payment_period_amount + payables_paid_amount)
+    payment_period_count += payables_payment_count
 
     project_rows = db.execute(
         select(
@@ -671,6 +704,8 @@ def finance_report_payload(
         "outstanding_amount": float(outstanding_total),
         "payment_period_amount": float(payment_period_amount),
         "payment_period_count": payment_period_count,
+        "payables_paid_amount": float(payables_paid_amount),
+        "payables_payment_count": payables_payment_count,
         "pending_admin_amount": float(pending_admin_total),
         "pending_finance_amount": float(pending_finance_total),
         "integrity_issue_count": integrity_count,
@@ -877,6 +912,37 @@ def _payments_sheet(wb: Workbook, db: Session, payments: list[ExpenseClaimPaymen
         ws.cell(row=row, column=7).number_format = _DATE_FORMAT
         ws.cell(row=row, column=10).number_format = _MONEY_FORMAT
         ws.cell(row=row, column=12).number_format = _DATETIME_FORMAT
+        row += 1
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:M{max(1, row - 1)}"
+    _auto_width(ws)
+    return row - 1
+
+
+def _payables_sheet(wb: Workbook, db: Session, rows: list[tuple[PayablePayment, Payable]]) -> int:
+    ws = wb.create_sheet("Payables Payments")
+    columns = [
+        "Payable Code", "Origin", "Bill Name", "Bill Number", "Bill Category", "Vendor", "Bill Date",
+        "Payment Date", "Payment Mode", "Payment Reference", "Amount", "Recorded By", "Recorded At",
+    ]
+    _write_header(ws, 1, columns)
+    row = 2
+    for payment, payable in rows:
+        recorder = db.get(User, payment.recorded_by_id)
+        values = [
+            _excel_text(payable.code), _excel_text(payable.origin), _excel_text(payable.bill_name),
+            _excel_text(payable.bill_number), _excel_text(payable.bill_category), _excel_text(payable.vendor_name),
+            payable.bill_date, payment.payment_date,
+            _excel_text(payment.payment_method.replace("_", " ").title()), _excel_text(payment.reference),
+            float(Decimal(payment.amount_paise) / Decimal(100)),
+            _excel_text(recorder.full_name if recorder else ""), payment.created_at,
+        ]
+        for col, value in enumerate(values, start=1):
+            ws.cell(row=row, column=col, value=value)
+        ws.cell(row=row, column=7).number_format = _DATE_FORMAT
+        ws.cell(row=row, column=8).number_format = _DATE_FORMAT
+        ws.cell(row=row, column=11).number_format = _MONEY_FORMAT
+        ws.cell(row=row, column=13).number_format = _DATETIME_FORMAT
         row += 1
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:M{max(1, row - 1)}"
@@ -1106,6 +1172,10 @@ def build_finance_report_workbook(
     items_last_row = _items_sheet(wb, claims)
     _events_sheet(wb, claims)
     payments_last_row = _payments_sheet(wb, db, payments)
+    _payables_sheet(wb, db, filtered_payables_payments(
+        db, period=resolved, project_id=project_id, claim_type=claim_type, status=status,
+        employee_query=employee_query, category=category, search=search,
+    ))
     _attachments_sheet(wb, db, claims)
     _settlements_sheet(wb, db, claims)
     _settlement_items_sheet(wb, claims)
@@ -1203,6 +1273,8 @@ def build_finance_report_workbook(
         pass
 
     output = BytesIO()
+    # Preserve the original worksheet order.
+    wb.move_sheet("Payables Payments", offset=len(wb.sheetnames) - 1 - wb.index(wb["Payables Payments"]))
     wb.save(output)
     output.seek(0)
     return output, resolved, len(claims)

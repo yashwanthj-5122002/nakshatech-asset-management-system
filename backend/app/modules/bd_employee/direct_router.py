@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth
@@ -19,6 +20,14 @@ from app.modules.management_projects.models import ManagementProjectLink
 from app.modules.finance.models import FinanceClient, FinanceProject
 from app.modules.finance.schemas import FinanceClientCreateRequest
 from app.modules.finance.service import client_payload
+from app.modules.finance.client_access import (
+    DEPENDENCY_BLOCKED_MESSAGE,
+    bd_client_permissions,
+    client_response_with_flags,
+    delete_owned_bd_client,
+    owned_bd_client,
+    update_owned_bd_client,
+)
 from app.modules.finance.visibility import exclude_hidden_projects, hidden_client_ids, hidden_project_ids
 from app.modules.operations.models import ProjectWorkflow
 from app.modules.operations.schemas import WorkflowProjectCreate, WorkflowPMAssignment, WorkflowDepartmentChange
@@ -234,12 +243,14 @@ def dashboard(db: Session = Depends(get_db), employee: User = Depends(_employee)
     for row in projects:
         counts[row.client_id] = counts.get(row.client_id, 0) + 1
     client_rows = []
+    client_flags = bd_client_permissions(db, actor=employee, clients=clients)
     for c in clients:
         data = client_payload(c)
         data["project_count"] = counts.get(c.id, 0)
         data["active_project_count"] = sum(
             1 for p in projects if p.client_id == c.id and p.is_active
         )
+        data.update(client_flags.get(c.id, {}))
         client_rows.append(data)
     pm = project_manager_options(db)
     return {
@@ -277,11 +288,13 @@ def list_employee_clients(
         FinanceClient.source_team == "bd_team",
         FinanceClient.is_active.is_(True),
     ).order_by(FinanceClient.created_at.desc(), FinanceClient.id.desc())).all()
+    flags = bd_client_permissions(db, actor=employee, clients=rows)
     return {"items": [
         {"id": row.id, "client_code": row.client_code,
          "client_name": row.client_name,
          "contact_person_name": row.contact_person_name,
-         "client_email": row.client_email}
+         "client_email": row.client_email,
+         **flags.get(row.id, {})}
         for row in rows
     ]}
 
@@ -308,6 +321,67 @@ def create_client(payload: FinanceClientCreateRequest, request: Request,
         if isinstance(exc, ValueError):
             raise HTTPException(409, str(exc)) from exc
         raise
+
+
+@router.put("/clients/{client_id}")
+def edit_client(client_id: int, payload: FinanceClientCreateRequest, request: Request,
+                db: Session = Depends(get_db), employee: User = Depends(_employee)) -> dict:
+    """Edit a personally registered BD client.
+
+    Ownership and dependencies are revalidated on every request; the permission
+    flags previously returned by the dashboard are never trusted.
+    """
+    try:
+        client = owned_bd_client(db, actor=employee, client_id=client_id, lock=True)
+        changes = update_owned_bd_client(db, actor=employee, client=client, payload=payload)
+        _audit(db, request, employee, "BD_EMPLOYEE_CLIENT_UPDATED", "finance_client", client.id, {
+            "client_code": client.client_code,
+            "user_id": employee.id,
+            "user_role": employee.role,
+            "changed_fields": changes,
+        })
+        db.commit()
+        db.refresh(client)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        if isinstance(exc, ValueError):
+            raise HTTPException(409, str(exc)) from exc
+        raise
+    return client_response_with_flags(db, actor=employee, client=client)
+
+
+@router.delete("/clients/{client_id}")
+def delete_client(client_id: int, request: Request,
+                  db: Session = Depends(get_db), employee: User = Depends(_employee)) -> dict:
+    """Delete a personally registered BD client that has no dependent records."""
+    try:
+        client = delete_owned_bd_client(db, actor=employee, client_id=client_id)
+        deleted = {
+            "client_id": client.id,
+            "client_code": client.client_code,
+            "client_name": client.client_name,
+            "created_by_id": client.created_by_id,
+        }
+        _audit(db, request, employee, "BD_EMPLOYEE_CLIENT_DELETED", "finance_client",
+               deleted["client_id"], {
+                   **deleted,
+                   "deleted_by_user_id": employee.id,
+                   "deleted_by_role": employee.role,
+               })
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, DEPENDENCY_BLOCKED_MESSAGE) from None
+    except Exception:
+        db.rollback()
+        raise
+    return {"success": True, **deleted}
 
 
 @router.post("/projects", status_code=status.HTTP_201_CREATED)

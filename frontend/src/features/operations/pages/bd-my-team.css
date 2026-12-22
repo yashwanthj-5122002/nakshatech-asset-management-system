@@ -21,7 +21,7 @@
 .bdmt-table td.bdmt-unlinked { color:#8a6f56; font-size:11px; font-weight:700; white-space:nowrap; }
 .bdmt-table .operations-button,.bdmt-pager .operations-button { min-height:32px; padding:6px 11px; font-size:12px; }
 .bdmt-no-data { padding:24px!important; text-align:center; color:#60788e!important; }
-.bdmt-detail-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.bdmt-detail-columns { display:grid; grid-template-columns:1fr; gap:18px; }
 .bdmt-sub-panel { border:1px solid #e2eaf1; background:#f9fbfe; border-radius:12px; padding:14px; min-width:0; }
 .bdmt-sub-panel h3 { font-size:15px; color:#183c5f; margin:0 0 12px; }
 .bdmt-list { display:grid; gap:9px; max-height:470px; overflow-y:auto; }
@@ -35,3 +35,51 @@
 .bdmt-pager button:disabled { opacity:.4; cursor:not-allowed; }
 @media (max-width:900px) { .bdmt-detail-columns { grid-template-columns:1fr; } }
 @media (max-width:630px) { .bdmt-filter-grid { grid-template-columns:1fr; } .bdmt-filters { padding:14px; } }
+
+.bdmt-activity-filter { display:grid; gap:6px; max-width:320px; font-weight:700; color:#23435b; }
+.bdmt-activity-filter select { padding:10px; border:1px solid #d5e0eb; border-radius:9px; background:white; color:#193854; }
+.bdmt-list summary { cursor:pointer; color:#195a83; padding:8px 0; font-weight:600; }
+.bdmt-history { border-top:1px solid #e2ebf3; padding:8px 0; }
+.bdmt-project-table { min-width:360px; }
+
+/* Native modal: centered in the viewport, above the ERP layout. */
+.bdmt-modal { position:fixed; inset:0; margin:auto; width:min(1000px, calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 48px); padding:0; border:0; border-radius:16px; background:#fff; color:#193854; overflow:auto; overscroll-behavior:contain; box-shadow:0 24px 80px rgba(10,30,55,.28); }
+.bdmt-modal::backdrop { background:rgba(10,30,55,.52); }
+.bdmt-modal .bdmt-detail { margin:0; padding:20px; border:0; border-radius:16px; }
+.bdmt-modal .bdmt-detail > header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:16px; }
+.bdmt-modal .bdmt-list { max-height:none; overflow:visible; }
+@media (max-width:630px) { .bdmt-modal { width:calc(100vw - 16px); max-width:calc(100vw - 16px); max-height:calc(100dvh - 24px); } .bdmt-modal .bdmt-detail { padding:14px; } }
+
+/* Compact ERP activity cards; only the modal body scrolls. */
+.bdmt-modal { box-sizing:border-box; width:min(1100px,calc(100vw - 32px)); max-width:calc(100vw - 32px); overflow:hidden; }
+.bdmt-modal .bdmt-detail { box-sizing:border-box; display:flex; flex-direction:column; width:100%; min-width:0; max-height:calc(100dvh - 48px); padding:0; overflow:hidden; }
+.bdmt-modal .bdmt-detail > header { flex:none; margin:0; padding:18px 22px; border-bottom:1px solid #e2eaf1; background:white; }
+.bdmt-modal .bdmt-detail > header h2 { margin:4px 0; overflow-wrap:anywhere; }
+.bdmt-modal .bdmt-detail > header p { margin:4px 0; font-size:12px; color:#62788d; }
+.bdmt-modal-body { min-height:0; min-width:0; overflow-y:auto; padding:18px 22px; overscroll-behavior:contain; }
+.bdmt-modal .bdmt-detail-columns { grid-template-columns:minmax(0,1fr); gap:16px; }
+.bdmt-modal .bdmt-sub-panel { padding:0; border:0; background:transparent; }
+.bdmt-modal .bdmt-sub-panel > .bdmt-hint { margin:0 0 10px; }
+.bdmt-modal .bdmt-list { grid-template-columns:minmax(0,1fr); gap:10px; }
+.bdmt-modal .bdmt-list .bdmt-card { min-width:0; padding:14px 16px; border-radius:13px; background:#f8fafb; gap:0; }
+.bdmt-modal .bdmt-card[data-expanded=true] { border-color:#a5d6d3; }
+.bdmt-modal .bdmt-card > .bdmt-card-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+.bdmt-card-main { flex:1 1 280px; min-width:0; display:grid; gap:5px; }
+.bdmt-card-main > strong { font-size:16px; color:#103658; }
+.bdmt-card-kicker { display:block; color:#078b87; font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.bdmt-card-meta { display:flex; flex-wrap:wrap; gap:4px 14px; color:#647789; font-size:12px; line-height:1.5; }
+.bdmt-card-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; max-width:100%; }
+.bdmt-modal .bdmt-status { text-transform:uppercase; white-space:normal; overflow-wrap:anywhere; }
+.bdmt-status[data-tone=green] { background:#e3f4ef; color:#087d73; }
+.bdmt-status[data-tone=red] { background:#fbeaea; color:#a83b42; }
+.bdmt-status[data-tone=amber] { background:#fff3dc; color:#92620c; }
+.bdmt-modal .bdmt-view { display:inline-flex; align-items:center; gap:6px; min-height:34px; background:white; white-space:nowrap; }
+.bdmt-modal .bdmt-card > .bdmt-expanded { display:grid; gap:9px; border-top:1px solid #e2eaf1; margin-top:12px; padding-top:12px; min-width:0; }
+.bdmt-expanded h4 { margin:4px 0; font-size:13px; }
+.bdmt-project,.bdmt-client-total { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:10px 12px; background:white; border:1px solid #e2eaf1; border-radius:9px; }
+.bdmt-project strong { display:block; margin-top:4px; }
+.bdmt-client-total { background:#edf7f6; }
+.bdmt-modal-footer { flex:none; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:14px 22px; border-top:1px solid #e2eaf1; background:#f8fafb; font-weight:700; }
+.bdmt-modal-footer small { display:block; font-weight:400; color:#62788d; font-size:11px; }
+.bdmt-modal-footer > strong { font-size:18px; color:#087d73; }
+@media(max-width:630px){.bdmt-modal .bdmt-detail{max-height:calc(100dvh - 24px)}.bdmt-modal .bdmt-detail > header,.bdmt-modal-body,.bdmt-modal-footer{padding:12px}.bdmt-card-main{flex-basis:100%}.bdmt-card-actions{margin-left:auto}}

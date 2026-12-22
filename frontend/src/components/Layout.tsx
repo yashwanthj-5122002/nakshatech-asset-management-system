@@ -127,7 +127,6 @@ const navItems: NavItem[] = [
   { to: '/travel-km', label: 'My Travel / KM Claims', icon: MapPinned, roles: ['employee', 'bd_employee'], group: 'support' },
   { to: '/admin/travel-km', label: 'Travel KM Verification', icon: MapPinned, roles: ['admin'], group: 'management', managementGroup: 'governance', managementLabel: 'Travel KM Verification' },
   { to: '/hr/travel-km', label: 'Travel KM Verification', icon: MapPinned, roles: ['hr'], group: 'hr' },
-  { to: '/finance/travel-km', label: 'Travel KM Payments', icon: MapPinned, roles: ['finance'], group: 'finance' },
   { to: '/management/travel-km', label: 'Employee Travel Oversight', icon: MapPinned, roles: ['management'], group: 'management', managementGroup: 'governance', managementLabel: 'Employee Travel' },
   { to: '/tickets', label: 'Support Tickets', icon: ClipboardList, roles: ['employee', 'it', 'drone', 'management', 'software_team'], group: 'support', managementGroup: 'operations', managementLabel: 'Support Tickets & SLA' },
   { to: '/software-team/agents', label: 'Agent Monitoring', icon: MonitorCheck, roles: ['software_team'], group: 'system' },
@@ -165,22 +164,22 @@ const navItems: NavItem[] = [
   { to: '/notifications', label: 'Notifications', icon: Bell, roles: ['bd', 'admin', 'management'], group: 'business' },
   { to: '/ortho', label: 'Project Operations', icon: FolderKanban, roles: [...TECHNICAL_PM_ROLES, 'employee', 'admin', 'management'], group: 'ortho' },
   { to: '/production-tracking', label: 'Production Tracking', icon: Activity, roles: [...TECHNICAL_PM_ROLES, 'employee', 'admin', 'management'], group: 'ortho', managementGroup: 'operations', managementLabel: 'Production Tracking' },
-  { to: '/payables', label: 'Payables', icon: FileCheck2, roles: ['admin', 'finance', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Payables' }, // NAKSHA_PAYABLES_NAV
   { to: '/finance', label: 'Finance Dashboard', icon: BarChart3, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Finance Dashboard' },
-  { to: '/management/project-tracking', label: 'Project Tracking', icon: BarChart3, roles: ['management'], group: 'finance', managementGroup: 'operations', managementLabel: 'Project Tracking' }, // NAKSHA_PTS_NAV
-  { to: '/finance/claims', label: 'Expense Claims & Approvals', icon: FileCheck2, roles: ['finance', 'admin', 'management'], group: 'finance' },
-  { to: '/finance/clients', label: 'Client Register', icon: Building2, roles: ['finance', 'admin', 'management'], group: 'finance' },
-  { to: '/finance/projects', label: 'Project Register', icon: FolderKanban, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Project Register' },
+  { to: '/finance/sales', label: 'Sales', icon: TrendingUp, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Sales Pipeline' },
+  { to: '/finance/revenue', label: 'Total Revenue', icon: BarChart3, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Revenue' },
   { to: '/finance/billing', label: 'Billing & Invoices', icon: FileCheck2, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Billing & Invoices' },
   { to: '/finance/generate-invoice', label: 'Generate Invoice', icon: FilePlus2, roles: ['finance'], group: 'finance' },
+  { to: '/payables', label: 'Payables', icon: FileCheck2, roles: ['admin', 'finance', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Payables' }, // NAKSHA_PAYABLES_NAV
+  { to: '/finance/claims', label: 'Expense Claims & Approvals', icon: FileCheck2, roles: ['finance', 'admin', 'management'], group: 'finance' },
+  { to: '/finance/travel-km', label: 'Travel KM Payments', icon: MapPinned, roles: ['finance'], group: 'finance' },
+  { to: '/finance/clients', label: 'Client Register', icon: Building2, roles: ['finance', 'admin', 'management'], group: 'finance' },
   { to: '/finance/commercial', label: 'Commercial Control', icon: BarChart3, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Commercial Control' },
-  { to: '/finance/reports', label: 'Finance Reports & Excel', icon: FileDown, roles: ['finance', 'admin', 'management'], group: 'finance' },
-  { to: '/business', label: 'Business & Total Sell', icon: TrendingUp, roles: ['finance', 'bd', 'management', 'admin', 'software_team', 'bim', ...TECHNICAL_PM_ROLES], group: 'business', managementGroup: 'executive', managementLabel: 'Business & Total Sell' },
-  // NAKSHA_PROJECTIONS_NAV — pipeline, financial, manpower and project forecasts.
   { to: '/projections', label: 'Projections', icon: TrendingUp, roles: ['management', 'admin', 'software_team', 'finance', 'bd', 'bd_employee', ...TECHNICAL_PM_ROLES], group: 'business', managementGroup: 'executive', managementLabel: 'Projections' },
-  { to: '/finance/sales', label: 'Sales', icon: TrendingUp, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Sales Pipeline' },
-  { to: '/finance/revenue', label: 'Revenue', icon: BarChart3, roles: ['finance', 'admin', 'management'], group: 'finance', managementGroup: 'finance', managementLabel: 'Revenue' },
+  { to: '/finance/reports', label: 'Finance Reports & Excel', icon: FileDown, roles: ['finance', 'admin', 'management'], group: 'finance' },
   { to: '/finance/command-center', label: 'Finance Command Center', icon: BarChart3, roles: ['finance', 'admin', 'management', 'bd', ...TECHNICAL_PM_ROLES], group: 'finance', managementGroup: 'finance', managementLabel: 'Finance Command Center' },
+  { to: '/management/project-tracking', label: 'Project Tracking', icon: BarChart3, roles: ['management'], group: 'finance', managementGroup: 'operations', managementLabel: 'Project Tracking' }, // NAKSHA_PTS_NAV
+  { to: '/business', label: 'Business & Total Sell', icon: TrendingUp, roles: ['finance', 'bd', 'management', 'software_team', 'bim', ...TECHNICAL_PM_ROLES], group: 'business', managementGroup: 'executive', managementLabel: 'Business & Total Sell' },
+  // NAKSHA_PROJECTIONS_NAV — pipeline, financial, manpower and project forecasts.
   { to: '/it', label: 'IT Dashboard', icon: LayoutDashboard, roles: ['admin', 'management', 'it'], group: 'it', managementGroup: 'operations', managementLabel: 'IT Infrastructure' },
   { to: '/assets', label: 'Asset Register', icon: HardDrive, roles: ['admin', 'management', 'it'], group: 'it', managementGroup: 'operations', managementLabel: 'Asset Register' },
   { to: '/work', label: 'IT Work Records', icon: ClipboardList, roles: ['admin', 'management', 'it'], group: 'it' },
@@ -245,7 +244,7 @@ const ADMIN_SIDEBAR_PATHS = ['/admin', '/admin/client-master', '/future', '/soft
 /** Sidebar must never advertise a link the route guard will bounce back to the role home. */
 function canShowInSidebar(role: Role, item: NavItem): boolean {
   if (role === 'management' || role === 'admin') {
-    const inManagementSuite = Boolean(item.managementGroup) || (role === 'admin' && ADMIN_SIDEBAR_PATHS.includes(item.to))
+    const inManagementSuite = (role === 'management' && item.to === '/bd/clients') || Boolean(item.managementGroup) || (role === 'admin' && ADMIN_SIDEBAR_PATHS.includes(item.to))
     return (item.to.startsWith('/hrms/leave/') || inManagementSuite) && canViewItem(role, item)
   }
   return canViewItem(role, item)
@@ -411,7 +410,12 @@ canShowInSidebar(currentUser.role, item))
         ...visibleItems.filter(item => item.to !== '/tickets'),
         ...visibleItems.filter(item => item.to === '/tickets'),
       ]
-    : visibleItems
+    : currentUser.role === 'employee'
+      ? [
+          ...visibleItems.filter(item => item.to !== '/organisation-policies'),
+          ...visibleItems.filter(item => item.to === '/organisation-policies'),
+        ]
+      : visibleItems
   const activeNavItem = findActiveNavItem(available, location.pathname)
   const expenseNavItems = available.filter(item => employeeExpensePaths.has(item.to))
   const expenseHasActive = Boolean(activeNavItem && employeeExpensePaths.has(activeNavItem.to))
@@ -461,9 +465,10 @@ canShowInSidebar(currentUser.role, item))
         <nav className={groupedNavigation ? 'grouped-navigation' : ''}>
           <TeamProjectsNav key={currentUser.id} userId={currentUser.id} onNavigate={() => setMobileOpen(false)} /> {/* NAKSHA_TEAM_PROJECTS */}
           {groupedNavigation && isManagement && available.filter(item => item.to === '/management/project-management').map(renderNavItem)}
+          {groupedNavigation && isManagement && available.filter(item => item.to === '/bd/clients').map(renderNavItem)}
           {groupedNavigation
             ? activeNavGroups.map(group => {
-                const items = available.filter(item => item.to !== '/management/project-management' && navigationGroupForItem(currentUser.role, item) === group.id)
+                const items = available.filter(item => item.to !== '/management/project-management' && !(isManagement && item.to === '/bd/clients') && navigationGroupForItem(currentUser.role, item) === group.id)
                 if (items.length === 0) return null
                 const isOpen = openGroups[group.id]
                 const hasActive = Boolean(activeNavItem && items.includes(activeNavItem))

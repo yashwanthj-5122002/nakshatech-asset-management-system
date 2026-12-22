@@ -65,7 +65,7 @@ from app.modules.operations.lifecycle_service import (
     rework_operation_completed,
     sync_rework_cycle_with_packages,
 )
-from app.modules.operations.pilot_support import is_non_billable_pilot
+from app.modules.operations.pilot_support import bd_project_type, is_non_billable_pilot
 from app.modules.operations.models import (
     OrthoDailyUpdate,
     OrthoProjectMember,
@@ -295,6 +295,8 @@ def _full_project_payload(db: Session, project: FinanceProject, workflow: Projec
         "project_source_team": project.project_source_team,
         "client_source_team": client.source_team if client else None,
         "management_free_pilot": project.project_source_team == "management" and is_non_billable_pilot(db, project.id),
+        # regular | pilot (free) | paid_pilot | unknown, from the stored project classification.
+        "pilot_kind": bd_project_type(db, project.id),
         "finance_review_only": True,
         "finance_feedback": workflow.finance_feedback,
         "submission_count": workflow.submission_count or sum(1 for event in events if event["event_type"] == "submitted_to_finance"),
@@ -423,9 +425,21 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
         if role == BD_ROLE:
             item["can_bd_manage"] = workflows[project.id].bd_owner_user_id == actor.id
         payloads.append(item)
-    if role == BD_ROLE:
+    if role in (BD_ROLE, "management"):
         from app.modules.operations.client_dashboard_financials import attach_client_dashboard_financials
         attach_client_dashboard_financials(db, payloads)
+    clients = [client for client in list_finance_clients(db)
+               if role != BD_ROLE or client.source_team != "management"]
+    client_rows = [client_payload(client) for client in clients]
+    if role == BD_ROLE:
+        # Server-calculated mutation flags for the creator only; supervision,
+        # visibility or frontend state never grant edit/delete rights.
+        from app.modules.finance.client_access import (
+            attach_client_permission_flags, bd_client_permissions,
+        )
+        attach_client_permission_flags(
+            client_rows, bd_client_permissions(db, actor=actor, clients=clients),
+        )
     return {
         "summary": {
             "total": len(payloads),
@@ -436,8 +450,7 @@ def bd_dashboard(db: Session, *, actor: User, role: str) -> dict:
             "completion_pending": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_FINANCE_CLOSURE_PENDING),
             "closed": sum(1 for p in payloads if p["normalized_status"] == WORKFLOW_CLOSED),
         },
-        "clients": [client_payload(client) for client in list_finance_clients(db)
-                    if role != BD_ROLE or client.source_team != "management"],
+        "clients": client_rows,
         "project_managers": project_manager_options(db),
         "project_managers_by_department": {code: project_manager_options(db, department_code=code) for code in SUPPORTED_DEPARTMENTS},
         "departments": [{"code": code, "label": department_label(code)} for code in SUPPORTED_DEPARTMENTS],

@@ -442,6 +442,12 @@ def employee_work_history(db: Session, *, actor: User, project_id: int | None = 
             "projects": [], "units": known_units()}
 
 
+def _sum_seconds(rows: list[dict], key: str) -> int | None:
+    """Sum a seconds field across package rows; None when nothing was recorded."""
+    values = [int(row[key]) for row in rows if row.get(key) is not None]
+    return sum(values) if values else None
+
+
 def tracking_summary(db: Session, *, actor: User, role: str, project_id: int | None = None, authorized_bd_project_ids: set[int] | None = None) -> dict:
     """Server-side production-tracking summary for Team Lead / PM / Management dashboards.
 
@@ -597,6 +603,11 @@ def _project_tracking_row(db, pid, project, workflow, project_packages, departme
         "team_leaders": team_leaders,
         "packages": len(project_packages),
         "package_rows": package_rows,
+        # Read-only time totals (seconds) rolled up from the package rows.
+        "production_time_seconds": _sum_seconds(package_rows, "production_time_seconds"),
+        "qc_time_seconds": _sum_seconds(package_rows, "qc_time_seconds"),
+        "qa_time_seconds": _sum_seconds(package_rows, "qa_time_seconds"),
+        "total_time_seconds": _sum_seconds(package_rows, "total_time_seconds"),
         "planned_by_unit": [
             {"unit": data["unit"], "planned": float(data["planned"]), "completed": float(data["completed"]), "packages": data["packages"]}
             for data in totals.values()
@@ -707,7 +718,22 @@ def _package_tracking_row(
         elif (item_ctx.get("stage_started") or {}).get("qa"):
             qa_decision = "pending"
 
+    # Read-only time totals: sum of recorded per-file stage durations (seconds). None when no
+    # file in the package has a recorded duration for that stage (legacy / not started).
+    def _stage_seconds(key: str) -> int | None:
+        values = [int(row[key]) for row in item_rows if row.get(key) is not None]
+        return sum(values) if values else None
+
+    production_seconds = _stage_seconds("production_duration_seconds")
+    qc_seconds = _stage_seconds("qc_duration_seconds")
+    qa_seconds = _stage_seconds("qa_duration_seconds")
+    timed = [value for value in (production_seconds, qc_seconds, qa_seconds) if value is not None]
+
     return {
+        "production_time_seconds": production_seconds,
+        "qc_time_seconds": qc_seconds,
+        "qa_time_seconds": qa_seconds,
+        "total_time_seconds": sum(timed) if timed else None,
         "work_package_id": package.id,
         "lot_batch": package.lot_batch,
         "package_code": package.package_code,

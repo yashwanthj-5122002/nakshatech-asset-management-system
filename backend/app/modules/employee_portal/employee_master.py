@@ -85,7 +85,7 @@ DEPARTMENT_LABELS: dict[str, str] = {
     "tender": "Tender",
 }
 
-TECHNICAL_DEPARTMENT_CODES = {"laser_scanning", "lidar", "civil", "ortho", "mobile_mapping"}
+TECHNICAL_DEPARTMENT_CODES = {"laser_scanning", "lidar", "civil", "ortho", "mobile_mapping", "survey", "software", "software_team"}
 
 
 def text_value(value: Any) -> str:

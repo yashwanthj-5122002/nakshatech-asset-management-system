@@ -628,6 +628,8 @@ class FinanceReportResponse(BaseModel):
     outstanding_amount: float
     payment_period_amount: float
     payment_period_count: int
+    payables_paid_amount: float = 0.0
+    payables_payment_count: int = 0
     pending_admin_amount: float
     pending_finance_amount: float
     integrity_issue_count: int

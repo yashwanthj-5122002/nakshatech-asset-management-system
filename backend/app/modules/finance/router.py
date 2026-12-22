@@ -309,7 +309,7 @@ def create_client(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, ADMIN_ROLE, FINANCE_ROLE)
+    _require_role(auth, ADMIN_ROLE)
     try:
         client = create_finance_client(db, actor=auth.user, payload=payload)
     except ValueError as exc:
