@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.entities import User, utc_now
 from app.core.roles import VALID_ROLES, role_is_allowed
+from app.services.development_test_accounts import development_test_identity_enabled, is_legacy_development_identity
 from app.modules.employee_portal.models import UserSession
 from app.modules.employee_portal.service import record_audit
 
@@ -64,7 +65,14 @@ def get_current_auth(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token") from exc
 
     user = db.scalar(select(User).where(func.lower(User.email) == str(email or "").lower()))
-    if not user or not user.is_active:
+    if not user or is_legacy_development_identity(user.email):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive or unknown user")
+    if user.designation == "Development Test Account" and not development_test_identity_enabled(user.role, user.email, user.employee_id):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Development fixture authentication is disabled")
+    development_session = payload.get("development_test") is True
+    if development_session and not development_test_identity_enabled(user.role, user.email, user.employee_id):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Development test authentication is disabled")
+    if not user.is_active and not development_session:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive or unknown user")
     if int(payload.get("ver", 0)) != int(user.token_version or 0):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="This session is no longer valid")

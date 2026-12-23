@@ -30,7 +30,7 @@ from app.models.entities import (
     Asset, AssetHistory, ComponentReplacement, Drone, DroneLocation, MonthlySnapshotRun,
     ReplacementRecord, User, WorkRecord, utc_now,
 )
-from app.services.account_security import authenticate_password, clear_failed_login, LOGIN_ERROR
+from app.services.account_security import authenticate_password, clear_failed_login, limit_auth_requests, LOGIN_ERROR
 from app.schemas.asset import (
     AssetAssignment, AssetCreate, AssetResponse, AssetReturn, AssetStatusUpdate, AssetUpdate,
 )
@@ -41,6 +41,9 @@ from app.schemas.replacement import ReplacementApproval, ReplacementCreate, Repl
 from app.schemas.work import WorkApprovalDecision, WorkRecordCreate, WorkRecordResponse, WorkRecordUpdate
 from app.services.excel_import_service import (
     import_assets_workbook, import_external_hdd_assets_workbook, import_printer_assets_workbook,
+)
+from app.services.development_test_accounts import (
+    development_test_identity_enabled, is_legacy_development_identity, verify_development_password,
 )
 from app.services.excel_service import (
     build_asset_report, build_dashboard_report, build_monthly_asset_report,
@@ -460,7 +463,25 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if requested_role and requested_role not in VALID_ROLES:
         raise HTTPException(status_code=400, detail="Invalid role selected")
 
-    user = authenticate_password(db, request, payload.email, payload.password)
+    identifier = str(payload.email or "").strip().lower()
+    identity_column = User.email if "@" in identifier else User.employee_id
+    candidate = db.scalar(select(User).where(func.lower(identity_column) == identifier)) if identifier else None
+    if candidate and is_legacy_development_identity(candidate.email):
+        raise HTTPException(status_code=403, detail="Superseded development identity")
+    fixture_enabled = bool(candidate and development_test_identity_enabled(candidate.role, candidate.email, candidate.employee_id))
+    if candidate and candidate.designation == "Development Test Account" and not fixture_enabled:
+        raise HTTPException(status_code=403, detail="Development fixture authentication is disabled")
+    development_login = bool(fixture_enabled and verify_development_password(payload.password))
+    if development_login:
+        limit_auth_requests(
+            db, request, action="password_login", ip_limit=120, window_seconds=60,
+            identifier=identifier, identifier_limit=30,
+        )
+        if candidate.password_locked_at or (candidate.locked_until and candidate.locked_until > utc_now()):
+            raise HTTPException(status_code=401, detail=LOGIN_ERROR)
+        user = candidate
+    else:
+        user = authenticate_password(db, request, payload.email, payload.password)
     if requested_role in FIRST_LOGIN_PRIVILEGED_ROLES and not is_authorized_privileged_email(requested_role, user.email):
         raise HTTPException(status_code=403, detail=LOGIN_ERROR)
 
@@ -490,7 +511,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     )
     if employee_support_mode and user.role not in {"employee", "management"}:
         raise HTTPException(status_code=403, detail="Employee Login is available only to Employee Support users and authorized Management users")
-    if management_as_employee and (user.must_change_password or not user.is_active or user.account_status not in {"active", ""}):
+    if management_as_employee and not development_login and (user.must_change_password or not user.is_active or user.account_status not in {"active", ""}):
         raise HTTPException(status_code=403, detail="Complete the Management account activation before using Employee Login")
     if requested_role and user.role != requested_role and not management_as_employee:
         record_audit(
@@ -523,6 +544,11 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         email_verified=user.email_verified,
         mfa_enabled=get_confirmed_authenticator(db, user.id) is not None,
     )
+
+    if development_login:
+        clear_failed_login(user)
+        token, _session = issue_access_for_user(db, user=user, request=request, access_role=effective_role, development_test=True)
+        return LoginResponse(access_token=token, user=response_user, branch_selection_required=effective_role == "employee")
 
     if user.role in FIRST_LOGIN_PRIVILEGED_ROLES and user.must_change_password:
         clear_failed_login(user)

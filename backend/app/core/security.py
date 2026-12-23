@@ -52,12 +52,15 @@ def create_access_token(
     token_version: int = 0,
     session_id: int | None = None,
     branch_id: int | None = None,
+    development_test: bool = False,
 ) -> str:
     extra: dict[str, Any] = {"ver": token_version}
     if session_id is not None:
         extra["sid"] = session_id
     if branch_id is not None:
         extra["branch_id"] = branch_id
+    if development_test:
+        extra["development_test"] = True
     return create_signed_token(
         subject,
         token_type="access",
