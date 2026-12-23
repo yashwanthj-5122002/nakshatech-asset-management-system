@@ -88,6 +88,7 @@ import { FinanceBillingPage } from './features/finance/pages/FinanceBillingPage'
 import { GenerateInvoicePage } from './features/finance/pages/GenerateInvoicePage'
 import { SalesRevenuePage } from './features/finance/pages/SalesRevenuePage'
 import { FinanceCommandCenter } from './features/finance/pages/FinanceCommandCenter'
+import { ClientAdvancePaymentsPage } from './features/finance/pages/ClientAdvancePaymentsPage'
 import { ManagementProject360Page } from './features/operations/pages/ManagementProject360Page'
 import { ManagementClientRegisterPage } from './features/management/ManagementClientRegisterPage'
 import { FinanceClientRegisterPage } from './features/finance/pages/FinanceClientRegisterPage'
@@ -258,6 +259,7 @@ export default function App() {
       <Route path="/finance/generate-invoice" element={<ProtectedRoute roles={['finance']}><WithLayout><GenerateInvoicePage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/sales" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><SalesRevenuePage mode="sales" /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/revenue" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><SalesRevenuePage mode="revenue" /></WithLayout></ProtectedRoute>} />
+      <Route path="/finance/client-advances" element={<ProtectedRoute roles={['finance', 'admin', 'management', 'bd', 'bd_employee', ...TECHNICAL_PM_ROLES]}><WithLayout><ClientAdvancePaymentsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/command-center" element={<ProtectedRoute roles={['finance', 'admin', 'management', 'bd', ...TECHNICAL_PM_ROLES]}><WithLayout><FinanceCommandCenter /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/uat-2026" element={<ProtectedRoute roles={['finance']}><WithLayout><UAT2026ControlPage /></WithLayout></ProtectedRoute>} />
       <Route path="/business" element={<ProtectedRoute roles={['finance', 'bd', 'management', 'software_team', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping']}><WithLayout><BusinessDashboardPage /></WithLayout></ProtectedRoute>} />

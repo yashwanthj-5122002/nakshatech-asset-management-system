@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import func, inspect, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.roles import (
@@ -150,19 +150,11 @@ def _advance_applied_original_asof(db: Session, invoices: dict[int, ProjectInvoi
 
     Reads the existing client-advance ledger (never a duplicate payment row), same as Finance.
     """
-    if not invoices or not inspect(db.get_bind()).has_table("client_advance_transactions"):
+    if not invoices:
         return {}
-    from app.modules.finance.advance import ClientAdvanceTransaction
+    from app.modules.finance.advance_settlement_service import advance_applied_by_invoice
 
-    rows = db.execute(
-        select(ClientAdvanceTransaction.adjusted_invoice_id, func.sum(ClientAdvanceTransaction.adjusted_amount_inr))
-        .where(
-            ClientAdvanceTransaction.adjusted_invoice_id.in_(list(invoices)),
-            ClientAdvanceTransaction.is_reversed.is_(False),
-            or_(ClientAdvanceTransaction.adjusted_at.is_(None),
-                ClientAdvanceTransaction.adjusted_at < datetime.combine(as_of + timedelta(days=1), datetime.min.time())),
-        ).group_by(ClientAdvanceTransaction.adjusted_invoice_id)
-    ).all()
+    rows = advance_applied_by_invoice(db, list(invoices), as_of=as_of).items()
     result: dict[int, Decimal] = {}
     for invoice_id, applied_inr in rows:
         invoice = invoices.get(int(invoice_id))

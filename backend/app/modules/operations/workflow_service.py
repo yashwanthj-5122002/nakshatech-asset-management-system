@@ -2403,7 +2403,12 @@ def email_operational_completion(db: Session, *, project_id: int) -> None:
 
 
 def finance_close_project(db: Session, *, actor: User, project_id: int, payload: WorkflowFinanceClosure) -> ProjectWorkflow:
+    # Same project lock used by cash payments and advance allocations; validate
+    # the final balances only after concurrent settlement has committed.
+    db.flush()
+    db.scalar(select(FinanceProject.id).where(FinanceProject.id == project_id).with_for_update())
     workflow = _workflow(db, project_id)
+    db.refresh(workflow)
     legacy_closure = workflow.status == WORKFLOW_FINANCE_CLOSURE_PENDING
     assert_finance_closable(db, workflow=workflow)
     project = _project(db, project_id)

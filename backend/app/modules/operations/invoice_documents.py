@@ -29,13 +29,13 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.entities import User
 from app.modules.finance.models import FinanceProject
-from app.modules.operations.lifecycle_models import ProjectInvoice, ProjectInvoiceLineItem, ProjectInvoicePayment
+from app.modules.operations.lifecycle_models import ProjectInvoice, ProjectInvoiceLineItem
 from app.modules.operations.lifecycle_service import _invoice_payload
 
 MONEY = Decimal("0.01")
@@ -222,33 +222,16 @@ def _settlement_payload(db: Session, invoice: ProjectInvoice) -> dict:
     against this invoice, plus the recorded invoice payments. Nothing is written,
     recalculated or duplicated here.
     """
-    # Lazy import: the client-advance ledger is a Finance model and is optional for
-    # the read-only document adapter.
-    from app.modules.finance.advance import ClientAdvanceTransaction
+    # Use the same native-currency settlement math as the invoice lifecycle.
+    # Do not mix advance INR, payment INR and a foreign-currency invoice face value.
+    from app.modules.finance.advance_settlement_service import (
+        advance_applied_original_by_invoice, invoice_cash_payments_by_invoice, invoice_total_original,
+    )
 
-    advance_applied = Decimal(db.scalar(
-        select(func.coalesce(func.sum(ClientAdvanceTransaction.adjusted_amount_inr), 0)).where(
-            ClientAdvanceTransaction.adjusted_invoice_id == invoice.id,
-            ClientAdvanceTransaction.is_reversed.is_(False),
-        )
-    ) or 0)
-
-    cash_rows = db.scalars(
-        select(ProjectInvoicePayment).where(ProjectInvoicePayment.invoice_id == invoice.id)
-    ).all()
-    cash_received = Decimal("0")
-    for row in cash_rows:
-        if row.inr_equivalent is not None:
-            cash_received += Decimal(row.inr_equivalent)
-        elif (row.payment_currency or invoice.currency or "INR").upper() == "INR":
-            cash_received += Decimal(row.amount)
-        else:
-            cash_received += Decimal(row.amount)
-
-    cash_received = _money(cash_received)
-    advance_applied = _money(advance_applied)
+    advance_applied = _money(advance_applied_original_by_invoice(db, {invoice.id: invoice}).get(invoice.id, 0))
+    cash_received = _money(invoice_cash_payments_by_invoice(db, [invoice.id]).get(invoice.id, 0))
     total_settled = _money(advance_applied + cash_received)
-    invoice_total = _money(Decimal(invoice.amount) + Decimal(invoice.tax_amount or 0))
+    invoice_total = _money(invoice_total_original(invoice))
     return {
         "advance_applied": advance_applied,
         "cash_received": cash_received,

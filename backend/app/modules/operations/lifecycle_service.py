@@ -1762,6 +1762,26 @@ def _maybe_finance_closure_pending(
         )
 
 
+
+def _lock_invoice_settlement(db: Session, invoice_id: int) -> ProjectInvoice:
+    """Match advance settlement's lock order: project, then invoice.
+
+    Cash collection, invoice edits, write-offs and recovery must not race with
+    advance allocations using a stale balance. Keep locks until caller commit.
+    """
+    db.flush()
+    project_id = db.scalar(select(ProjectInvoice.project_id).where(ProjectInvoice.id == invoice_id))
+    if project_id is None:
+        raise ValueError("Invoice not found")
+    db.scalar(select(FinanceProject.id).where(FinanceProject.id == project_id).with_for_update())
+    invoice = db.scalar(select(ProjectInvoice).where(
+        ProjectInvoice.id == invoice_id, ProjectInvoice.project_id == project_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    if invoice is None:
+        raise ValueError("Invoice not found")
+    return invoice
+
+
 def record_invoice_payment(
     db: Session,
     *,
@@ -1770,9 +1790,7 @@ def record_invoice_payment(
     payload: InvoicePaymentCreate,
     _allow_bad_debt_recovery: bool = False,
 ) -> ProjectInvoicePayment:
-    invoice = db.get(ProjectInvoice, invoice_id)
-    if invoice is None:
-        raise ValueError("Invoice not found")
+    invoice = _lock_invoice_settlement(db, invoice_id)
     closed_recovery = _allow_bad_debt_recovery and invoice.status == INVOICE_CLOSED
     if not closed_recovery and invoice.status not in {INVOICE_RAISED, PAYMENT_PENDING, PARTIALLY_PAID, PAYMENT_OVERDUE}:
         raise ValueError("Payments can only be recorded against an open raised invoice")
@@ -1864,9 +1882,7 @@ def record_invoice_payment(
 
 
 def mark_invoice_overdue(db: Session, *, actor: User, invoice_id: int) -> ProjectInvoice:
-    invoice = db.get(ProjectInvoice, invoice_id)
-    if invoice is None:
-        raise ValueError("Invoice not found")
+    invoice = _lock_invoice_settlement(db, invoice_id)
     if invoice.due_date >= date.today():
         raise ValueError("Invoice is not overdue")
     if invoice.status not in {INVOICE_RAISED, PAYMENT_PENDING, PARTIALLY_PAID}:
@@ -2041,9 +2057,7 @@ def update_invoice(
     """Safe edit of an EXISTING invoice (never a duplicate). Editing financial content is
     blocked once money or accounting history exists; a material change to a signed invoice
     invalidates the previous signature so it can never represent changed content."""
-    invoice = db.get(ProjectInvoice, invoice_id)
-    if invoice is None:
-        raise ValueError("Invoice not found")
+    invoice = _lock_invoice_settlement(db, invoice_id)
     if invoice.status in {INVOICE_CLOSED, PAYMENT_RECEIVED, "INVOICE_CANCELLED"}:
         raise ValueError("A closed or cancelled invoice cannot be edited")
 
@@ -2051,7 +2065,10 @@ def update_invoice(
         ProjectInvoicePayment.invoice_id == invoice_id
     )) or 0
     bad_debt = _bad_debt_row(db, invoice_id)
-    financial_history = bool(payments) or bad_debt is not None
+    from app.modules.finance.advance_settlement_service import advance_applied_by_invoice
+
+    has_applied_advance = advance_applied_by_invoice(db, [invoice_id]).get(invoice_id, Decimal("0")) > 0
+    financial_history = bool(payments) or has_applied_advance or bad_debt is not None
 
     provided = payload.model_dump(exclude_unset=True, exclude_none=True)
     gst_mode = provided.pop("gst_mode", None)
@@ -2077,7 +2094,7 @@ def update_invoice(
             )
     # Theme-only (or presentation-only) edits stay possible; money-affecting edits do not.
     if financial_history and material_requested:
-        if payments:
+        if payments or has_applied_advance:
             raise ValueError(
                 "Financial fields cannot be edited after a payment has been recorded "
                 "(edit only the theme, notes or payment terms)"
@@ -2160,9 +2177,7 @@ def sign_invoice(db: Session, *, actor: User, invoice_id: int, payload: "Invoice
 def propose_bad_debt(
     db: Session, *, actor: User, invoice_id: int, payload: BadDebtProposalCreate
 ) -> ProjectInvoiceBadDebt:
-    invoice = db.get(ProjectInvoice, invoice_id)
-    if invoice is None:
-        raise ValueError("Invoice not found")
+    invoice = _lock_invoice_settlement(db, invoice_id)
     if invoice.due_date >= date.today():
         raise ValueError("Bad Debt can only be proposed after the invoice due date")
     balance = _invoice_cash_balance(db, invoice)
@@ -2247,9 +2262,7 @@ def decide_bad_debt(
     Repeated or concurrent calls are idempotent — one decision per approver per
     proposal cycle, so the financial effect is applied exactly once.
     """
-    invoice = db.get(ProjectInvoice, invoice_id)
-    if invoice is None:
-        raise ValueError("Invoice not found")
+    invoice = _lock_invoice_settlement(db, invoice_id)
     approver_key = bad_debt_approver_key(actor)
     # Serialize concurrent decisions for this invoice (double-click / two approvers).
     row = db.scalar(select(ProjectInvoiceBadDebt).where(
@@ -2393,9 +2406,7 @@ def record_bad_debt_recovery(
     record and its history are preserved. The write-off only shrinks to the
     extent the client actually pays back.
     """
-    invoice = db.get(ProjectInvoice, invoice_id)
-    if invoice is None:
-        raise ValueError("Invoice not found")
+    invoice = _lock_invoice_settlement(db, invoice_id)
     row = _bad_debt_row(db, invoice_id)
     if row is None or row.status not in {BAD_DEBT_APPROVED, BAD_DEBT_RECOVERED}:
         raise ValueError("An approved Bad Debt write-off is required before recording a recovery")
@@ -2539,9 +2550,7 @@ def list_bad_debts(db: Session) -> list[dict]:
 def close_invoice(
     db: Session, *, actor: User, invoice_id: int, payload: InvoiceClose
 ) -> ProjectInvoice:
-    invoice = db.get(ProjectInvoice, invoice_id)
-    if invoice is None:
-        raise ValueError("Invoice not found")
+    invoice = _lock_invoice_settlement(db, invoice_id)
     total_due = _invoice_total_due(invoice)
     paid = _payment_total(db, invoice.id)
     if paid + _approved_bad_debt_remaining(db, invoice.id) < total_due:

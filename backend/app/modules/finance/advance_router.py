@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth
@@ -134,6 +137,8 @@ def get_advance_project_collection(
         raise _forbidden(exc) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/{project_id}/apply-to-invoice")
@@ -146,8 +151,8 @@ def apply_advance_to_invoice_endpoint(
 ) -> dict:
     """Settle an invoice with client-advance money already received (Finance only).
 
-    Writes the allocation onto the existing client-advance receipt rows
-    (``adjusted_invoice_id`` / ``adjusted_amount_inr`` / ``adjusted_at``) and
+    Writes the initial allocation onto the existing client-advance receipt and
+    subsequent allocations onto the linked allocation ledger, then
     re-derives the invoice payment status from
     ``invoice cash payments + advance applied``. The invoice face value, project
     commercial value, Sales, Revenue rule and Employee Advance are untouched, and
@@ -171,7 +176,7 @@ def apply_advance_to_invoice_endpoint(
             module="finance",
             target_type="client_advance_transaction",
             target_id=result["invoice_id"],
-            details={
+            details=jsonable_encoder({
                 "project_id": project_id,
                 "invoice_id": result["invoice_id"],
                 "invoice_number": result["invoice_number"],
@@ -180,12 +185,12 @@ def apply_advance_to_invoice_endpoint(
                 "invoice_status": result["invoice_status"],
                 "invoice_balance": result["invoice_balance"],
                 "advance_status": result["advance_status"],
-            },
+            }, custom_encoder={Decimal: str}),
         )
-        db.commit()
         result["collection"] = project_collection_summary(
             db, project_id=project_id, user=auth.user, effective_role=auth.effective_role,
         )
+        db.commit()
         return result
     except PermissionError as exc:
         db.rollback()

@@ -34,6 +34,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -119,6 +120,7 @@ __all__ = [
     "ADVANCE_PAYMENT_MODES",
     "ADVANCE_FOLLOWUP_CHANNELS",
     "ClientAdvanceTransaction",
+    "ClientAdvanceInvoiceAllocation",
     "ClientAdvanceFollowUp",
     "ClientAdvanceStatusHistory",
 ]
@@ -194,6 +196,30 @@ class ClientAdvanceTransaction(Base):
         UniqueConstraint(
             "project_id", "sequence", name="uq_client_advance_transaction_sequence"
         ),
+    )
+
+
+class ClientAdvanceInvoiceAllocation(Base):
+    """Additional allocations of an existing receipt (never additional cash).
+
+    The first allocation remains in the legacy receipt columns. All subsequent
+    allocations are append-only here, preserving old rows without a backfill.
+    """
+    __tablename__ = "client_advance_invoice_allocations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("client_advance_transactions.id", ondelete="CASCADE"), index=True
+    )
+    invoice_id: Mapped[int] = mapped_column(Integer, index=True)
+    amount_inr: Mapped[Decimal] = mapped_column(MONEY)
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    __table_args__ = (
+        CheckConstraint("amount_inr > 0", name="ck_client_advance_allocation_positive"),
     )
 
 

@@ -1,0 +1,48 @@
+/* Scoped to Client Advance Payments; no global or shared ERP overrides. */
+.cap-page { max-width: 1600px; margin: 0 auto; width: 100%; }
+.cap-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.cap-heading h1, .cap-heading h2, .cap-panel h2, .cap-form h3 { margin: 0; color: var(--text-primary, #082a52); }
+.cap-heading h1 { font-size: clamp(1.5rem, 3vw, 2rem); }
+.cap-heading h2, .cap-panel h2 { font-size: 1.15rem; }
+.cap-heading p { margin: 7px 0 0; color: var(--text-muted, #64748b); font-size: .86rem; max-width: 75ch; }
+.cap-panel { display: grid; gap: 18px; min-width: 0; }
+.cap-controls, .cap-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.cap-page label:not(.cap-checkbox) { display: grid; gap: 5px; font-size: .8rem; font-weight: 600; }
+.cap-page input:not([type=checkbox]), .cap-page select, .cap-page textarea {
+  color: var(--text-primary, #082a52); background: var(--surface, #fff);
+  border: 1px solid var(--border-default, #d8e4ef); border-radius: 8px;
+  min-width: 0; width: 100%; padding: 10px 12px; font: inherit; box-sizing: border-box;
+}
+.cap-page input:focus-visible, .cap-page select:focus-visible, .cap-page textarea:focus-visible, .cap-page button:focus-visible, .cap-page a:focus-visible { outline: 2px solid #1387ac; outline-offset: 2px; }
+.cap-controls .cap-search { display: flex!important; align-items: center; flex: 1 1 240px; gap: 8px; }
+.cap-checkbox { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: .8rem; }
+.cap-table-wrap { width: 100%; overflow: auto; }
+.cap-table { border-collapse: collapse; width: 100%; font-size: .81rem; text-align: left; }
+.cap-table th { color: var(--text-muted, #64748b); font-size: .73rem; white-space: nowrap; }
+.cap-table td, .cap-table th { padding: 13px 10px; border-bottom: 1px solid var(--border-default, #d8e4ef); vertical-align: middle; }
+.cap-table td:first-child { min-width: 150px; }
+.cap-table td:not(:first-child) { white-space: nowrap; }
+.cap-table small, .cap-log small { display: block; color: var(--text-muted, #64748b); margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
+.cap-status { display: inline-block; border-radius: 999px; padding: 5px 10px; background: #e3edf7; color: #1b507e; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.cap-status.cap-received, .cap-status.cap-closed { color: #166534; background: #dcfce7; }
+.cap-status.cap-pending, .cap-status.cap-partial_received { color: #92400e; background: #fef3c7; }
+.cap-status.cap-overdue { color: #991b1b; background: #fee2e2; }
+.cap-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cap-fact { border: 1px solid var(--border-default, #d8e4ef); border-radius: 10px; padding: 14px; display: grid; gap: 6px; }
+.cap-fact span, .cap-muted { color: var(--text-muted, #64748b); font-size: .77rem; }
+.cap-fact strong { font-size: 1rem; overflow-wrap: anywhere; }
+.cap-form { border: 1px solid var(--border-default, #d8e4ef); border-radius: 12px; padding: 18px; display: grid; gap: 16px; }
+.cap-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.cap-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.cap-full { grid-column: 1/-1; margin: 0; }
+.cap-form textarea { resize: vertical; }
+.cap-error, .cap-success, .cap-warning { border-radius: 8px; padding: 12px 14px; font-size: .85rem; }
+.cap-error { background: #fee2e2; color: #991b1b; }
+.cap-success { display: flex; align-items: center; gap: 8px; background: #dcfce7; color: #166534; }
+.cap-warning { color: #92400e; background: #fef3c7; }
+.cap-empty { color: var(--text-muted, #64748b); font-size: .85rem; padding: 12px 0; }
+.cap-log { padding: 12px 0; border-bottom: 1px solid var(--border-default, #d8e4ef); overflow-wrap: anywhere; }
+.cap-log p { margin: 5px 0 0; white-space: pre-wrap; }
+.cap-page summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 900px) { .cap-page .cap-kpis, .cap-facts { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 520px) { .cap-form-grid { grid-template-columns: 1fr; } .cap-page .cap-kpis, .cap-facts { grid-template-columns: 1fr; } }
