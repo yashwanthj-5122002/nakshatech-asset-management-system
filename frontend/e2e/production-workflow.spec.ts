@@ -3,9 +3,16 @@ import { expect, test } from '@playwright/test'
 for (const rework of [false, true]) {
   test(`production through QC, QA and delivery${rework ? ' with rejected correction' : ''}`, async ({ page }) => {
     await page.goto('/e2e/workflow.html')
+    // Wait for the persisted stage status before changing the acting role.
+    // A click alone does not wait for the save and the subsequent item refresh.
+    const stageStatus = (stage: 'Production' | 'QC' | 'QA') =>
+      page.locator('.isa-stage').filter({
+        has: page.locator('.isa-stage-name', { hasText: new RegExp(`^${stage}$`) }),
+      }).locator('.operations-status').first()
     await page.getByRole('button', { name: 'Start Work', exact: true }).click()
     await page.getByRole('button', { name: 'Complete File', exact: true }).click()
     await page.locator('.isa-form').getByRole('button', { name: 'Complete File', exact: true }).click()
+    await expect(stageStatus('Production')).toHaveText('Completed')
     await expect(page.getByLabel('Production quantity')).toHaveText('3')
     await page.getByLabel('Acting role').selectOption('qc')
     await page.getByRole('button', { name: 'Start QC', exact: true }).click()
@@ -15,23 +22,32 @@ for (const rework of [false, true]) {
       await page.getByLabel('Comments').fill('Correct the roof geometry')
     }
     await page.getByRole('button', { name: 'Save QC Result' }).click()
+    await expect(stageStatus('QC')).toHaveText(rework ? 'Rejected' : 'Passed')
     if (rework) {
       await page.getByLabel('Acting role').selectOption('prod')
       await page.getByRole('button', { name: 'Start Rework', exact: true }).click()
       await page.getByRole('button', { name: 'Complete Rework', exact: true }).click()
       await page.locator('.isa-form').getByRole('button', { name: 'Complete Rework', exact: true }).click()
+      await expect(stageStatus('Production')).toHaveText('Completed')
       await expect(page.getByLabel('Production quantity')).toHaveText('3')
       await page.getByLabel('Acting role').selectOption('qc')
       await page.getByRole('button', { name: 'Start QC', exact: true }).click()
       await page.getByRole('button', { name: 'Complete QC', exact: true }).click()
       await page.getByRole('button', { name: 'Save QC Result' }).click()
+      await expect(stageStatus('QC')).toHaveText('Passed')
     }
     await page.getByLabel('Acting role').selectOption('qa')
     await page.getByRole('button', { name: 'Start QA', exact: true }).click()
     await page.getByRole('button', { name: 'Complete QA', exact: true }).click()
     await page.getByRole('button', { name: 'Save QA Result' }).click()
+    await expect(stageStatus('QA')).toHaveText('Passed')
     await page.getByLabel('Acting role').selectOption('tl')
-    await page.getByRole('button', { name: 'Mark Ready', exact: true }).click()
+    const [readyResponse] = await Promise.all([
+      page.waitForResponse(response =>
+        response.request().method() === 'POST' && response.url().endsWith('/ready-for-delivery')),
+      page.getByRole('button', { name: 'Mark Ready', exact: true }).click(),
+    ])
+    expect(readyResponse.ok()).toBeTruthy()
     page.once('dialog', dialog => dialog.accept('QA delivery reference'))
     await page.getByRole('button', { name: 'Mark Delivered', exact: true }).click()
     await expect(page.getByLabel('Delivery status')).toHaveText('delivered')
