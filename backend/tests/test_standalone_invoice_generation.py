@@ -83,13 +83,13 @@ def _payload(invoice_number: str, *, tax_mode: str = "igst", rate: str = "18", l
         "seller": {
             "company_name": "NAKSHA TECH PRIVATE LIMITED", "address": "Bengaluru, India",
             "gstin": "29ABCDE1234F1Z5", "pan": "ABCDE1234F", "email": "billing@nakshatech.com",
-            "phone": "+91 9999999999", "website": "https://nakshatech.com",
+            "phone": "9999999999", "website": "https://nakshatech.com",
             "msme_registration": "UDYAM-KA-00-0000000",
         },
         "bill_to": {
             "company_name": "UAT ADVANCE CLIENT 001", "address": "Client Street, Bengaluru",
             "gstin": "29AAAAA0000A1Z5", "pan": "AAAAA0000A", "email": "accounts@client.example",
-            "phone": "+91 9888888888",
+            "phone": "9888888888",
         },
         "ship_to": {
             "company_name": "UAT ADVANCE CLIENT 001", "address": "Client Street, Bengaluru",
@@ -394,3 +394,17 @@ def test_large_standalone_invoice_paginates_with_repeated_header():
     finally:
         app.dependency_overrides.pop(get_current_auth, None)
         app.dependency_overrides.pop(get_current_auth, None)
+
+
+def test_standalone_party_and_date_validation():
+    import pytest
+    from pydantic import ValidationError
+    from app.modules.finance.standalone_invoice_schemas import StandalonePartyInput
+
+    base = {"company_name": "X", "address": "Y"}
+    ok = StandalonePartyInput(**base, pan="abcde1234f", gstin="29abcde1234f1z5", email="a@b.com", phone="9876543210")
+    assert ok.pan == "ABCDE1234F" and ok.gstin == "29ABCDE1234F1Z5"
+    for bad in ({"pan": "AB#$%^&*12"}, {"pan": "ABCDE12345"}, {"email": "abc@gmail"}, {"email": "abc@.gmailcom"},
+                {"phone": "12345"}, {"phone": "+91 9999999999"}, {"gstin": "123"}):
+        with pytest.raises(ValidationError):
+            StandalonePartyInput(**base, **bad)

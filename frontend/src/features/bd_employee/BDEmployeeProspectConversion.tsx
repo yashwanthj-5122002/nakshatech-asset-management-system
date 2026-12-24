@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Building2, CheckCircle2, FolderPlus, ShieldCheck, UserRoundCheck, X } from 'lucide-react'
-import { apiFetchConfirmDuplicate, DuplicateDeniedError } from '../../lib/api'
+import { apiFetch, apiFetchConfirmDuplicate, DuplicateDeniedError } from '../../lib/api'
 import './bde-prospect-conversion.css'
+import { countryOptions, getCountryTax } from './countryTaxOptions'
 
 type Prospect = {
   id: number
@@ -33,6 +34,9 @@ export function BDEmployeeProspectConversion({
 }) {
   const [options, setOptions] = useState<Options | null>(null)
   const [loading, setLoading] = useState(true)
+  const [countrySearch, setCountrySearch] = useState('India')
+  const [countryOpen, setCountryOpen] = useState(false)
+  const [activeCountryIndex, setActiveCountryIndex] = useState(-1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [converted, setConverted] = useState<Converted | null>(null)
@@ -66,9 +70,43 @@ export function BDEmployeeProspectConversion({
   const setField = <K extends keyof ClientForm>(key: K, value: ClientForm[K]) => setForm(old => ({...old, [key]: value}))
   const exactMatches = options?.clients.filter(c => c.client_name.trim().toLowerCase() === prospect.company_name.trim().toLowerCase()) || []
 
+  const taxConfig = getCountryTax(form.country)
+
+  const filteredCountries = countryOptions.filter(country =>
+    country.search.includes(countrySearch.trim().toLowerCase())
+  )
+
+  useEffect(() => {
+    if (!countryOpen || activeCountryIndex < 0) return
+
+    document.getElementById(
+      `bde-country-option-${activeCountryIndex}`
+    )?.scrollIntoView({
+      block: 'nearest',
+      behavior: 'auto'
+    })
+  }, [countryOpen, activeCountryIndex])
+
+  function selectCountry(country: string) {
+    setActiveCountryIndex(-1)
+    setForm(old => ({
+      ...old,
+      country,
+      gst_number: old.country === country ? old.gst_number : ''
+    }))
+    setCountrySearch(country)
+    setCountryOpen(false)
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || loading || converted) return
+
+    if (!countryOptions.some(c => c.name === form.country) ||
+        countrySearch !== form.country) {
+      setError('Please select a valid country from the dropdown.')
+      return
+    }
     setBusy(true); setError('')
     try {
       const data = await apiFetchConfirmDuplicate<Converted>(`/bd-employee/prospects/${prospect.id}/convert`, {
@@ -132,9 +170,206 @@ export function BDEmployeeProspectConversion({
                     <option key={dept.code} value={dept.label}>{dept.label}</option>)}
                 </select>
               </label>
-              <label>Client Category<select value={form.client_type} onChange={e => setField('client_type', e.target.value as 'client' | 'uav')}><option value="client">Client</option><option value="uav">UAV</option></select></label>
-              <label>Country<input required value={form.country} maxLength={100} onChange={e => setField('country', e.target.value)}/></label>
-              <label>GST Number (optional)<input value={form.gst_number} maxLength={32} onChange={e => setField('gst_number', e.target.value.toUpperCase())}/></label>
+
+              <div style={{ position: 'relative', minWidth: 0 }}
+  onBlur={e => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setCountryOpen(false)
+      setCountrySearch(form.country)
+    }
+  }}
+  onKeyDown={e => {
+    if (e.key === 'Escape') {
+      setCountryOpen(false)
+      setCountrySearch(form.country)
+    }
+  }}
+>
+  <label htmlFor="bde-country-search">Country *</label>
+  <div style={{ position: 'relative', marginTop: 5 }}>
+    <input
+      id="bde-country-search"
+      required
+      autoComplete="off"
+      value={countrySearch}
+      placeholder="Search country..."
+      aria-expanded={countryOpen}
+      aria-controls="bde-country-options"
+      style={{ width: '100%', paddingRight: 35 }}
+      onFocus={() => {
+        setCountrySearch('')
+        setActiveCountryIndex(-1)
+        setCountryOpen(true)
+      }}
+      onChange={e => {
+        setCountrySearch(e.target.value)
+        setActiveCountryIndex(-1)
+        setCountryOpen(true)
+      }}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-activedescendant={
+        countryOpen && activeCountryIndex >= 0
+          ? `bde-country-option-${activeCountryIndex}`
+          : undefined
+      }
+      onKeyDown={e => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault()
+
+          if (!countryOpen) {
+            setCountrySearch('')
+            setCountryOpen(true)
+            setActiveCountryIndex(0)
+            return
+          }
+
+          if (filteredCountries.length > 0) {
+            setActiveCountryIndex(index =>
+              Math.min(index + 1, filteredCountries.length - 1)
+            )
+          }
+        }
+
+        else if (e.key === 'ArrowUp') {
+          e.preventDefault()
+
+          if (!countryOpen) {
+            setCountrySearch('')
+            setCountryOpen(true)
+            setActiveCountryIndex(0)
+            return
+          }
+
+          if (filteredCountries.length > 0) {
+            setActiveCountryIndex(index =>
+              Math.max(index - 1, 0)
+            )
+          }
+        }
+
+        else if (e.key === 'Enter' && countryOpen) {
+          e.preventDefault()
+
+          const selected = filteredCountries[activeCountryIndex]
+
+          if (selected) {
+            selectCountry(selected.name)
+          } else if (filteredCountries.length === 1) {
+            selectCountry(filteredCountries[0].name)
+          }
+        }
+
+        else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setCountryOpen(false)
+          setCountrySearch(form.country)
+          setActiveCountryIndex(-1)
+        }
+
+        else if (e.key === 'Tab') {
+          setCountryOpen(false)
+          setCountrySearch(form.country)
+          setActiveCountryIndex(-1)
+        }
+      }}
+    />
+    <button
+      type="button"
+      aria-label="Show countries"
+      tabIndex={-1}
+      style={{
+        position: 'absolute',
+        right: 8,
+        top: '50%',
+        transform: 'translateY(-50%)',
+        border: 0,
+        background: 'transparent',
+        cursor: 'pointer',
+        color: '#17365d'
+      }}
+      onClick={() => {
+        setCountrySearch(countryOpen ? form.country : '')
+        setActiveCountryIndex(-1)
+        setCountryOpen(!countryOpen)
+      }}
+    >
+      &#9662;
+    </button>
+  </div>
+
+  {countryOpen && (
+    <div id="bde-country-options" role="listbox" style={{
+      position: 'absolute',
+      top: '100%',
+      left: 0,
+      right: 0,
+      maxHeight: 230,
+      overflowY: 'auto',
+      background: '#ffffff',
+      border: '1px solid #d5e0ec',
+      borderRadius: 8,
+      boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+      zIndex: 100
+    }}>
+      {filteredCountries.length === 0 && (
+        <div style={{ padding: 12, color: '#64748b' }}>
+          No matching countries
+        </div>
+      )}
+
+      {filteredCountries.map((country, index) => (
+        <button
+          key={country.code}
+          id={`bde-country-option-${index}`}
+          role="option"
+          aria-selected={form.country === country.name}
+          tabIndex={-1}
+          type="button"
+          onMouseEnter={() => setActiveCountryIndex(index)}
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => selectCountry(country.name)}
+          style={{
+            display: 'block',
+            width: '100%',
+            textAlign: 'left',
+            padding: '10px 12px',
+            border: 0,
+            borderBottom: '1px solid #f1f5f9',
+            background: activeCountryIndex === index
+              ? '#dbeafe'
+              : form.country === country.name
+                ? '#eaf3fc' : '#ffffff',
+            color: '#17365d',
+            cursor: 'pointer'
+          }}
+        >
+          {country.name}
+          <small style={{
+            float: 'right',
+            color: '#64748b'
+          }}>
+            {country.code}
+          </small>
+        </button>
+      ))}
+    </div>
+  )}
+</div>
+              <label>
+  {taxConfig.label} (optional)
+  <input
+    value={form.gst_number}
+    maxLength={32}
+    placeholder={taxConfig.placeholder}
+    title={taxConfig.placeholder}
+    onChange={e => setField(
+      'gst_number',
+      e.target.value.toUpperCase().replace(/\s/g, '')
+    )}
+  />
+</label>
               <label className="bde-convert-wide">Address<textarea rows={2} maxLength={3000} value={form.address} onChange={e => setField('address', e.target.value)}/></label>
             </div>
             <div className="bde-convert-duplicate"><ShieldCheck size={18}/><div><strong>Duplicate Check</strong>

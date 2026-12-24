@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
@@ -7,6 +8,10 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 MONEY = Decimal("0.01")
+PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+GSTIN_RE = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+PHONE_RE = re.compile(r"^[0-9]{10}$")
 
 
 def money(value: Decimal) -> Decimal:
@@ -26,6 +31,40 @@ class StandalonePartyInput(BaseModel):
     def strip_text(cls, value):
         if isinstance(value, str):
             return value.strip() or None
+        return value
+
+    @field_validator("pan", mode="after")
+    @classmethod
+    def validate_pan(cls, value):
+        if value is None:
+            return value
+        value = value.upper()
+        if not PAN_RE.match(value):
+            raise ValueError("PAN must be in the format AAAAA9999A")
+        return value
+
+    @field_validator("gstin", mode="after")
+    @classmethod
+    def validate_gstin(cls, value):
+        if value is None:
+            return value
+        value = value.upper()
+        if not GSTIN_RE.match(value):
+            raise ValueError("GSTIN must be 15 characters, e.g. 29ABCDE1234F1Z5")
+        return value
+
+    @field_validator("email", mode="after")
+    @classmethod
+    def validate_email(cls, value):
+        if value is not None and not EMAIL_RE.match(value):
+            raise ValueError("Enter a valid email address, e.g. name@example.com")
+        return value
+
+    @field_validator("phone", mode="after")
+    @classmethod
+    def validate_phone(cls, value):
+        if value is not None and not PHONE_RE.match(value):
+            raise ValueError("Phone number must be exactly 10 digits")
         return value
 
 

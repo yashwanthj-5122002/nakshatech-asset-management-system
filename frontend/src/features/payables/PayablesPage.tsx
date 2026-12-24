@@ -99,6 +99,7 @@ export function PayableNewPage() {
   const [who, setWho] = useState<Current | null>(null)
   const [values, setValues] = useState<FormFields>(EMPTY)
   const [file, setFile] = useState<File | null>(null)
+  const [otherCategory, setOtherCategory] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { void apiFetch<Current>('/payables/me').then(setWho).catch(e=>setError(friendly(e))) }, [])
@@ -109,7 +110,10 @@ export function PayableNewPage() {
     event.preventDefault(); setBusy(true); setError('')
     try {
       if (!file) throw new Error('Select an original bill PDF or image')
-      const bill = await apiFetch<Payable>('/payables', { method:'POST', body: JSON.stringify(payload(values)) })
+      const customCategory = otherCategory.trim()
+      if (values.bill_category === 'Other' && customCategory.length < 2) throw new Error('Enter the bill category (at least 2 characters)')
+      const finalValues = values.bill_category === 'Other' ? { ...values, bill_category: customCategory } : values
+      const bill = await apiFetch<Payable>('/payables', { method:'POST', body: JSON.stringify(payload(finalValues)) })
       try {
         const form = new FormData(); form.append('file', file)
         await apiFetch(`/payables/${bill.id}/bill-document`, {method:'POST',body:form})
@@ -122,7 +126,7 @@ export function PayableNewPage() {
     {error && <div className="np-error">{error}</div>}
     <form className="np-panel np-form" onSubmit={e=>void submit(e)}>
       <div className="np-grid np-two"><label>Bill Name *<input required maxLength={220} value={values.bill_name} onChange={e=>change('bill_name',e.target.value)} placeholder="Electricity bill - October"/></label><label>Bill Number *<input required value={values.bill_number} onChange={e=>change('bill_number',e.target.value)}/></label>
-      <label>Bill Category *<select required value={values.bill_category} onChange={e=>change('bill_category',e.target.value)}><option value="">Select category</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label><label>Vendor / Supplier *<input required value={values.vendor_name} onChange={e=>change('vendor_name',e.target.value)}/></label>
+      <label>Bill Category *<select required value={values.bill_category} onChange={e=>change('bill_category',e.target.value)}><option value="">Select category</option>{categories.map(c=><option key={c}>{c}</option>)}</select></label>{values.bill_category === 'Other' && <label>Specify Category *<input required maxLength={100} value={otherCategory} onChange={e=>setOtherCategory(e.target.value)} placeholder="Type your own category, e.g. Office Rent"/></label>}<label>Vendor / Supplier *<input required value={values.vendor_name} onChange={e=>change('vendor_name',e.target.value)}/></label>
       <label>Vendor GSTIN<input value={values.vendor_gstin} onChange={e=>change('vendor_gstin',e.target.value)} maxLength={15} placeholder="If applicable"/></label><label>Billing Period<input value={values.billing_period} onChange={e=>change('billing_period',e.target.value)} placeholder="October 2026"/></label>
       <label>Bill Date *<input required type="date" value={values.bill_date} onChange={e=>change('bill_date',e.target.value)}/></label><label>Due Date *<input required type="date" value={values.due_date} onChange={e=>change('due_date',e.target.value)}/></label>
       <label>Base Amount (₹) *<input required type="number" min="0.01" step="0.01" value={values.base_amount} onChange={e=>change('base_amount',e.target.value)}/></label><label>GST Rate (%)<select value={values.gst_rate} onChange={e=>change('gst_rate',e.target.value)}>{['0','5','12','18','28'].map(rate=><option key={rate} value={rate}>{rate}%</option>)}</select></label>
