@@ -1,6 +1,7 @@
 import { indiaDateInput } from '../../../lib/date'
 import { BarChart3, CalendarDays, ChevronDown, ChevronRight, CircleDollarSign, Eye, EyeOff, FileText, IndianRupee, Lock, RefreshCcw, Target, TrendingUp, WalletCards, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { apiFetch } from '../../../lib/api'
 import { useAuth } from '../../../context/AuthContext'
 import { CommandCenterHero, useNkReveal } from '../../../components/CommandCenterHero'
@@ -20,6 +21,7 @@ import {
   type AdvanceStatus,
   type AdvanceSummary,
 } from '../advancePaymentApi'
+import { previewAdvanceSettlement } from '../advanceSettlementPreview'
 import { aggregateFinanceCommandCenterKpis, openSalesCategoriesForProject, openSalesForProject } from './financeCommandCenterKpis'
 import { buildAdvanceAlerts, canViewAdvanceAlerts, formatAdvanceAlertDate, summarizeAdvanceAlerts } from './financeCommandCenterAlerts'
 import '../finance-expenses.css'
@@ -955,6 +957,8 @@ export function FinanceCommandCenter() {
     setAdvanceCollection(null)
     setAdvanceRecordError('')
     setAdvanceApplyError('')
+    setAdvanceRecordForm({ amount: '', currency: advanceProjects.find(row => row.project_id === projectId)?.advance_currency || 'INR', payment_date: indiaDateInput(), payment_mode: 'bank_transfer', reference_number: '', bank_reference: '', attachment: '' })
+    setAdvanceApplyForm({ invoice_id: '', amount: '' })
     setAdvanceDetailLoading(true)
     void Promise.all([readAdvanceDetail(projectId), employeeScoped ? Promise.resolve(null) : getAdvanceCollection(projectId).catch(() => null)])
       .then(([nextDetail, nextCollection]) => {
@@ -1015,6 +1019,11 @@ export function FinanceCommandCenter() {
     }
     if (!Number.isFinite(amount) || amount <= 0) {
       setAdvanceApplyError('Enter an amount greater than zero')
+      return
+    }
+    const target = advanceCollection?.invoices.find(row => row.invoice_id === invoiceId)
+    if (!previewAdvanceSettlement(target, advanceApplyForm.amount, advanceCollection?.advance_unapplied_inr)) {
+      setAdvanceApplyError('Enter a valid amount within the available advance and eligible invoice balance (INR)')
       return
     }
     setAdvanceApplyBusy(true)
@@ -1624,11 +1633,8 @@ export function FinanceCommandCenter() {
         const snapshot = advanceProjects.find(row => row.project_id === selectedAdvanceId) ?? null
         const detail = selectedAdvanceDetail
         const collection = advanceCollection
-        const applyAmount = Number(advanceApplyForm.amount)
         const applyTarget = collection?.invoices.find(row => String(row.invoice_id) === advanceApplyForm.invoice_id) ?? null
-        const applyPreview = applyTarget && Number.isFinite(applyAmount) && applyAmount > 0
-          ? { invoiceTotal: applyTarget.invoice_total, resultingBalance: Math.max((applyTarget.balance ?? 0) - applyAmount, 0) }
-          : null
+        const applyPreview = previewAdvanceSettlement(applyTarget, advanceApplyForm.amount, collection?.advance_unapplied_inr)
         return (
           <div className="sr-modal-backdrop" role="presentation" onMouseDown={() => setSelectedAdvanceId(null)}>
             <section className="sr-modal" role="dialog" aria-modal="true" aria-label={`Advance payment detail for ${snapshot?.project_name || selectedAdvanceId}`} onMouseDown={event => event.stopPropagation()}>
@@ -1640,6 +1646,7 @@ export function FinanceCommandCenter() {
               {!advanceDetailLoading && advanceDetailError && <div className="finance-error">Unable to load advance payment detail: {advanceDetailError}{' '}<button type="button" className="finance-inline-link" onClick={() => openAdvanceProject(selectedAdvanceId)}>Retry</button></div>}
               {!advanceDetailLoading && !advanceDetailError && detail && (
                 <div className="advance-detail-stack">
+                  <div><Link className="finance-primary-button" to={`/finance/client-advances?project=${selectedAdvanceId}`}>Open Client Advance Payments</Link></div>
                   <div className="sr-facts">
                     <div><span>Project Value</span><strong>{displayAdvanceAmount(detail.project_value)}</strong></div><div><span>Advance Expected</span><strong>{displayAdvanceAmount(detail.advance_amount)}</strong></div><div><span>Advance Received</span><strong>{displayAdvanceAmount(detail.received_amount)}</strong></div><div><span>Advance Pending</span><strong>{displayAdvanceAmount(detail.pending_amount)}</strong></div>
                     <div><span>Expected Date</span><strong>{detail.expected_date || '—'}</strong></div><div><span>Final Date</span><strong>{detail.final_date || '—'}</strong></div><div><span>BD Person</span><strong>{detail.bd_person || '—'}</strong></div><div><span>Project Manager</span><strong>{detail.project_manager || '—'}</strong></div>
@@ -1677,11 +1684,11 @@ export function FinanceCommandCenter() {
                           <tr key={row.invoice_id}>
                             <td>{row.invoice_number}</td>
                             <td><span className="advance-status" data-status={row.status}>{titleCase(row.status)}</span></td>
-                            <td>{displayAdvanceAmount(row.invoice_total)}</td>
-                            <td>{displayAdvanceAmount(row.cash_payments)}</td>
-                            <td>{displayAdvanceAmount(row.advance_applied)}</td>
-                            <td>{displayAdvanceAmount(row.settled_total)}</td>
-                            <td>{displayAdvanceAmount(row.balance)}</td>
+                            <td>{row.invoice_total == null || !advanceAmountsVisible ? "—" : money(row.invoice_total, row.currency)}</td>
+                            <td>{row.cash_payments == null || !advanceAmountsVisible ? "—" : money(row.cash_payments, row.currency)}</td>
+                            <td>{row.advance_applied == null || !advanceAmountsVisible ? "—" : money(row.advance_applied, row.currency)}</td>
+                            <td>{row.settled_total == null || !advanceAmountsVisible ? "—" : money(row.settled_total, row.currency)}</td>
+                            <td>{row.balance == null || !advanceAmountsVisible ? "—" : money(row.balance, row.currency)}</td>
                           </tr>
                         ))}
                       </tbody></table></div>
@@ -1695,7 +1702,7 @@ export function FinanceCommandCenter() {
                     <div className="sr-panel-heading"><div><span>COLLECTION FOLLOW-UPS</span><h3>Follow-up History</h3></div><strong>{detail.followups.length}</strong></div>
                     {!detail.financial_amounts_visible ? <div className="sr-empty compact">Follow-up details are restricted for your role.</div> : detail.followups.length === 0 ? <div className="sr-empty compact">No follow-ups recorded.</div> : <div className="finance-timeline">{detail.followups.map(row => <div className="finance-timeline-item" key={row.id}><strong>{titleCase(row.communication_type)} · {row.contact_person}</strong><span>{row.followup_date}{row.next_followup_date ? ` · next ${row.next_followup_date}` : ''}</span><p>{row.remarks}</p></div>)}</div>}
                   </section>
-                  {canRecordAdvanceMoney && (
+                  {canRecordAdvanceMoney && detail.advance_required && (
                     <section className="advance-detail-section" data-layer="finance-action">
                       <div className="sr-panel-heading"><div><span>FINANCE ACTION</span><h3>Record Advance Received</h3><p>Money received against the agreed advance terms. Only Finance can record it.</p></div></div>
                       {advanceRecordError && <div className="finance-error">{advanceRecordError}</div>}
@@ -1720,15 +1727,15 @@ export function FinanceCommandCenter() {
                       <div className="advance-action-grid">
                         <label><span>Invoice *</span><select value={advanceApplyForm.invoice_id} onChange={e => setAdvanceApplyForm({ ...advanceApplyForm, invoice_id: e.target.value })}>
                           <option value="">Select invoice</option>
-                          {collection.invoices.map(row => <option key={row.invoice_id} value={row.invoice_id}>{row.invoice_number} · {displayAdvanceAmount(row.invoice_total)} · balance {displayAdvanceAmount(row.balance)}</option>)}
+                          {collection.invoices.filter(row => Number(row.max_advance_inr ?? 0) > 0).map(row => <option key={row.invoice_id} value={row.invoice_id}>{row.invoice_number} · {row.balance == null ? "—" : money(row.balance, row.currency)} balance</option>)}
                         </select></label>
-                        <label><span>Amount to Apply *</span><input type="number" min="0.01" step="0.01" value={advanceApplyForm.amount} onChange={e => setAdvanceApplyForm({ ...advanceApplyForm, amount: e.target.value })}/></label>
+                        <label><span>Amount to Apply (INR) *</span><input type="number" min="0.01" step="0.01" value={advanceApplyForm.amount} onChange={e => setAdvanceApplyForm({ ...advanceApplyForm, amount: e.target.value })}/></label>
                       </div>
                       <div className="cw-readout">
                         <span>Available Advance</span><b>{displayAdvanceAmount(collection.advance_unapplied_inr)}</b>
-                        {applyPreview && <><span>Invoice Value</span><b>{displayAdvanceAmount(applyPreview.invoiceTotal)}</b><span>Resulting Balance</span><b>{displayAdvanceAmount(applyPreview.resultingBalance)}</b></>}
+                        {applyPreview && applyTarget && <><span>Invoice Value</span><b>{applyTarget.invoice_total == null ? "—" : money(applyTarget.invoice_total, applyTarget.currency)}</b><span>Resulting Balance{applyPreview.isEstimate ? ' (estimated INR equivalent)' : ' (INR)'}</span><b>{displayAdvanceAmount(applyPreview.resultingBalanceInr)}</b><span>Advance remaining after application</span><b>{displayAdvanceAmount(applyPreview.remainingAdvanceInr)}</b></>}
                       </div>
-                      <button type="button" className="operations-button" disabled={advanceApplyBusy} onClick={() => void submitApplyAdvance(selectedAdvanceId)}>{advanceApplyBusy ? 'Applying...' : 'Apply Advance to Invoice'}</button>
+                      <button type="button" className="operations-button" disabled={advanceApplyBusy || !applyPreview} onClick={() => void submitApplyAdvance(selectedAdvanceId)}>{advanceApplyBusy ? 'Applying...' : 'Apply Advance to Invoice'}</button>
                     </section>
                   )}
                   <section className="advance-detail-section">

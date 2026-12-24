@@ -895,7 +895,7 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
                     <button className="operations-button secondary" onClick={() => setEditInvoiceId(null)}>Cancel</button>
                   </div>
                   <div className="operations-note">
-                    Financial fields are refused by the backend once a payment or Bad Debt case exists;
+                    Financial fields are refused by the backend once a payment, applied advance or Bad Debt case exists;
                     the invoice number and record are never duplicated. A material change to a signed
                     invoice clears its signature (re-sign afterwards).
                   </div>
@@ -1010,10 +1010,10 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
           <section className="invoice-erp-settlement" aria-label="ERP settlement summary">
             <header><span>Settlement Summary (ERP only)</span><strong>Not printed on the tax invoice</strong></header>
             <div>
-              <div><span>Advance Applied</span><strong>{formatMoney(preview.settlement.advance_applied)}</strong></div>
-              <div><span>Cash Received</span><strong>{formatMoney(preview.settlement.cash_received)}</strong></div>
-              <div><span>Total Settled</span><strong>{formatMoney(preview.settlement.total_settled)}</strong></div>
-              <div><span>Outstanding</span><strong>{formatMoney(preview.settlement.outstanding)}</strong></div>
+              <div><span>Advance Applied</span><strong>{formatMoney(preview.settlement.advance_applied, preview.totals.currency)}</strong></div>
+              <div><span>Cash Received</span><strong>{formatMoney(preview.settlement.cash_received, preview.totals.currency)}</strong></div>
+              <div><span>Total Settled</span><strong>{formatMoney(preview.settlement.total_settled, preview.totals.currency)}</strong></div>
+              <div><span>Outstanding</span><strong>{formatMoney(preview.settlement.outstanding, preview.totals.currency)}</strong></div>
               <div><span>Payment Status</span><strong><span className="advance-status" data-status={preview.settlement.status}>{preview.settlement.status}</span></strong></div>
             </div>
           </section>

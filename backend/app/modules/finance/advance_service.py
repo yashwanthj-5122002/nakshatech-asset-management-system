@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.departments import department_label, is_technical_pm_role, normalize_department_code_or_default
@@ -16,6 +16,7 @@ from app.modules.finance.advance import (
     ADVANCE_STATUS_LABELS,
     ADVANCE_STATUSES,
     ClientAdvanceFollowUp,
+    ClientAdvanceInvoiceAllocation,
     ClientAdvanceStatusHistory,
     ClientAdvanceTransaction,
 )
@@ -48,6 +49,7 @@ class AdvanceContext:
     histories: dict[int, list[ClientAdvanceStatusHistory]]
     invoices: dict[int, list[ProjectInvoice]]
     users: dict[int, User]
+    additional_allocations: dict[int, list[ClientAdvanceInvoiceAllocation]] = field(default_factory=dict)
 
 
 def _decimal(value: object | None) -> Decimal:
@@ -56,6 +58,30 @@ def _decimal(value: object | None) -> Decimal:
 
 def _money(value: object | None) -> float:
     return float(_decimal(value).quantize(_MONEY_QUANT, rounding=ROUND_HALF_UP))
+
+
+
+def additional_allocations_for_receipts(
+    db: Session, receipt_ids: list[int],
+) -> dict[int, list[ClientAdvanceInvoiceAllocation]]:
+    result: dict[int, list[ClientAdvanceInvoiceAllocation]] = defaultdict(list)
+    if not receipt_ids or not inspect(db.connection()).has_table(ClientAdvanceInvoiceAllocation.__tablename__):
+        return result
+    for allocation in db.scalars(
+        select(ClientAdvanceInvoiceAllocation)
+        .where(ClientAdvanceInvoiceAllocation.transaction_id.in_(receipt_ids))
+        .order_by(ClientAdvanceInvoiceAllocation.id)
+    ).all():
+        result[allocation.transaction_id].append(allocation)
+    return result
+
+
+def receipt_adjusted_inr(
+    row: ClientAdvanceTransaction, additional: list[ClientAdvanceInvoiceAllocation],
+) -> Decimal:
+    return _decimal(row.adjusted_amount_inr) + sum(
+        (_decimal(item.amount_inr) for item in additional), Decimal("0")
+    )
 
 
 def _date_iso(value: date | None) -> str | None:
@@ -317,7 +343,10 @@ def _load_context(
         for row in db.scalars(select(User).where(User.id.in_(user_ids))).all()
     } if user_ids else {}
 
-    return AdvanceContext(projects, workflows, revisions, transactions, followups, histories, invoices, users)
+    additional = additional_allocations_for_receipts(
+        db, [row.id for rows in transactions.values() for row in rows]
+    )
+    return AdvanceContext(projects, workflows, revisions, transactions, followups, histories, invoices, users, additional)
 
 
 def _snapshot(context: AdvanceContext, project: FinanceProject, *, as_of: date | None = None) -> dict:
@@ -326,7 +355,7 @@ def _snapshot(context: AdvanceContext, project: FinanceProject, *, as_of: date |
     active_transactions = [row for row in context.transactions.get(project.id, []) if not row.is_reversed]
     expected_inr = _expected_inr(revision)
     received_inr = sum((_transaction_inr(row, revision) for row in active_transactions), Decimal("0"))
-    adjusted_inr = sum((_decimal(row.adjusted_amount_inr) for row in active_transactions), Decimal("0"))
+    adjusted_inr = sum((receipt_adjusted_inr(row, context.additional_allocations.get(row.id, [])) for row in active_transactions), Decimal("0"))
     pending_inr = max(expected_inr - received_inr, Decimal("0"))
     terms_exist = _terms_exist(revision)
     required = _advance_required(revision)
@@ -351,6 +380,9 @@ def _snapshot(context: AdvanceContext, project: FinanceProject, *, as_of: date |
     return {
         "project_id": project.id,
         "project_name": project.project_name,
+        "workflow_status": workflow.status if workflow else None,
+        "operational_completion_date": _date_iso(workflow.completion_date) if workflow else None,
+        "finance_closed_at": workflow.finance_closed_at.isoformat() if workflow and workflow.finance_closed_at else None,
         "client": project.client.client_name if project.client else project.client_name,
         "department": department_label(department_code),
         "department_code": department_code,
@@ -367,6 +399,13 @@ def _snapshot(context: AdvanceContext, project: FinanceProject, *, as_of: date |
         "final_date": _date_iso(revision.final_advance_date if revision else None),
         "status": status_key,
         "status_label": ADVANCE_STATUS_LABELS[status_key],
+        "collection_due_status": (
+            "not_required" if not required else
+            "received" if expected_inr > 0 and pending_inr == 0 else
+            "overdue" if pending_inr > 0 and revision and revision.final_advance_date and (as_of or date.today()) > revision.final_advance_date else
+            "partial_received" if received_inr > 0 else
+            "pending" if pending_inr > 0 and revision and revision.expected_advance_date and (as_of or date.today()) >= revision.expected_advance_date else "requested"
+        ),
         "financial_amounts_visible": True,
     }
 
@@ -459,7 +498,11 @@ def advance_alert_rows(
     return access, rows
 
 
-def _transaction_payload(row: ClientAdvanceTransaction, users: dict[int, User]) -> dict:
+def _transaction_payload(
+    row: ClientAdvanceTransaction, users: dict[int, User],
+    additional: list[ClientAdvanceInvoiceAllocation] | None = None,
+) -> dict:
+    additional = additional or []
     recorder = users.get(row.recorded_by_id) if row.recorded_by_id else None
     verifier = users.get(row.verified_by) if row.verified_by else None
     return {
@@ -473,7 +516,14 @@ def _transaction_payload(row: ClientAdvanceTransaction, users: dict[int, User]) 
         "reference_number": row.reference_number,
         "bank_reference": row.bank_reference,
         "attachment": row.attachment,
-        "adjusted_amount_inr": _money(row.adjusted_amount_inr),
+        "adjusted_amount_inr": _money(receipt_adjusted_inr(row, additional)),
+        "allocations": (
+            ([{"invoice_id": row.adjusted_invoice_id, "amount_inr": _money(row.adjusted_amount_inr),
+               "created_at": row.adjusted_at.isoformat() if row.adjusted_at else None}]
+             if row.adjusted_invoice_id is not None else [])
+            + [{"invoice_id": item.invoice_id, "amount_inr": _money(item.amount_inr),
+                "created_at": item.created_at.isoformat()} for item in additional]
+        ),
         "adjusted_invoice_id": row.adjusted_invoice_id,
         "recorded_by": recorder.full_name if recorder else None,
         "verified_by": verifier.full_name if verifier else None,
@@ -546,7 +596,7 @@ def _advance_detail_for_access(
     return {
         **snapshot,
         "payment_terms": revision.payment_terms if revision else None,
-        "transactions": [_transaction_payload(row, context.users) for row in context.transactions.get(project.id, [])],
+        "transactions": [_transaction_payload(row, context.users, context.additional_allocations.get(row.id, [])) for row in context.transactions.get(project.id, [])],
         "followups": [_followup_payload(row, context.users) for row in context.followups.get(project.id, [])],
         "status_history": [_history_payload(row, context.users) for row in context.histories.get(project.id, [])],
     }
@@ -588,9 +638,15 @@ def _writable_project_context(
     access = resolve_advance_access(db, user=user, effective_role=effective_role)
     if not access.can_write:
         raise PermissionError("Only Finance may change Client Advance Payment records")
+    # Serializes advance ledger writes at project level (PostgreSQL).
+    db.flush()
+    db.scalar(select(FinanceProject.id).where(FinanceProject.id == project_id).with_for_update())
     context = _load_context(db, access=access, project_id=project_id, include_details=True)
     if not context.projects:
         raise LookupError("Project not found")
+    workflow = context.workflows.get(project_id)
+    if workflow is not None:
+        db.refresh(workflow)
     return access, context, context.projects[0]
 
 
@@ -629,6 +685,9 @@ def record_advance_transaction(
         db, project_id=project_id, user=actor, effective_role=effective_role
     )
     revision = context.revisions.get(project.id)
+    workflow = context.workflows.get(project.id)
+    if workflow is not None and workflow.finance_closed_at is not None:
+        raise ValueError("This project is financially closed; use Billing for any authorized recovery")
     if revision is None or not _advance_required(revision):
         raise ValueError("Client advance terms are not configured for this project")
     before = _snapshot(context, project)
@@ -640,6 +699,17 @@ def record_advance_transaction(
     else:
         raise ValueError("No locked project FX rate is available for this advance currency")
     amount_inr = (payload.amount * fx_rate).quantize(_MONEY_QUANT, rounding=ROUND_HALF_UP)
+    # A repeated receipt with the same reference and exact payment facts is likely
+    # a double submission. Do not count it twice; Finance can review the history.
+    for existing in context.transactions.get(project.id, []):
+        same_reference = (
+            bool(payload.bank_reference and payload.bank_reference == existing.bank_reference)
+            or bool(payload.reference_number and payload.reference_number == existing.reference_number)
+        )
+        if (not existing.is_reversed and same_reference
+                and existing.payment_date == payload.payment_date
+                and existing.currency == currency and _decimal(existing.amount) == payload.amount):
+            raise ValueError("A matching advance receipt already exists. Review Payment History before recording another.")
     sequence = int(db.scalar(
         select(func.coalesce(func.max(ClientAdvanceTransaction.sequence), 0))
         .where(ClientAdvanceTransaction.project_id == project.id)

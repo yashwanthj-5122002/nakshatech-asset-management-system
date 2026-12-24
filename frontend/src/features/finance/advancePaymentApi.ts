@@ -26,6 +26,10 @@ export interface AdvanceSummary {
 export interface AdvanceProject {
   project_id: number
   project_name: string
+  workflow_status?: string | null
+  operational_completion_date?: string | null
+  finance_closed_at?: string | null
+  collection_due_status?: AdvanceStatus
   client: string | null
   department: string
   department_code: string
@@ -58,6 +62,7 @@ export interface AdvanceTransaction {
   attachment: string | null
   adjusted_amount_inr: number
   adjusted_invoice_id: number | null
+  allocations?: { invoice_id: number; amount_inr: number; created_at: string | null }[]
   recorded_by: string | null
   verified_by: string | null
   is_reversed: boolean
@@ -153,6 +158,9 @@ export interface AdvanceCollectionInvoice {
   advance_applied: number | null
   settled_total: number | null
   balance: number | null
+  approved_bad_debt?: number | null
+  collectible_balance?: number | null
+  max_advance_inr?: number | null
 }
 
 /**
@@ -176,6 +184,8 @@ export interface AdvanceCollection {
   invoice_cash_payments_inr: number | null
   total_collected_inr: number | null
   remaining_project_balance_inr: number | null
+  approved_bad_debt_inr?: number | null
+  collectible_invoiced_inr?: number | null
   collection_status: string
   invoice_status: string
   invoice_count: number
@@ -212,7 +222,7 @@ export function getAdvanceCollection(projectId: number) {
 
 /**
  * Settle an invoice with money already received as a client advance. The allocation is
- * stored on the existing advance receipts, so no duplicate invoice payment is created.
+ * stored in the advance allocation ledger, so no duplicate invoice payment is created.
  */
 export function applyAdvanceToInvoice(projectId: number, payload: { invoice_id: number; amount: number; remarks?: string }) {
   return apiFetch<AdvanceApplyToInvoiceResponse>(`/finance/advance-payments/${projectId}/apply-to-invoice`, {
@@ -227,5 +237,15 @@ export function applyAdvanceToInvoice(projectId: number, payload: { invoice_id: 
 export function refreshAdvanceNotifications() {
   return apiFetch<AdvanceNotificationsRefreshResponse>('/finance/advance-payments/refresh-notifications', {
     method: 'POST',
+  })
+}
+
+
+export function recordAdvanceFollowUp(projectId: number, payload: {
+  contact_person: string; communication_type: string; remarks: string; next_followup_date?: string | null
+}) {
+  return apiFetch<AdvanceFollowUp>(`/finance/advance-payments/${projectId}/followups`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   })
 }

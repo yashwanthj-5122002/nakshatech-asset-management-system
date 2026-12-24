@@ -42,8 +42,8 @@ class ClientAdvanceTransactionCreate(BaseModel):
 class ClientAdvanceApplyToInvoice(BaseModel):
     """Settle an invoice with money already received as a client advance.
 
-    The amount is written back onto the existing client-advance receipt rows
-    (``adjusted_invoice_id`` / ``adjusted_amount_inr`` / ``adjusted_at``). No
+    The amount consumes existing client-advance receipts through the legacy first
+    allocation fields and subsequent linked allocation rows. No
     duplicate invoice payment and no invoice face-value change is ever created.
     """
 
