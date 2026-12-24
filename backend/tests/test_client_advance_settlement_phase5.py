@@ -380,7 +380,7 @@ def test_apply_advance_guards_and_role_permissions():
         project, bd, finance = _setup(db, "GUARD")
         project_id = project.id
         _receive(db, project_id=project_id, amount=Decimal("200000"), finance=finance, reference="G1")
-        invoice = _invoice(db, project=project, finance=finance, number="INV-P5-GUARD", amount=Decimal("300000"))
+        invoice = _invoice(db, project=project, finance=finance, number="INV-P5-GUARD", amount=Decimal("150000"))
         db.commit()
         invoice_id = invoice.id
 
@@ -401,18 +401,25 @@ def test_apply_advance_guards_and_role_permissions():
                 actor=finance, effective_role="finance",
             )
         db.rollback()
-        # amount > invoice outstanding (only 1,00,000 free after the 2,00,000 advance)
+        # An initial 1,00,000 allocation leaves a 50,000 invoice balance and
+        # 1,00,000 available advance. A second allocation is allowed, but cannot
+        # exceed the actual invoice balance even if sufficient advance remains.
         apply_advance_to_invoice(
             db, project_id=project_id, invoice_id=invoice_id, amount_inr=Decimal("100000"),
             actor=finance, effective_role="finance",
         )
         db.commit()
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="outstanding invoice balance"):
             apply_advance_to_invoice(
-                db, project_id=project_id, invoice_id=invoice_id, amount_inr=Decimal("50000"),
+                db, project_id=project_id, invoice_id=invoice_id, amount_inr=Decimal("50000.01"),
                 actor=finance, effective_role="finance",
             )
         db.rollback()
+        assert available_unapplied_advance(db, project_id=project_id) == Decimal("100000")
+        assert advance_applied_by_invoice(db, [invoice_id])[invoice_id] == Decimal("100000")
+        guard_state = _collection(db, project_id=project_id, bd=bd)
+        assert guard_state["invoices"][0]["balance"] == Decimal("50000")
+        assert guard_state["total_collected_inr"] == Decimal("200000")
         # a closed invoice can never take more advance
         closed = _reload()
         closed.status = "INVOICE_CLOSED"

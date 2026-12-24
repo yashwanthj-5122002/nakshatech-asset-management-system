@@ -9,6 +9,7 @@ import {
   getAdvanceProjects, recordAdvanceFollowUp, recordAdvanceTransaction,
   type AdvanceCollection, type AdvanceProject, type AdvanceProjectDetail,
 } from '../advancePaymentApi'
+import { previewAdvanceSettlement } from '../advanceSettlementPreview'
 import '../finance-expenses.css'
 import './client-advance-payments.css'
 
@@ -152,6 +153,7 @@ export function ClientAdvancePaymentsPage() {
   const eligible = collection?.invoices.filter(row => numeric(row.max_advance_inr) > 0) || []
   const invoice = eligible.find(row => String(row.invoice_id) === apply.invoice_id)
   const maxApply = Math.min(numeric(invoice?.max_advance_inr), numeric(collection?.advance_unapplied_inr))
+  const applyPreview = previewAdvanceSettlement(invoice, apply.amount, collection?.advance_unapplied_inr)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -161,7 +163,7 @@ export function ClientAdvancePaymentsPage() {
     if (action === 'receipt' && (!positive(receipt.amount) || !receipt.payment_date || receipt.payment_date > indiaDateInput() || !(receipt.reference_number.trim() || receipt.bank_reference.trim()))) {
       setActionError('Enter a positive amount, a valid payment date and at least one payment reference.'); return
     }
-    if (action === 'apply' && (!invoice || !positive(apply.amount) || Number(apply.amount) > maxApply)) {
+    if (action === 'apply' && !applyPreview) {
       setActionError('Select an eligible invoice and enter an amount within the available limit.'); return
     }
     if (action === 'followup' && (followup.contact_person.trim().length < 2 || followup.remarks.trim().length < 2)) {
@@ -259,6 +261,7 @@ export function ClientAdvancePaymentsPage() {
               <label><span>Amount to apply (INR) *</span><input required type="number" min="0.01" step="0.01" max={maxApply} value={apply.amount} onChange={e => setApply({...apply, amount:e.target.value})}/></label>
               <p className="cap-full">Available: <strong>{money(collection?.advance_unapplied_inr)}</strong> · Maximum for this invoice: <strong>{money(maxApply)}</strong></p>
               <button className="finance-secondary-button" type="button" disabled={!invoice || maxApply <= 0} onClick={() => setApply({...apply, amount:maxApply.toFixed(2)})}>Use maximum</button>
+              {applyPreview && <p className="cap-full" role="status">Resulting Balance{applyPreview.isEstimate ? ' (estimated INR equivalent)' : ' (INR)'}: <strong>{money(applyPreview.resultingBalanceInr)}</strong> · Advance remaining: <strong>{money(applyPreview.remainingAdvanceInr)}</strong></p>}
               <p className="cap-full cap-muted">Only previously received money is applied. The invoice face value and actual cash collected do not change.</p>
             </div>}
             {action === 'followup' && <div className="cap-form-grid">
@@ -268,7 +271,7 @@ export function ClientAdvancePaymentsPage() {
               <label className="cap-full"><span>Notes *</span><textarea required minLength={2} maxLength={5000} rows={3} value={followup.remarks} onChange={e => setFollowup({...followup,remarks:e.target.value})}/></label>
             </div>}
           </fieldset>
-          <div className="finance-toolbar-actions"><button className="finance-primary-button" type="submit" disabled={busy || detailLoading || !!detailError}>{busy ? 'Saving…' : action === 'receipt' ? 'Save receipt' : action === 'apply' ? 'Confirm application' : 'Save follow-up'}</button><button className="finance-secondary-button" type="button" disabled={busy} onClick={() => chooseAction(null)}>Cancel</button></div>
+          <div className="finance-toolbar-actions"><button className="finance-primary-button" type="submit" disabled={busy || detailLoading || !!detailError || (action === 'apply' && !applyPreview)}>{busy ? 'Saving…' : action === 'receipt' ? 'Save receipt' : action === 'apply' ? 'Confirm application' : 'Save follow-up'}</button><button className="finance-secondary-button" type="button" disabled={busy} onClick={() => chooseAction(null)}>Cancel</button></div>
         </form>}
       </section>}
       {collectionError && <div className="cap-error" role="alert">Invoice and project collection data could not be loaded: {collectionError} <button className="finance-secondary-button" onClick={() => void refreshDetail(selected)}>Retry</button></div>}
