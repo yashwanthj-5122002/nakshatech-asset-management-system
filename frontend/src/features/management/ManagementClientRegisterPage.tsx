@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { DashboardHeader } from '../../components/DashboardHeader'
 import { DepartmentChangeDialog } from '../operations/components/DepartmentChangeDialog'
-import { apiFetch } from '../../lib/api'
+import { apiFetch, apiFetchConfirmDuplicate, DuplicateDeniedError } from '../../lib/api'
 import '../operations/operations.css'
 import './management-project-tracking.css'
 import { CountrySelect } from './CountrySelect'
@@ -76,14 +76,18 @@ const emptyForm: ClientForm = {
 }
 
 const endpoint = '/management/client-register'
-// Time is shown as minutes under an hour (14 min), else hours and minutes (1 hr 10 min); "—" when no time was recorded.
+// Time shown as "10 sec", "1 min 20 sec", "1 hr 2 min 10 sec"; "—" when no time was recorded.
 const fmtTime = (seconds?: number | null) => {
   if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
-  const mins = Math.round(Number(seconds) / 60)
-  if (mins < 60) return `${mins} min`
-  const hrs = Math.floor(mins / 60)
-  const rest = mins % 60
-  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+  const total = Math.max(0, Math.round(Number(seconds)))
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const parts: string[] = []
+  if (hrs) parts.push(`${hrs} hr`)
+  if (mins) parts.push(`${mins} min`)
+  if (secs || !parts.length) parts.push(`${secs} sec`)
+  return parts.join(' ')
 }
 type StageKey = 'production' | 'qc' | 'qa' | 'delivery'
 type Stage = { completed: number; total: number; percent: number; in_progress: number }
@@ -503,16 +507,17 @@ export function ManagementClientRegisterPage() {
           ? { assigned_bd_user_id: Number(assignedBdId) }
           : {}),
       }
-      const saved = await apiFetch<Client>(editingId === null ? endpoint : `${endpoint}/${editingId}`, {
-        method: editingId === null ? 'POST' : 'PUT', body: JSON.stringify(payload),
-      })
+      const request = { method: editingId === null ? 'POST' : 'PUT', body: JSON.stringify(payload) }
+      const saved = editingId === null
+        ? await apiFetchConfirmDuplicate<Client>(endpoint, request)
+        : await apiFetch<Client>(`${endpoint}/${editingId}`, request)
       setShowForm(false)
       setEditingId(null)
       setSelectedId(saved.id)
       setNotice(`Client ${saved.client_code} ${editingId === null ? 'registered' : 'updated'} successfully.`)
       await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save client')
+      if (!(err instanceof DuplicateDeniedError)) setError(err instanceof Error ? err.message : 'Unable to save client')
     } finally {
       setBusy(false)
     }

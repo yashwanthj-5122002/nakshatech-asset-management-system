@@ -270,6 +270,12 @@ def workflow_create_client(
     auth: CurrentAuth = Depends(get_current_auth),
 ):
     _roles(auth, BD_ROLE)
+    from app.core.duplicate_check import enforce_new_record_rules
+    enforce_new_record_rules(
+        db, company_name=payload.client_name,
+        emails=[payload.client_email, payload.contact_person_email],
+        confirmed=payload.confirm_company_duplicate,
+    )
     try:
         client = create_bd_client(db, actor=auth.user, payload=payload)
         _audit(request, db, auth, "WORKFLOW_BD_CLIENT_CREATED", "finance_client", client.id, {"client_code": client.client_code})

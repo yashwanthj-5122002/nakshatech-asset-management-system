@@ -119,6 +119,8 @@ class FinanceClientBaseRequest(BaseModel):
 
 class FinanceClientCreateRequest(FinanceClientBaseRequest):
     client_code: str = Field(min_length=2, max_length=32)
+    # Set by the UI after the user accepts the "same company name already exists" warning.
+    confirm_company_duplicate: bool = False
 
     @field_validator("client_code", mode="before")
     @classmethod

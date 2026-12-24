@@ -118,7 +118,7 @@ const navItems: NavItem[] = [
  { to: '/hrms/hr', label: 'HR Leave & Attendance Dashboard', icon: CalendarCheck2, roles: ['hr', 'admin'], group: 'hr' },
   // NAKSHA_ORG_POLICIES_NAV
   { to: '/organisation-policies', label: 'Organisation Policies', icon: FileCheck2, roles: ['hr', 'employee'], group: 'hr' },
-  { to: '/support', label: 'Support Dashboard', icon: LifeBuoy, roles: ['employee'], group: 'support' },
+  { to: '/support', label: 'My Dashboard', icon: LifeBuoy, roles: ['employee'], group: 'support' },
   { to: '/support/new', label: 'Raise New Ticket', icon: MessageSquarePlus, roles: ['employee'], group: 'support' },
   { to: '/expenses/new', label: 'New Project Expense', icon: FileCheck2, roles: ['employee'], group: 'support' },
   { to: '/expenses', label: 'My Expense Claims', icon: ShoppingCart, roles: ['employee'], group: 'support' },

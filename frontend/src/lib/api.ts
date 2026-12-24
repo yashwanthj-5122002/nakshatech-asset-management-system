@@ -149,6 +149,33 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   return response.json() as Promise<T>
 }
 
+/**
+ * POST/PUT that creates a client or prospect. If the server answers "Duplicate company: ..."
+ * the user is asked to Allow (OK) or Deny (Cancel); Allow resends with confirm_company_duplicate.
+ * `patch` lets nested payloads (e.g. { client: {...} }) carry the flag. A duplicate e-mail is a hard
+ * error and is thrown as usual. Deny throws a DuplicateDeniedError so callers can simply stop.
+ */
+export class DuplicateDeniedError extends Error {
+  constructor() { super('Cancelled: a company with this name already exists.') }
+}
+
+export async function apiFetchConfirmDuplicate<T>(
+  path: string,
+  options: RequestInit,
+  withConfirm: (body: Record<string, unknown>) => Record<string, unknown> = body => ({ ...body, confirm_company_duplicate: true }),
+): Promise<T> {
+  try {
+    return await apiFetch<T>(path, options)
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409 || !error.message.startsWith('Duplicate company:')) throw error
+    if (!window.confirm(`${error.message.replace('Duplicate company: ', '')}\n\nPress OK to Allow and create it anyway, or Cancel to Deny.`)) {
+      throw new DuplicateDeniedError()
+    }
+    const body = JSON.parse(String(options.body ?? '{}')) as Record<string, unknown>
+    return apiFetch<T>(path, { ...options, body: JSON.stringify(withConfirm(body)) })
+  }
+}
+
 export async function apiBlob(path: string): Promise<Blob> {
   const token = getToken()
   const response = await fetch(`${API_BASE}${path}`, {

@@ -9,7 +9,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, func, text
 from sqlalchemy.exc import IntegrityError
 import re
@@ -34,9 +34,26 @@ class ProspectInput(BaseModel):
     contact_email: str | None = Field(default=None, max_length=255)
     contact_phone: str | None = Field(default=None, max_length=80)
     source: LeadSource = "other"
+    source_other: str | None = Field(default=None, max_length=100)
     service_interest: str | None = Field(default=None, max_length=255)
     notes: str | None = Field(default=None, max_length=4000)
     next_followup_date: date | None = None
+
+    @field_validator("next_followup_date")
+    @classmethod
+    def _followup_not_past(cls, value: date | None) -> date | None:
+        # One day of slack so users in timezones ahead of the server are not rejected.
+        if value is not None and value < datetime.now(timezone.utc).date() - timedelta(days=1):
+            raise ValueError("Follow-up date cannot be in the past")
+        return value
+
+    @field_validator("contact_phone")
+    @classmethod
+    def _phone_ten_digits(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        if value and not (value.isascii() and value.isdigit() and len(value) == 10):
+            raise ValueError("Phone number must be exactly 10 digits")
+        return value or None
 
 
 class ProspectUpdate(BaseModel):
@@ -48,6 +65,7 @@ class ProspectUpdate(BaseModel):
     contact_email: str | None = Field(default=None, max_length=255)
     contact_phone: str | None = Field(default=None, max_length=80)
     source: LeadSource | None = None
+    source_other: str | None = Field(default=None, max_length=100)
     service_interest: str | None = Field(default=None, max_length=255)
     notes: str | None = Field(default=None, max_length=4000)
     next_followup_date: date | None = None
@@ -60,6 +78,13 @@ class ActivityInput(BaseModel):
     custom_response: str | None = Field(default=None, max_length=100)
     remarks: str | None = Field(default=None, max_length=4000)
     next_followup_date: date | None = None
+
+    @field_validator("next_followup_date")
+    @classmethod
+    def _followup_not_past(cls, value: date | None) -> date | None:
+        if value is not None and value < datetime.now(timezone.utc).date() - timedelta(days=1):
+            raise ValueError("Follow-up date cannot be in the past")
+        return value
 
 
 def _employee(auth: CurrentAuth = Depends(get_current_auth)) -> int:
@@ -81,11 +106,21 @@ def _own(db: Session, owner_id: int, prospect_id: int, *, lock: bool = False) ->
     return prospect
 
 
+def _clean_source_other(source: str | None, text: str | None) -> str | None:
+    """Lead source "Other" requires a typed description; any other source clears it."""
+    if source != "other":
+        return None
+    cleaned = (text or "").strip()
+    if not cleaned:
+        raise HTTPException(422, "Describe the lead source when Other is selected.")
+    return cleaned
+
+
 def _as_prospect(row: BdEmployeeProspect) -> dict:
     return {
         "id": row.id, "company_name": row.company_name,
         "contact_person": row.contact_person, "contact_email": row.contact_email,
-        "contact_phone": row.contact_phone, "source": row.source,
+        "contact_phone": row.contact_phone, "source": row.source, "source_other": row.source_other,
         "service_interest": row.service_interest, "status": row.status,
         "custom_response": row.custom_response,
         "notes": row.notes, "next_followup_date": row.next_followup_date,
@@ -228,6 +263,15 @@ def _validate_prospect_contact(db: Session, email: str | None, company: str,
     if not confirmed and (current is None or _company_key(company) != _company_key(current.company_name)):
         if any(_company_key(row.company_name) == _company_key(company) for row in db.execute(stmt)):
             raise HTTPException(409, "Duplicate company: this company is already registered. Continue only if this is a different contact.")
+    # Also compare against registered clients (BD, BD Manager, Management and Finance).
+    email_changed = bool(key) and (current is None or key != _email_key(current.contact_email))
+    name_changed = current is None or _company_key(company) != _company_key(current.company_name)
+    if email_changed or name_changed:
+        from app.core.duplicate_check import enforce_new_record_rules
+        enforce_new_record_rules(
+            db, company_name=company if name_changed else "", emails=[key] if email_changed else [],
+            confirmed=confirmed, check_prospects=False,
+        )
 
 
 def _commit_prospect(db: Session) -> None:
@@ -250,11 +294,35 @@ def create_prospect(
     _validate_prospect_contact(db, payload.contact_email, payload.company_name, payload.confirm_company_duplicate)
     values = payload.model_dump(exclude={"confirm_company_duplicate"})
     values["contact_email"] = _email_key(payload.contact_email)
+    values["source_other"] = _clean_source_other(payload.source, payload.source_other)
     record = BdEmployeeProspect(owner_user_id=owner_id, **values)
     db.add(record)
     _commit_prospect(db)
     db.refresh(record)
     return _as_prospect(record)
+
+
+@router.delete("/prospects/{prospect_id}")
+def delete_prospect(
+    prospect_id: int, db: Session = Depends(get_db), owner_id: int = Depends(_employee),
+) -> dict:
+    """Permanently delete the employee's own prospect and its contact history.
+
+    Prospects that already became (or were handed off as) an official client are kept.
+    """
+    from app.modules.bd_employee.handoff_models import BdClientHandoff
+    _lock_prospect_registration(db)
+    record = _own(db, owner_id, prospect_id, lock=True)
+    if db.get(BdEmployeeProspectClientLink, record.id) is not None:
+        raise HTTPException(409, "This prospect is already converted to a client and cannot be deleted")
+    if db.scalar(select(BdClientHandoff.id).where(BdClientHandoff.prospect_id == record.id).limit(1)) is not None:
+        raise HTTPException(409, "This prospect has a client registration request and cannot be deleted")
+    for activity in db.scalars(select(BdEmployeeContactActivity).where(
+            BdEmployeeContactActivity.prospect_id == record.id)).all():
+        db.delete(activity)
+    db.delete(record)
+    _commit_prospect(db)
+    return {"deleted": True, "id": prospect_id}
 
 
 @router.patch("/prospects/{prospect_id}")
@@ -278,6 +346,9 @@ def update_prospect(
             raise HTTPException(422, "Log a custom contact response to select Other.")
         if values["status"] != "other":
             record.custom_response = None
+    if "source" in values or "source_other" in values:
+        values["source_other"] = _clean_source_other(
+            values.get("source", record.source), values.get("source_other", record.source_other))
     for name, value in values.items():
         setattr(record, name, value)
     _commit_prospect(db)
@@ -407,8 +478,7 @@ from sqlalchemy.exc import IntegrityError
 
 class ProspectConversionInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["new", "existing"]
-    existing_client_id: int | None = Field(default=None, ge=1)
+    mode: Literal["new"] = "new"
     client: FinanceClientCreateRequest | None = None
 
 
@@ -454,6 +524,8 @@ def convert_prospect_to_client(
         raise HTTPException(403, "Active BD Employee access required")
     employee = auth.user
     prospect = _own(db, employee.id, prospect_id, lock=True)
+    if prospect.status != "won":
+        raise HTTPException(409, "Only a prospect with status Won can be converted to a client")
     from app.modules.bd_employee.direct_router import _own_client_ids
     from app.modules.operations.workflow_service import create_bd_client
     from app.modules.employee_portal.service import record_audit
@@ -471,37 +543,31 @@ def convert_prospect_to_client(
         return " ".join((value or "").split()).casefold()
 
     try:
-        if payload.mode == "existing":
-            if payload.existing_client_id is None or payload.existing_client_id not in allowed:
-                raise HTTPException(404, "Your existing BD client was not found")
-            client = db.get(FinanceClient, payload.existing_client_id)
-            if client is None or not client.is_active or client.source_team != "bd_team":
-                raise HTTPException(404, "Your existing BD client was not found")
-            if norm(client.client_name) != norm(prospect.company_name):
-                raise HTTPException(409, "Choose an existing client with the same company name")
-        else:
-            if payload.client is None:
-                raise HTTPException(422, "Complete the client registration form")
-            submitted = payload.client
-            if norm(submitted.client_name) != norm(prospect.company_name):
-                raise HTTPException(409, "The company name must match the prospect. Edit the prospect first if needed")
-            # All-origin duplicate protection, without exposing another team's
-            # client details. The client code is independently unique in Finance.
-            # Serialize same-company conversions on PostgreSQL to prevent
-            # concurrent prospects from creating duplicate official clients.
-            if db.bind is not None and db.bind.dialect.name == "postgresql":
-                db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:name, 0))"),
-                           {"name": norm(submitted.client_name)})
-            same_name = db.scalars(select(FinanceClient).where(
-                func.lower(func.trim(FinanceClient.client_name)) == submitted.client_name.strip().lower()
-            )).all()
-            if any(norm(c.client_name) == norm(submitted.client_name) for c in same_name):
-                raise HTTPException(409, "A client with this company name already exists. Use Existing Client (Link) if it is yours, or contact an authorized manager")
-            fixed = submitted.model_copy(update={
-                "source_team": "bd_team", "source_person_name": employee.full_name,
-                "bd_name": employee.full_name, "is_active": True,
-            })
-            client = create_bd_client(db, actor=employee, payload=fixed)
+        if payload.client is None:
+            raise HTTPException(422, "Complete the client registration form")
+        submitted = payload.client
+        if norm(submitted.client_name) != norm(prospect.company_name):
+            raise HTTPException(409, "The company name must match the prospect. Edit the prospect first if needed")
+        # All-origin duplicate protection, without exposing another team's
+        # client details. The client code is independently unique in Finance.
+        # Serialize same-company conversions on PostgreSQL to prevent
+        # concurrent prospects from creating duplicate official clients.
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:name, 0))"),
+                       {"name": norm(submitted.client_name)})
+        # Same e-mail on any client -> blocked; same company name -> user may confirm.
+        # (The employee's own prospect is skipped: it legitimately shares name and e-mail.)
+        from app.core.duplicate_check import enforce_new_record_rules
+        enforce_new_record_rules(
+            db, company_name=submitted.client_name,
+            emails=[submitted.client_email, submitted.contact_person_email],
+            confirmed=submitted.confirm_company_duplicate, check_prospects=False,
+        )
+        fixed = submitted.model_copy(update={
+            "source_team": "bd_team", "source_person_name": employee.full_name,
+            "bd_name": employee.full_name, "is_active": True,
+        })
+        client = create_bd_client(db, actor=employee, payload=fixed)
 
         db.add(BdEmployeeProspectClientLink(
             prospect_id=prospect.id, client_id=client.id, owner_user_id=employee.id,

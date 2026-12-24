@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Building2, CheckCircle2, FolderPlus, Link2, ShieldCheck, UserRoundCheck, X } from 'lucide-react'
-import { apiFetch } from '../../lib/api'
+import { Building2, CheckCircle2, FolderPlus, ShieldCheck, UserRoundCheck, X } from 'lucide-react'
+import { apiFetchConfirmDuplicate, DuplicateDeniedError } from '../../lib/api'
 import './bde-prospect-conversion.css'
 
 type Prospect = {
@@ -31,9 +31,7 @@ export function BDEmployeeProspectConversion({
   onViewClient: (clientId: number) => void
   onCreateProject: (clientId: number) => void
 }) {
-  const [mode, setMode] = useState<'new' | 'existing'>('new')
   const [options, setOptions] = useState<Options | null>(null)
-  const [existingId, setExistingId] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -59,8 +57,6 @@ export function BDEmployeeProspectConversion({
           const row = data.clients.find(c => c.id === data.converted_client_id)
           if (row) setConverted({client_id: row.id, client_code: row.client_code, client_name: row.client_name, already_converted: true})
         }
-        const matching = data.clients.find(c => c.client_name.trim().toLowerCase() === prospect.company_name.trim().toLowerCase())
-        if (matching) { setMode('existing'); setExistingId(String(matching.id)) }
       })
       .catch(exc => { if (!cancelled) setError(exc instanceof Error ? exc.message : 'Could not load client options') })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -75,11 +71,9 @@ export function BDEmployeeProspectConversion({
     if (busy || loading || converted) return
     setBusy(true); setError('')
     try {
-      const data = await apiFetch<Converted>(`/bd-employee/prospects/${prospect.id}/convert`, {
+      const data = await apiFetchConfirmDuplicate<Converted>(`/bd-employee/prospects/${prospect.id}/convert`, {
         method: 'POST',
-        body: JSON.stringify(mode === 'existing'
-          ? {mode, existing_client_id: Number(existingId)}
-          : {mode, client: {
+        body: JSON.stringify({mode: 'new', client: {
             ...form, client_code: form.client_code.trim().toUpperCase(),
             client_name: prospect.company_name,
             contact_person_name: form.contact_person_name.trim(),
@@ -90,10 +84,11 @@ export function BDEmployeeProspectConversion({
             task: form.task || null, address: form.address || null,
             gst_number: form.gst_number || null,
           }}),
-      })
+      }, body => ({...body, client: {...(body.client as object), confirm_company_duplicate: true}}))
       setConverted(data)
       onConverted()
     } catch (exc) {
+      if (exc instanceof DuplicateDeniedError) return
       setError(exc instanceof Error ? exc.message : 'Client conversion could not be completed')
     } finally { setBusy(false) }
   }
@@ -102,12 +97,12 @@ export function BDEmployeeProspectConversion({
     <section className="bde-convert-dialog" role="dialog" aria-modal="true" aria-label="Convert prospect to client">
       <header className="bde-convert-header">
         <div><span className="bde-convert-eyebrow">BUSINESS DEVELOPMENT · CLIENT REGISTRATION</span>
-          <h2>{converted ? (converted.already_converted ? 'Client Already Linked' : mode === 'existing' ? 'Client Linked Successfully!' : 'Client Created Successfully!') : 'Convert Prospect to Client'}</h2></div>
+          <h2>{converted ? (converted.already_converted ? 'Client Already Linked' : 'Client Created Successfully!') : 'Convert Prospect to Client'}</h2></div>
         <button type="button" className="bde-convert-icon" onClick={onClose} disabled={busy} aria-label="Close"><X size={20}/></button>
       </header>
       {converted ? <div className="bde-convert-success">
         <CheckCircle2 size={52} color="#13a66c"/>
-        <h3>{converted.already_converted ? 'Client Already Linked' : mode === 'existing' ? 'Client Linked Successfully!' : 'Client Registered Successfully!'}</h3>
+        <h3>{converted.already_converted ? 'Client Already Linked' : 'Client Registered Successfully!'}</h3>
         <p><strong>{converted.client_name}</strong> is linked to this prospect.</p>
         <small>Client ID: {converted.client_code} · Your original contact history is preserved.</small>
         <div className="bde-convert-actions center">
@@ -120,11 +115,7 @@ export function BDEmployeeProspectConversion({
         {loading ? <p className="bde-convert-muted">Checking your existing BD clients…</p> : options?.converted ?
           <p className="bde-convert-muted">This prospect has already been converted. Contact your BD Manager if its linked client is unavailable.</p> :
           <form onSubmit={submit} className="bde-convert-form">
-            <fieldset className="bde-convert-modes"><legend>Client Type</legend>
-              <label><input type="radio" checked={mode === 'new'} onChange={() => setMode('new')}/> New Client</label>
-              <label><input type="radio" checked={mode === 'existing'} onChange={() => setMode('existing')}/> Existing Client (Link)</label>
-            </fieldset>
-            {mode === 'new' ? <div className="bde-convert-grid">
+            <div className="bde-convert-grid">
               <label>Company / Client Name *<input value={form.client_name} disabled readOnly title="Same company as prospect" /></label>
               <label>Client ID / Code *<input required maxLength={32} value={form.client_code} onChange={e => setField('client_code', e.target.value.toUpperCase())} placeholder="Enter unique official Client ID" /></label>
               <label>Contact Person *<input required minLength={2} maxLength={255} value={form.contact_person_name} onChange={e => setField('contact_person_name', e.target.value)}/></label>
@@ -145,17 +136,14 @@ export function BDEmployeeProspectConversion({
               <label>Country<input required value={form.country} maxLength={100} onChange={e => setField('country', e.target.value)}/></label>
               <label>GST Number (optional)<input value={form.gst_number} maxLength={32} onChange={e => setField('gst_number', e.target.value.toUpperCase())}/></label>
               <label className="bde-convert-wide">Address<textarea rows={2} maxLength={3000} value={form.address} onChange={e => setField('address', e.target.value)}/></label>
-            </div> : <div className="bde-convert-grid">
-              <label className="bde-convert-wide">Select Your Existing Client *<select required value={existingId} onChange={e => setExistingId(e.target.value)}><option value="">Select an existing authorized BD client</option>{exactMatches.map(c => <option key={c.id} value={c.id}>{c.client_code} · {c.client_name}</option>)}</select></label>
-              <p className="bde-convert-wide bde-convert-muted">Only clients already authorized for your BD Employee account are shown. The company name must match the prospect.</p>
-            </div>}
+            </div>
             <div className="bde-convert-duplicate"><ShieldCheck size={18}/><div><strong>Duplicate Check</strong>
-              <p>{exactMatches.length > 0 ? `${exactMatches.length} matching client(s) found in your register. Choose Existing Client (Link) to avoid duplicates.` : 'No same-name client found in your accessible BD client register. The server checks all client names and IDs again before creation.'}</p>
+              <p>{exactMatches.length > 0 ? `${exactMatches.length} matching client(s) found in your register. You will be asked to Allow or Deny before a same-name client is created.` : 'No same-name client found in your accessible BD client register. The server checks all client names and IDs again before creation.'}</p>
             </div></div>
             <footer className="bde-convert-actions">
               <button type="button" className="bde-convert-secondary" onClick={onClose}>Cancel</button>
-              <button type="submit" className="bde-convert-primary" disabled={busy || (mode === 'existing' ? !existingId : exactMatches.length > 0)}>
-                {busy ? 'Saving…' : mode === 'new' ? 'Create Client' : 'Link Client'}
+              <button type="submit" className="bde-convert-primary" disabled={busy}>
+                {busy ? 'Saving…' : 'Create Client'}
               </button>
             </footer>
           </form>}

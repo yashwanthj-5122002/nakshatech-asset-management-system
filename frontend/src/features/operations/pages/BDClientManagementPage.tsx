@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ManagementClientPendingBadge, refreshManagementClientPending } from '../../../components/ManagementClientPendingBadge'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { useAuth } from '../../../context/AuthContext'
-import { apiFetch } from '../../../lib/api'
+import { apiFetch, apiFetchConfirmDuplicate } from '../../../lib/api'
 import { BackToClientsButton, ClientDetailPanel, ClientProjectsPanel, ClientRegisterPanel, type RegisterClient } from '../components/ClientRegister'
 import { useClientRegister } from '../components/useClientRegister'
 import { uploadRevisionDocuments, type PendingDocument } from '../../commercial/commercial-api'
@@ -236,6 +236,12 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   }
 
   const [searchParams] = useSearchParams()
+  // Creating a project: pre-select the department the client was registered for (no hard-coded default).
+  useEffect(() => {
+    if (!showProjectForm || !selected || delivery.performing_department_code) return
+    const code = String((selected as {task?: string | null}).task || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+    if (['ortho','lidar','mobile_mapping','laser_scanning','civil','survey','software'].includes(code)) setDelivery(d => ({...d, performing_department_code: code}))
+  }, [showProjectForm, selected?.id, delivery.performing_department_code])
   useEffect(() => {
     const requested = Number(searchParams.get('client'))
     if (!managementViewer && Number.isInteger(requested) && requested > 0) { setSelectedId(requested); setShowProjectForm(searchParams.get('createProject') === '1') }
@@ -285,7 +291,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
     event.preventDefault();setBusy(true);clearError();setNotice('')
     const editing=editingClient
     try{
-      const saved=await apiFetch<Client>(editing?`${clientApi}/${editing.id}`:clientApi,{method:editing?'PUT':'POST',body:JSON.stringify(clientPayload())})
+      const saved=editing?await apiFetch<Client>(`${clientApi}/${editing.id}`,{method:'PUT',body:JSON.stringify(clientPayload())}):await apiFetchConfirmDuplicate<Client>(clientApi,{method:'POST',body:JSON.stringify(clientPayload())})
       if(editing){
         // Creator id, registration date, source team and project ownership are
         // never part of this payload - the backend ignores them.
