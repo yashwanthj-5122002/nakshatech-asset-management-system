@@ -16,7 +16,7 @@ from app.core.departments import SUPPORTED_DEPARTMENTS
 from .models import Project, Contribution, Assignment, DailyUpdate, Effort, Audit, InternalTask
 from app.models.entities import utc_now
 from . import automatic as auto
-from .schemas import TaskCreate, TaskEdit, OwnTaskStatus
+from .schemas import TaskCreate, TaskEdit, TaskRework, OwnTaskStatus
 from app.api.dependencies import CurrentAuth, get_current_auth
 from .permissions import enabled as module_enabled
 from .permissions import Access, module_access
@@ -331,12 +331,37 @@ def edit_task(cid:int,tid:int,data:TaskEdit,db:Session=Depends(get_db),a:Access=
     if not t: raise HTTPException(404,'Task not found')
     if t.version!=data.version: raise HTTPException(409,'Task changed; reload first')
     task_employee(db,c,data)
-    if ((t.status=='completed' and data.status!='completed') or data.status=='cancelled' or t.status=='cancelled' or t.employee_id!=data.employee_id) and not data.reason: raise HTTPException(422,'Reason required for reopen, cancellation or reassignment')
+    if ((t.status=='completed' and data.status!='completed') or data.status in {'cancelled','rework'} or t.status=='cancelled' or t.employee_id!=data.employee_id) and not data.reason:
+        raise HTTPException(422,'Reason required for rework, reopen, cancellation or reassignment')
     before=fields(t);old=t.status
     for k,v in data.model_dump(exclude={'version','reason'}).items():setattr(t,k,v)
+    if t.status=='rework':
+        t.rework_reason=data.reason
+        if old!='rework': t.rework_count=(t.rework_count or 0)+1
     if t.status=='completed' and old!='completed':t.completed_at=utc_now()
     elif t.status!='completed':t.completed_at=None
     t.version+=1;t.updated_by=a.user_id;t.updated_at=utc_now();audit(db,c,a,'task_edited',{'before':before,'after':fields(t),'reason':data.reason});commit(db);return fields(t)
+
+@router.post('/contributions/{cid}/tasks/{tid}/rework')
+def rework_task(cid:int,tid:int,data:TaskRework,db:Session=Depends(get_db),a:Access=Depends(module_access)):
+    c=task_contribution(db,a,cid);t=db.scalar(select(InternalTask).where(InternalTask.contribution_id==cid,InternalTask.id==tid).with_for_update())
+    if not t: raise HTTPException(404,'Task not found')
+    if t.version!=data.version: raise HTTPException(409,'Task changed; reload first')
+    if t.status=='cancelled': raise HTTPException(422,'Cancelled tasks cannot be sent for rework')
+    old=t.status
+    old_employee_id=t.employee_id
+    if data.employee_id is not None and data.employee_id!=t.employee_id:
+        e=db.get(EmployeeMaster,data.employee_id)
+        if not e or e.department_code!=c.department_code or e.employment_status!='active':
+            raise HTTPException(422,'Task employee must be active and belong to this department')
+        t.employee_id=data.employee_id
+    t.status='rework'
+    t.completed_at=None
+    t.rework_reason=data.reason
+    t.rework_count=(t.rework_count or 0)+1
+    t.version+=1;t.updated_by=a.user_id;t.updated_at=utc_now()
+    audit(db,c,a,'task_rework',{'task_id':t.id,'title':t.title,'from':old,'from_employee_id':old_employee_id,'to_employee_id':t.employee_id,'rework_count':t.rework_count,'reason':data.reason})
+    commit(db);return fields(t)
 
 def own_task_employee(db,auth):
     if not module_enabled() or not auto.enabled(): raise HTTPException(404,'Internal task tracking is disabled')
@@ -350,7 +375,7 @@ def own_task_employee(db,auth):
 def my_tasks(db:Session=Depends(get_db),auth:CurrentAuth=Depends(get_current_auth)):
     e=own_task_employee(db,auth)
     rows=db.execute(select(InternalTask,Contribution,Project).join(Contribution,Contribution.id==InternalTask.contribution_id).join(Project,Project.id==Contribution.project_id).where(InternalTask.employee_id==e.id,InternalTask.status!='cancelled',Contribution.department_code==e.department_code,Contribution.status!='cancelled',Project.kind=='internal').order_by(InternalTask.due_date,InternalTask.id)).all()
-    return [dict(id=t.id,title=t.title,due_date=t.due_date,status=t.status,version=t.version,project_name=p.name,project_code=p.internal_code) for t,c,p in rows]
+    return [dict(id=t.id,title=t.title,due_date=t.due_date,status=t.status,version=t.version,rework_reason=t.rework_reason,rework_count=t.rework_count or 0,project_name=p.name,project_code=p.internal_code) for t,c,p in rows]
 
 @router.patch('/my-tasks/{tid}')
 def own_task_update(tid:int,data:OwnTaskStatus,db:Session=Depends(get_db),auth:CurrentAuth=Depends(get_current_auth)):

@@ -251,6 +251,18 @@ class Settings(BaseSettings):
         return "production" in {self.environment.strip().lower(), self.app_env.strip().lower()}
 
     @property
+    def email_delivery_mode_value(self) -> str:
+        # One normalized value for every mode check, so "SMTP" and " smtp "
+        # behave the same as "smtp" (real email only).
+        return self.email_delivery_mode.strip().lower()
+
+    @property
+    def exposes_local_otp(self) -> bool:
+        # Registration can send the code back to the page only outside
+        # production and only when real email (smtp) is not the delivery mode.
+        return not self.is_production and self.email_delivery_mode_value != "smtp"
+
+    @property
     def cors_origin_list(self) -> list[str]:
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
 
