@@ -748,6 +748,7 @@ def select_branch(
         branch_id=branch.id,
         existing_session=auth.session,
         access_role=auth.effective_role,
+        development_test=auth.claims.get("development_test") is True,
     )
     record_audit(
         db,

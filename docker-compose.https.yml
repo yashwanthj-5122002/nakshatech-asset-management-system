@@ -1,0 +1,20 @@
+# Local HTTPS overlay. Load LAST, after the files the stack already uses:
+#   https://localhost:8188  protected compiled frontend
+#   https://localhost:8189  Vite development server (HMR over WSS)
+# Certificate: scripts/make-local-cert.ps1. Rollback: drop this file and recreate nginx.
+services:
+  frontend-protected:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.production
+    restart: unless-stopped
+
+  nginx:
+    ports: !override
+      - "127.0.0.1:8188:8443"
+      - "127.0.0.1:8189:8444"
+    volumes:
+      - ./nginx/https-local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${LOCAL_TLS_CERT_DIR:-${LOCALAPPDATA}/NakshaAssetClone/certs}:/etc/nginx/certs:ro
+    depends_on:
+      - frontend-protected

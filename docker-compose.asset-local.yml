@@ -1,0 +1,30 @@
+﻿services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:3200:3100"
+
+  backend:
+    environment:
+      DEVELOPMENT_TEST_AUTH_ENABLED: ${DEVELOPMENT_TEST_AUTH_ENABLED:-false}
+      DEVELOPMENT_TEST_PASSWORD: ${DEVELOPMENT_TEST_PASSWORD:-}
+      DEVELOPMENT_TEST_INSTANCE: localhost:8188
+      CORS_ORIGINS: "http://localhost:3200,http://localhost:8188,http://127.0.0.1:3200,http://127.0.0.1:8188"
+    ports: !override
+      - "127.0.0.1:8200:8000"
+
+  db:
+    ports: !override
+      - "127.0.0.1:5435:5432"
+
+  redis:
+    ports: !override
+      - "127.0.0.1:6381:6379"
+
+  minio:
+    ports: !override
+      - "127.0.0.1:9014:9000"
+      - "127.0.0.1:9015:9001"
+
+  nginx:
+    ports: !override
+      - "127.0.0.1:8188:80"

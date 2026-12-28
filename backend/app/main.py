@@ -85,6 +85,7 @@ from app.services.seed import (
     ensure_v81_test_employee_accounts,
     seed_database,
 )
+from app.services.development_test_accounts import ensure_development_test_accounts
 
 logger = logging.getLogger(__name__)
 _initialization_lock = threading.Lock()
@@ -470,14 +471,17 @@ def initialize_application() -> None:
         ensure_lifecycle_billing_schema_compatibility()
         with SessionLocal() as db:
             if not settings.is_production:
-                if settings.seed_default_users:
-                    seed_database(db)
-                ensure_management_accounts(db)
-                ensure_operations_test_accounts(db)
-                ensure_v81_test_employee_accounts(db)
-                ensure_multi_department_pm_accounts(db)
-                ensure_multi_department_test_employee_accounts(db)
-                ensure_bd_employee_accounts(db)
+                if settings.development_test_auth_enabled:
+                    ensure_development_test_accounts(db)
+                else:
+                    if settings.seed_default_users:
+                        seed_database(db)
+                    ensure_management_accounts(db)
+                    ensure_operations_test_accounts(db)
+                    ensure_v81_test_employee_accounts(db)
+                    ensure_multi_department_pm_accounts(db)
+                    ensure_multi_department_test_employee_accounts(db)
+                    ensure_bd_employee_accounts(db)
             default_branch = ensure_default_branch(db)
             if not settings.is_production:
                 ensure_finance_seed_data(db)

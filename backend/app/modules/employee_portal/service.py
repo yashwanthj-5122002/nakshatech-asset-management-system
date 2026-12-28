@@ -769,6 +769,7 @@ def issue_access_for_user(
     branch_id: int | None = None,
     existing_session: UserSession | None = None,
     access_role: str | None = None,
+    development_test: bool = False,
 ) -> tuple[str, UserSession]:
     session = existing_session or create_user_session(db, user, request, branch_id)
     if existing_session is not None and branch_id is not None:
@@ -780,6 +781,7 @@ def issue_access_for_user(
         token_version=user.token_version,
         session_id=session.id,
         branch_id=branch_id,
+        development_test=development_test,
     )
     return token, session
 

@@ -164,6 +164,9 @@ class Settings(BaseSettings):
     # Local test instances may use a shared test password without first-time
     # authenticator enrollment. Production explicitly rejects this setting.
     local_test_auth_bypass: bool = False
+    development_test_auth_enabled: bool = False
+    development_test_password: str = ""
+    development_test_instance: str = ""
 
     # Purchase approval email channel. PURCHASE_APPROVAL_PUBLIC_URL may point to
     # a LAN/staging URL during UAT so a test colleague can open the secure link.
@@ -276,6 +279,11 @@ class Settings(BaseSettings):
 
     def validate_production_settings(self) -> None:
         """Fail fast when an unsafe production configuration is detected."""
+        if self.development_test_auth_enabled:
+            if self.is_production or self.environment.strip().lower() != "development" or self.app_env.strip().lower() not in {"", "development"} or self.development_test_instance != "localhost:8188":
+                raise RuntimeError("DEVELOPMENT_TEST_AUTH_ENABLED requires the isolated localhost:8188 development instance")
+            if len(self.development_test_password) < 12:
+                raise RuntimeError("DEVELOPMENT_TEST_PASSWORD must contain at least 12 characters")
         if not self.is_production:
             return
         # Test-only operational accounts must never be enabled in production.
