@@ -230,8 +230,30 @@ services:
       - frontend
       - backend
 
+  # HTTPS is separate from nginx above: if these two fail, nothing else is
+  # affected, and no other service depends on them. See docs/LOCAL_HTTPS.md
+  frontend-protected:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.production
+    restart: unless-stopped
+
+  nginx-https:
+    build:
+      context: ./nginx
+      dockerfile: https.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ERP_HTTPS_PORT:-8188}:8443"
+    volumes:
+      - ${LOCAL_TLS_CERT_DIR:-tls_certs}:/etc/nginx/certs
+    # Starts after nginx, so an existing port mapping always wins.
+    depends_on:
+      - nginx
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
   node_modules:
+  tls_certs:
