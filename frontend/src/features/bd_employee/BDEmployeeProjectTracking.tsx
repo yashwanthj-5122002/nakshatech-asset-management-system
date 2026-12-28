@@ -21,14 +21,18 @@ const STAGE_LABELS: Record<string, string> = {
 }
 const fmtStage = (v?: string | null) => v ? (STAGE_LABELS[v] || v.replace(/_/g, ' ').toUpperCase()) : 'Not started'
 const fmtNumber = (v?: number | null) => v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })
-// Total time is shown as minutes under an hour (14 min), else hours and minutes (1 hr 10 min); "—" when no time was recorded.
+// Time shown as "10 sec", "1 min 20 sec", "1 hr 2 min 10 sec"; "—" when no time was recorded.
 const fmtTime = (seconds?: number | null) => {
   if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
-  const mins = Math.round(Number(seconds) / 60)
-  if (mins < 60) return `${mins} min`
-  const hrs = Math.floor(mins / 60)
-  const rest = mins % 60
-  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+  const total = Math.max(0, Math.round(Number(seconds)))
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const parts: string[] = []
+  if (hrs) parts.push(`${hrs} hr`)
+  if (mins) parts.push(`${mins} min`)
+  if (secs || !parts.length) parts.push(`${secs} sec`)
+  return parts.join(' ')
 }
 const pct = (v?: number | null) => {
   const number = Number(v ?? 0)

@@ -531,6 +531,8 @@ export interface TicketAsset {
 }
 
 export interface SupportTicket extends SupportTicketSummary {
+  assigned_to_id?: number | null
+
   description: string
   reporting_manager_email?: string
   location?: string

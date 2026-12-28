@@ -302,6 +302,12 @@ def list_employee_clients(
 @router.post("/clients", status_code=status.HTTP_201_CREATED)
 def create_client(payload: FinanceClientCreateRequest, request: Request,
                   db: Session = Depends(get_db), employee: User = Depends(_employee)) -> dict:
+    from app.core.duplicate_check import enforce_new_record_rules
+    enforce_new_record_rules(
+        db, company_name=payload.client_name,
+        emails=[payload.client_email, payload.contact_person_email],
+        confirmed=payload.confirm_company_duplicate,
+    )
     try:
         # Ignore/overwrite any untrusted source, BD person, management attribution.
         fixed = payload.model_copy(update={

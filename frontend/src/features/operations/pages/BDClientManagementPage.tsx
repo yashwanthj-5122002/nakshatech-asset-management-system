@@ -4,7 +4,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ManagementClientPendingBadge, refreshManagementClientPending } from '../../../components/ManagementClientPendingBadge'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { useAuth } from '../../../context/AuthContext'
-import { apiFetch } from '../../../lib/api'
+import { apiFetch, apiFetchConfirmDuplicate } from '../../../lib/api'
+import { operationalBucket } from '../components/register-utils'
 import { BackToClientsButton, ClientDetailPanel, ClientProjectsPanel, ClientRegisterPanel, type RegisterClient } from '../components/ClientRegister'
 import { useClientRegister } from '../components/useClientRegister'
 import { uploadRevisionDocuments, type PendingDocument } from '../../commercial/commercial-api'
@@ -236,6 +237,12 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
   }
 
   const [searchParams] = useSearchParams()
+  // Creating a project: pre-select the department the client was registered for (no hard-coded default).
+  useEffect(() => {
+    if (!showProjectForm || !selected || delivery.performing_department_code) return
+    const code = String((selected as {task?: string | null}).task || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+    if (['ortho','lidar','mobile_mapping','laser_scanning','civil','survey','software'].includes(code)) setDelivery(d => ({...d, performing_department_code: code}))
+  }, [showProjectForm, selected?.id, delivery.performing_department_code])
   useEffect(() => {
     const requested = Number(searchParams.get('client'))
     if (!managementViewer && Number.isInteger(requested) && requested > 0) { setSelectedId(requested); setShowProjectForm(searchParams.get('createProject') === '1') }
@@ -252,7 +259,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
    const handle = window.setTimeout(() => setAlertVisible(false), 7000)
    return () => window.clearTimeout(handle)
   }, [error, alertSeq, alertVisible])
-  const projects=(data?.projects??[]).filter(row=>row.client_id===selectedId).map(row=>({...row,status:row.workflow_status}))
+  const projects=(data?.projects??[]).filter(row=>row.client_id===selectedId).map(row=>({...row,status:operationalBucket(row.workflow_status)}))
 
   function openCreateClient(){
     setEditingClient(null);setClientForm({...emptyClient,bd_name:autoBdName});clearError();setShowClientForm(true)
@@ -285,7 +292,7 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
     event.preventDefault();setBusy(true);clearError();setNotice('')
     const editing=editingClient
     try{
-      const saved=await apiFetch<Client>(editing?`${clientApi}/${editing.id}`:clientApi,{method:editing?'PUT':'POST',body:JSON.stringify(clientPayload())})
+      const saved=editing?await apiFetch<Client>(`${clientApi}/${editing.id}`,{method:'PUT',body:JSON.stringify(clientPayload())}):await apiFetchConfirmDuplicate<Client>(clientApi,{method:'POST',body:JSON.stringify(clientPayload())})
       if(editing){
         // Creator id, registration date, source team and project ownership are
         // never part of this payload - the backend ignores them.
@@ -497,8 +504,8 @@ export function BDClientManagementPage({ employeeMode = false, managementMode = 
         <div className="operations-span-2"><PendingDocumentsPicker docs={docs} onChange={setDocs} disabled={busy}/></div></>}
         {freePilot && <div className="operations-note operations-span-2">Free Pilot. Finance closes it after client feedback.</div>}
 
-        <div className="operations-span-2"><span className="operations-kicker">SUBMIT TO FINANCE</span></div>
-        <div className="operations-actions operations-span-2"><button className="operations-button secondary" disabled={busy}>{busy?'Saving…':'Save Draft'}</button><button type="button" className="operations-button" disabled={busy} onClick={()=>void createProject(true)}>{busy?'Submitting…':'Submit to Finance'}</button><button type="button" className="operations-button secondary" onClick={()=>setShowProjectForm(false)}>Cancel</button></div>
+        <div className="operations-span-2"><span className="operations-kicker">ASSIGN TO MANAGER</span></div>
+        <div className="operations-actions operations-span-2"><button className="operations-button secondary" disabled={busy}>{busy?'Saving…':'Save Draft'}</button><button type="button" className="operations-button" disabled={busy} onClick={()=>void createProject(true)}>{busy?'Assigning…':'Assign to Manager'}</button><button type="button" className="operations-button secondary" onClick={()=>setShowProjectForm(false)}>Cancel</button></div>
       </form></section>}
 
       <ClientProjectsPanel clientCode={selected.client_code} projects={projects} showFinancials={managementViewer}/>

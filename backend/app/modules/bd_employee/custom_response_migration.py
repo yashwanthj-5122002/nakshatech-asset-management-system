@@ -14,3 +14,8 @@ def ensure_bd_custom_response_schema(engine: Engine) -> None:
                 column["name"] for column in inspector.get_columns(table)
             }:
                 connection.execute(text(f"ALTER TABLE {table} ADD COLUMN custom_response VARCHAR(100)"))
+        inspector = inspect(connection)
+        if inspector.has_table("bd_employee_prospects") and "source_other" not in {
+            column["name"] for column in inspector.get_columns("bd_employee_prospects")
+        }:
+            connection.execute(text("ALTER TABLE bd_employee_prospects ADD COLUMN source_other VARCHAR(100)"))

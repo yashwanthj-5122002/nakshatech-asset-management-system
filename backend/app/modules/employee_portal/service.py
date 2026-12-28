@@ -1002,6 +1002,7 @@ def serialize_ticket_summary(db: Session, ticket: SupportTicket, viewer: User, v
         "sla_warning": False,
         "sla_breached": False,
         "sla_escalation_level": "none",
+        "assigned_to_id": ticket.assigned_to_id,
         "assigned_to_name": assignee.full_name if assignee else None,
         "queue_position": None,
         "created_at": ticket.created_at,

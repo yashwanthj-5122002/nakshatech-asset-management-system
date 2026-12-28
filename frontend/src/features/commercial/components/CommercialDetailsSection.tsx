@@ -41,6 +41,76 @@ export function CommercialDetailsSection({ form, onChange, currencies, disabled 
   const advanceFromPercent = Math.round(advanceBase * advancePercent) / 100
   const advanceAmount = form.advance_amount.trim() ? Number(form.advance_amount) : advanceFromPercent
 
+  const sameAdvanceCurrency =
+    (form.advance_currency_code || form.currency_code) === form.currency_code
+
+  function calculateAdvanceAmount(percent: string, calculationBase = advanceBase): string {
+    if (!percent.trim() || !Number.isFinite(Number(percent)) ||
+        !Number.isFinite(calculationBase) || calculationBase <= 0) return ''
+
+    return String(Math.round(calculationBase * Number(percent)) / 100)
+  }
+
+  function calculateAdvancePercent(value: string): string {
+    if (!value.trim() || !Number.isFinite(Number(value)) ||
+        !Number.isFinite(advanceBase) || advanceBase <= 0) return ''
+
+    return String(Math.round((Number(value) / advanceBase) * 10000) / 100)
+  }
+
+  function changeAdvancePaymentType(value: string) {
+    if (value === 'fixed_advance') {
+      set({
+        advance_payment_type: value,
+        advance_percent: '25',
+        ...(sameAdvanceCurrency
+          ? { advance_amount: calculateAdvanceAmount('25') }
+          : {})
+      })
+    } else {
+      set({ advance_payment_type: value })
+    }
+  }
+
+  function changeAdvancePercent(value: string) {
+    set({
+      advance_percent: value,
+      ...(sameAdvanceCurrency
+        ? { advance_amount: calculateAdvanceAmount(value) }
+        : {})
+    })
+  }
+
+  function changeAdvanceAmount(value: string) {
+    set({
+      advance_amount: value,
+      ...(sameAdvanceCurrency
+        ? { advance_percent: calculateAdvancePercent(value) }
+        : {})
+    })
+  }
+
+  function changeAdvanceBase(patch: Partial<CommercialFormState>) {
+    const next = { ...form, ...patch }
+
+    if (advanceOn && sameAdvanceCurrency &&
+        form.advance_percent.trim()) {
+      const nextBase = next.taxable_base_amount.trim()
+        ? Number(next.taxable_base_amount)
+        : Number(next.estimated_amount)
+
+      patch = {
+        ...patch,
+        advance_amount: calculateAdvanceAmount(
+          form.advance_percent,
+          nextBase
+        )
+      }
+    }
+
+    set(patch)
+  }
+
   useEffect(() => { setPreview(null); setFxError(''); if (!foreign) setManualFx(false) }, [form.currency_code, form.estimated_amount])
 
   async function checkRate() {
@@ -78,12 +148,12 @@ export function CommercialDetailsSection({ form, onChange, currencies, disabled 
         <label className="operations-field"><span>Unit</span><input value={form.quantity_unit} onChange={e => set({ quantity_unit: e.target.value })} placeholder={DEFAULT_UNIT[form.billing_type] || 'unit'} /></label>
         <div className="operations-field cw-inline-action"><span>&nbsp;</span><button type="button" className="operations-button secondary" disabled={!(Number(form.unit_rate) > 0 && Number(form.estimated_quantity) > 0)} onClick={() => {
           const total = Math.round(Number(form.unit_rate) * Number(form.estimated_quantity) * 100) / 100
-          set({ estimated_amount: String(total), taxable_base_amount: String(total) })
+          changeAdvanceBase({ estimated_amount: String(total), taxable_base_amount: String(total) })
         }}>Use rate × scope as contract amount</button></div>
       </>}
 
-      <label className="operations-field"><span>Estimated Contract Amount ({form.currency_code}) *</span><input required type="number" min="0.0" step="0.01" value={form.estimated_amount} onChange={e => set({ estimated_amount: e.target.value })} /></label>
-      <label className="operations-field"><span>Taxable / Base Amount</span><input type="number" min="0" step="0.01" value={form.taxable_base_amount} onChange={e => set({ taxable_base_amount: e.target.value })} placeholder="Defaults to the contract amount" /></label>
+      <label className="operations-field"><span>Estimated Contract Amount ({form.currency_code}) *</span><input required type="number" min="0.0" step="0.01" value={form.estimated_amount} onChange={e => changeAdvanceBase({ estimated_amount: e.target.value })} /></label>
+      <label className="operations-field"><span>Taxable / Base Amount</span><input type="number" min="0" step="0.01" value={form.taxable_base_amount} onChange={e => changeAdvanceBase({ taxable_base_amount: e.target.value })} placeholder="Defaults to the contract amount" /></label>
       <label className="operations-field"><span>Expected Tax %</span><input type="number" min="0" max="100" step="0.01" value={form.tax_percent} onChange={e => set({ tax_percent: e.target.value })} /></label>
       <div className="operations-field"><span>Expected tax / gross</span><div className="cw-readout">{money(tax, form.currency_code)} tax · {money(base + tax, form.currency_code)} gross</div></div>
 
@@ -132,15 +202,15 @@ export function CommercialDetailsSection({ form, onChange, currencies, disabled 
           }}>
             <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
           </select></label>
-          {advanceOn && <label className="operations-field"><span>Advance Payment Type *</span><select value={form.advance_payment_type} onChange={e => set({ advance_payment_type: e.target.value })}>
+          {advanceOn && <label className="operations-field"><span>Advance Payment Type *</span><select value={form.advance_payment_type} onChange={e => changeAdvancePaymentType(e.target.value)}>
             <option value="">Select</option>
             <option value="full_advance">Full Advance</option>
             <option value="percentage_advance">Percentage Advance</option>
             <option value="fixed_advance">Fixed Advance</option>
             <option value="milestone_advance">Milestone Payment</option>
           </select></label>}
-          {advanceOn && <label className="operations-field"><span>Advance %</span><input type="number" min="0" max="100" step="0.01" value={form.advance_percent} onChange={e => set({ advance_percent: e.target.value })} placeholder="e.g. 25" /></label>}
-          {advanceOn && <label className="operations-field"><span>Advance Amount ({form.advance_currency_code || form.currency_code})</span><input type="number" min="0" step="0.01" value={form.advance_amount} onChange={e => set({ advance_amount: e.target.value })} placeholder="Calculated from % when left blank" /></label>}
+          {advanceOn && <label className="operations-field"><span>Advance %</span><input type="number" min="0" max="100" step="0.01" value={form.advance_percent} onChange={e => changeAdvancePercent(e.target.value)} placeholder="e.g. 25" /></label>}
+          {advanceOn && <label className="operations-field"><span>Advance Amount ({form.advance_currency_code || form.currency_code})</span><input type="number" min="0" step="0.01" value={form.advance_amount} onChange={e => changeAdvanceAmount(e.target.value)} placeholder="Calculated from % when left blank" /></label>}
           {advanceOn && <label className="operations-field"><span>Advance Currency</span><select value={form.advance_currency_code || form.currency_code} onChange={e => set({ advance_currency_code: e.target.value })}>{currencyList.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}</select></label>}
           {advanceOn && <label className="operations-field"><span>Expected Advance Date</span><input type="date" value={form.expected_advance_date} onChange={e => set({ expected_advance_date: e.target.value })} /></label>}
           {advanceOn && <label className="operations-field"><span>Final Advance Date</span><input type="date" min={form.expected_advance_date || undefined} value={form.final_advance_date} onChange={e => set({ final_advance_date: e.target.value })} /></label>}

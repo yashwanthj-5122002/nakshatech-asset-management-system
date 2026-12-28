@@ -33,6 +33,20 @@ const blankParty = (): PartyForm => ({ company_name: '', address: '', gstin: '',
 const blankItem = (): ItemForm => ({ id: crypto.randomUUID(), description: '', detail: '', hsn_sac: '', quantity: '1', unit: 'Nos', rate: '0' })
 const clean = (value: string) => value.trim() || null
 const today = () => indiaDateInput()
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/
+const PHONE_RE = /^[0-9]{10}$/
+const onlyAlnumUpper = (value: string, max: number) => value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, max)
+const onlyDigits = (value: string, max: number) => value.replace(/\D/g, '').slice(0, max)
+
+function partyError(label: string, party: PartyForm): string | null {
+  if (party.pan.trim() && !PAN_RE.test(party.pan.trim())) return `${label}: PAN must be in the format AAAAA9999A.`
+  if (party.gstin.trim() && !GSTIN_RE.test(party.gstin.trim())) return `${label}: GSTIN must be 15 characters, e.g. 29ABCDE1234F1Z5.`
+  if (party.email.trim() && !EMAIL_RE.test(party.email.trim())) return `${label}: enter a valid email address, e.g. name@example.com.`
+  if (party.phone.trim() && !PHONE_RE.test(party.phone.trim())) return `${label}: phone number must be exactly 10 digits.`
+  return null
+}
 
 export function GenerateInvoicePage() {
   const [invoice, setInvoice] = useState({ invoice_number: '', invoice_date: today(), terms: '', due_date: '', reference_work_order: '', place_of_supply: '' })
@@ -74,11 +88,11 @@ export function GenerateInvoicePage() {
   function partyFields(value: PartyForm, change: (next: PartyForm) => void, prefix: string) {
     return <div className="finance-form-grid">
       <label className="finance-field"><span>Company / Party Name *</span><input required value={value.company_name} onChange={event => change({ ...value, company_name: event.target.value })} name={`${prefix}-company`}/></label>
-      <label className="finance-field"><span>GSTIN</span><input value={value.gstin} onChange={event => change({ ...value, gstin: event.target.value })}/></label>
+      <label className="finance-field"><span>GSTIN</span><input value={value.gstin} maxLength={15} placeholder="29ABCDE1234F1Z5" pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]" title="15-character GSTIN, e.g. 29ABCDE1234F1Z5" onChange={event => change({ ...value, gstin: onlyAlnumUpper(event.target.value, 15) })}/></label>
       <label className="finance-field full"><span>Address *</span><textarea required value={value.address} onChange={event => change({ ...value, address: event.target.value })}/></label>
-      <label className="finance-field"><span>PAN</span><input value={value.pan} onChange={event => change({ ...value, pan: event.target.value })}/></label>
-      <label className="finance-field"><span>Email</span><input type="email" value={value.email} onChange={event => change({ ...value, email: event.target.value })}/></label>
-      <label className="finance-field"><span>Phone</span><input value={value.phone} onChange={event => change({ ...value, phone: event.target.value })}/></label>
+      <label className="finance-field"><span>PAN</span><input value={value.pan} maxLength={10} placeholder="ABCDE1234F" pattern="[A-Z]{5}[0-9]{4}[A-Z]" title="PAN format: 5 letters, 4 digits, 1 letter (ABCDE1234F)" onChange={event => change({ ...value, pan: onlyAlnumUpper(event.target.value, 10) })}/></label>
+      <label className="finance-field"><span>Email</span><input type="email" value={value.email} placeholder="name@example.com" pattern="[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}" title="Enter a valid email, e.g. name@example.com" onChange={event => change({ ...value, email: event.target.value.replace(/\s/g, '') })}/></label>
+      <label className="finance-field"><span>Phone</span><input type="tel" inputMode="numeric" value={value.phone} maxLength={10} placeholder="10-digit number" pattern="[0-9]{10}" title="Phone number must be exactly 10 digits" onChange={event => change({ ...value, phone: onlyDigits(event.target.value, 10) })}/></label>
     </div>
   }
 
@@ -89,6 +103,8 @@ export function GenerateInvoicePage() {
   async function generate(event: FormEvent) {
     event.preventDefault()
     setError(''); setNotice('')
+    const partyProblem = partyError('Seller', seller) || partyError('Bill To', billTo) || (sameAsBill ? null : partyError('Ship To', shipTo))
+    if (partyProblem) { setError(partyProblem); return }
     if (!items.length || items.some(item => !item.description.trim() || Number(item.quantity) <= 0 || Number(item.rate) < 0)) {
       setError('Complete every line item with a description, positive quantity and valid rate.')
       return
@@ -187,9 +203,9 @@ export function GenerateInvoicePage() {
     <form className="finance-form-card standalone-invoice-form" onSubmit={generate}>
       <section className="finance-form-section"><header><span>INVOICE DETAILS</span><h2>Document identity</h2><p>Enter the invoice number, dates, commercial terms and supply reference.</p></header><div className="finance-form-grid">
         <label className="finance-field"><span>Invoice Number *</span><input required value={invoice.invoice_number} onChange={event => setInvoice({ ...invoice, invoice_number: event.target.value })}/></label>
-        <label className="finance-field"><span>Invoice Date *</span><input required type="date" value={invoice.invoice_date} onChange={event => setInvoice({ ...invoice, invoice_date: event.target.value })}/></label>
+        <label className="finance-field"><span>Invoice Date *</span><input required type="date" min={editingInvoiceId ? undefined : today()} value={invoice.invoice_date} onChange={event => setInvoice({ ...invoice, invoice_date: event.target.value })}/></label>
         <label className="finance-field"><span>Payment Terms</span><input value={invoice.terms} onChange={event => setInvoice({ ...invoice, terms: event.target.value })} placeholder="e.g. Due on receipt"/></label>
-        <label className="finance-field"><span>Due Date</span><input type="date" value={invoice.due_date} onChange={event => setInvoice({ ...invoice, due_date: event.target.value })}/></label>
+        <label className="finance-field"><span>Due Date</span><input type="date" min={editingInvoiceId ? undefined : today()} value={invoice.due_date} onChange={event => setInvoice({ ...invoice, due_date: event.target.value })}/></label>
         <label className="finance-field"><span>Reference / Work Order</span><input value={invoice.reference_work_order} onChange={event => setInvoice({ ...invoice, reference_work_order: event.target.value })}/></label>
         <label className="finance-field"><span>Place of Supply</span><input value={invoice.place_of_supply} onChange={event => setInvoice({ ...invoice, place_of_supply: event.target.value })}/></label>
       </div></section>

@@ -33,14 +33,18 @@ export type BufferInfo = {
   days_late?: number
 }
 
-// Time Taken columns: "14 min" under an hour, "1 hr 10 min" above; "—" when nothing was recorded.
+// Time shown as "10 sec", "1 min 20 sec", "1 hr 2 min 10 sec"; "—" when no time was recorded.
 const fmtTaken = (seconds?: number | null) => {
   if (seconds == null || !Number.isFinite(Number(seconds))) return '—'
-  const mins = Math.round(Number(seconds) / 60)
-  if (mins < 60) return `${mins} min`
-  const hrs = Math.floor(mins / 60)
-  const rest = mins % 60
-  return rest ? `${hrs} hr ${rest} min` : `${hrs} hr`
+  const total = Math.max(0, Math.round(Number(seconds)))
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const parts: string[] = []
+  if (hrs) parts.push(`${hrs} hr`)
+  if (mins) parts.push(`${mins} min`)
+  if (secs || !parts.length) parts.push(`${secs} sec`)
+  return parts.join(' ')
 }
 
 export type PackageTrackingRow = {

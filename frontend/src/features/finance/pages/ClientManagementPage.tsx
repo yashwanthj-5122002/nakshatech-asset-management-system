@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { useAuth } from '../../../context/AuthContext'
-import { apiFetch, downloadFile, uploadExcel } from '../../../lib/api'
+import { apiFetch, apiFetchConfirmDuplicate, downloadFile, uploadExcel } from '../../../lib/api'
 import type { FinanceClient, FinanceClientSourceTeam, FinanceClientType, FinanceProject, FinanceProjectMasterStatus, FinanceProjectMasterUser } from '../../../types'
 import '../finance-expenses.css'
 
@@ -343,7 +343,7 @@ export function ClientManagementPage() {
       }
       const saved = editingClientId
         ? await apiFetch<FinanceClient>(`/finance/clients/${editingClientId}`, { method: 'PUT', body: JSON.stringify(payload) })
-        : await apiFetch<FinanceClient>('/finance/clients', { method: 'POST', body: JSON.stringify({ ...payload, client_code: client_code.trim().toUpperCase() }) })
+        : await apiFetchConfirmDuplicate<FinanceClient>('/finance/clients', { method: 'POST', body: JSON.stringify({ ...payload, client_code: client_code.trim().toUpperCase() }) })
       const selected = await loadClients(saved.id)
       await loadProjects(selected)
       setClientEditorOpen(false)
@@ -354,21 +354,6 @@ export function ClientManagementPage() {
     } finally {
       setBusy('')
     }
-  }
-
-  function startAddProject() {
-    if (!selectedClient) return
-    setEditingProjectId(null)
-    setProjectForm({
-      ...emptyProjectForm,
-      task: selectedClient.task || '',
-      project_source_person_name: selectedClient.bd_name || selectedClient.source_person_name || '',
-      client_awarded_by_name: selectedClient.contact_person_name,
-    })
-    setProjectEditorOpen(true)
-    setClientEditorOpen(false)
-    setMessage('')
-    setError('')
   }
 
   function startEditProject(project: FinanceProject) {
@@ -417,7 +402,7 @@ export function ClientManagementPage() {
       }
       const saved = editingProjectId
         ? await apiFetch<FinanceProject>(`/finance/clients/${selectedClient.id}/projects/${editingProjectId}`, { method: 'PUT', body: JSON.stringify(payload) })
-        : await apiFetch<FinanceProject>(`/finance/clients/${selectedClient.id}/projects`, { method: 'POST', body: JSON.stringify({ ...payload, project_code: project_code.trim().toUpperCase() }) })
+        : (() => { throw new Error('Projects are created by BD and approved by Finance. Finance cannot create a project directly.') })()
       await loadProjects(selectedClient.id)
       await loadClients(selectedClient.id)
       await loadAllProjects()
@@ -639,7 +624,7 @@ export function ClientManagementPage() {
           </article>
 
           <article className="finance-panel">
-            <div className="finance-panel-header"><div><span className="finance-panel-kicker">PROJECT MASTER</span><h2>Projects Under {selectedClient.client_code}</h2><p>Project IDs/Numbers are entered manually by Finance/Admin and reused by Expense, Travel/KM and V5 geofence verification. Employee assignment is retained for staffing reports, while project lifecycle/status determines whether any employee can raise a new claim. Employees receive Client Name + Project Name/ID + Task, but never contact/BD/commercial fields.</p></div>{!readOnly && <button className="finance-primary-button" disabled={!selectedClient.is_active} onClick={startAddProject}><Plus size={15}/> Add Project</button>}</div>
+            <div className="finance-panel-header"><div><span className="finance-panel-kicker">PROJECT MASTER</span><h2>Projects Under {selectedClient.client_code}</h2><p>Projects are created by BD and approved by Finance; their IDs/Numbers are reused by Expense, Travel/KM and V5 geofence verification. Employee assignment is retained for staffing reports, while project lifecycle/status determines whether any employee can raise a new claim. Employees receive Client Name + Project Name/ID + Task, but never contact/BD/commercial fields.</p></div></div>
             <div className="finance-table-wrap"><table className="finance-table finance-client-project-table"><thead><tr><th>Project Number</th><th>Internal Project</th><th>BD Project Manager / Reporting</th><th>Assigned Employees</th><th>Period</th><th>Status</th><th>Travel Availability</th><th>Report</th>{!readOnly && <th>Action</th>}</tr></thead><tbody>
               {projects.map(project => <tr key={project.id}><td><strong>{project.project_code}</strong><small><br/>Employee-visible ID</small></td><td>{project.project_name}<small>{project.task ? <><br/>{project.task}</> : project.description ? <><br/>{project.description}</> : null}</small></td><td><strong>{project.project_manager_name || 'No Project Manager'}</strong><small><br/>Reporting: {project.reporting_manager_name || 'Not assigned'}</small></td><td><strong>{project.assigned_employees.length}</strong><small><br/>{project.assigned_employees.length ? project.assigned_employees.map(item => item.full_name).join(', ') : 'No employees assigned'}</small></td><td>{project.start_date || 'Not set'}<small><br/>to {project.end_date || 'Not set'}</small></td><td><span className={`finance-status ${project.lifecycle_status === 'active' ? 'tone-success' : project.lifecycle_status === 'upcoming' ? 'tone-pending' : 'tone-draft'}`}>{projectStatus(project)}</span></td><td>{project.expense_allowed ? <span className="finance-status tone-success">Claims Open</span> : <span className="finance-status tone-warning">Claims Blocked</span>}<small>{project.expense_block_reason ? <><br/>{project.expense_block_reason}</> : null}</small></td><td><button className="finance-secondary-button" type="button" disabled={busy === `project-report-${project.id}`} onClick={() => void downloadProjectReport(project)}><Download size={14}/> Excel</button></td>{!readOnly && <td><button className="finance-secondary-button" onClick={() => startEditProject(project)}><Edit3 size={14}/> Edit</button></td>}</tr>)}
               {!projects.length && <tr><td colSpan={readOnly ? 8 : 9}><div className="finance-empty-state">No projects exist under this client yet.</div></td></tr>}

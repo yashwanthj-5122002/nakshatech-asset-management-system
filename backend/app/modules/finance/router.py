@@ -61,7 +61,6 @@ from app.modules.finance.service import (
     assigned_projects_for_user,
     client_payload,
     client_projects,
-    create_client_project,
     create_finance_client,
     admin_decision,
     claim_payload,
@@ -310,6 +309,12 @@ def create_client(
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
     _require_role(auth, ADMIN_ROLE)
+    from app.core.duplicate_check import enforce_new_record_rules
+    enforce_new_record_rules(
+        db, company_name=payload.client_name,
+        emails=[payload.client_email, payload.contact_person_email],
+        confirmed=payload.confirm_company_duplicate,
+    )
     try:
         client = create_finance_client(db, actor=auth.user, payload=payload)
     except ValueError as exc:
@@ -387,31 +392,6 @@ def list_client_projects(
     if client is None:
         raise HTTPException(status_code=404, detail="Finance client not found")
     return [project_payload(project) for project in client_projects(db, client_id)]
-
-
-@router.post("/clients/{client_id}/projects", response_model=FinanceProjectResponse, status_code=status.HTTP_201_CREATED)
-def create_project_for_client(
-    client_id: int,
-    payload: FinanceClientProjectCreateRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-    auth: CurrentAuth = Depends(get_current_auth),
-) -> dict:
-    _require_role(auth, ADMIN_ROLE, FINANCE_ROLE)
-    client = db.get(FinanceClient, client_id)
-    if client is None:
-        raise HTTPException(status_code=404, detail="Finance client not found")
-    try:
-        project = create_client_project(db, client=client, actor=auth.user, payload=payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    record_audit(
-        db, event_type="FINANCE_CLIENT_PROJECT_CREATED", request=request, user=auth.user, module="finance",
-        target_type="finance_project", target_id=project.id,
-        details={"client_code": client.client_code, "project_code": project.project_code, "project_name": project.project_name, "task": payload.task, "project_status": payload.project_status or ("active" if payload.is_active else "inactive"), "project_manager_id": project.master_profile.project_manager_id if project.master_profile else None, "project_manager_control": "bd_owned_read_only", "reporting_manager_id": payload.reporting_manager_id, "assigned_employee_ids": payload.assigned_employee_ids, "project_source_team": project.project_source_team, "project_source_person_name": project.project_source_person_name},
-    )
-    db.commit(); db.refresh(project)
-    return project_payload(project)
 
 
 @router.put("/clients/{client_id}/projects/{project_id}", response_model=FinanceProjectResponse)

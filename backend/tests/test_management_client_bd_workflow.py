@@ -103,7 +103,7 @@ def _register(manager, assignee, code):
     with AuthAs(manager) as api:
         body = {
             "client_code": code, "client_name": f"Client {code}", "contact_person_name": "Client contact",
-            "contact_person_email": "client@example.com",
+            "contact_person_email": f"client-{code.lower()}@example.com",
         }
         assert api.post(REGISTER, json=body).status_code == 422
         response = api.post(REGISTER, json={**body, "assigned_bd_user_id": assignee.id})

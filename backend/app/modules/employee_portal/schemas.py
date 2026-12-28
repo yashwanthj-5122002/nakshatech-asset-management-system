@@ -223,6 +223,7 @@ class TicketSummaryResponse(BaseModel):
     sla_warning: bool = False
     sla_breached: bool = False
     sla_escalation_level: str = "none"
+    assigned_to_id: int | None = None
     assigned_to_name: str | None
     queue_position: int | None = None
     created_at: datetime

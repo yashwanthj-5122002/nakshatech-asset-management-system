@@ -24,6 +24,7 @@ class BdEmployeeProspect(Base):
     contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     contact_phone: Mapped[str | None] = mapped_column(String(80), nullable=True)
     source: Mapped[str] = mapped_column(String(40), nullable=False, default="other")
+    source_other: Mapped[str | None] = mapped_column(String(100), nullable=True)
     service_interest: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="new")
     custom_response: Mapped[str | None] = mapped_column(String(100), nullable=True)

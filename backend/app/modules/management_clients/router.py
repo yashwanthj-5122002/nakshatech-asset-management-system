@@ -142,6 +142,7 @@ def list_bd_assignees(db: Session = Depends(get_db), auth: CurrentAuth = Depends
 
 class ManagementClientRegistrationInput(ManagementClientInput):
     assigned_bd_user_id: int = Field(gt=0)
+    confirm_company_duplicate: bool = False
 
 
 @router.post("", response_model=ManagementClientResponse, status_code=status.HTTP_201_CREATED)
@@ -151,11 +152,17 @@ def create_management_client(
 ):
     _management_only(auth)
     _check_code(db, payload.client_code)
+    from app.core.duplicate_check import enforce_new_record_rules
+    enforce_new_record_rules(
+        db, company_name=payload.client_name,
+        emails=[payload.client_email, payload.contact_person_email],
+        confirmed=payload.confirm_company_duplicate,
+    )
     assignee = db.scalar(_eligible_bd_users().where(User.id == payload.assigned_bd_user_id))
     if assignee is None:
         raise HTTPException(status_code=422, detail="Select an active BD Employee or BD Manager")
     row = ManagementClientIntake(
-        **payload.model_dump(), source_person_name=auth.user.full_name,
+        **payload.model_dump(exclude={"confirm_company_duplicate"}), source_person_name=auth.user.full_name,
         created_by_id=auth.user.id, updated_by_id=auth.user.id, is_active=True,
     )
     try:

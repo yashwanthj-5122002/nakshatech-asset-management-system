@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Building2, CheckCircle2, FolderPlus, Link2, ShieldCheck, UserRoundCheck, X } from 'lucide-react'
-import { apiFetch } from '../../lib/api'
+import { Building2, CheckCircle2, FolderPlus, ShieldCheck, UserRoundCheck, X } from 'lucide-react'
+import { apiFetch, apiFetchConfirmDuplicate, DuplicateDeniedError } from '../../lib/api'
 import './bde-prospect-conversion.css'
+import { countryOptions, getCountryTax } from './countryTaxOptions'
 
 type Prospect = {
   id: number
@@ -31,10 +32,11 @@ export function BDEmployeeProspectConversion({
   onViewClient: (clientId: number) => void
   onCreateProject: (clientId: number) => void
 }) {
-  const [mode, setMode] = useState<'new' | 'existing'>('new')
   const [options, setOptions] = useState<Options | null>(null)
-  const [existingId, setExistingId] = useState('')
   const [loading, setLoading] = useState(true)
+  const [countrySearch, setCountrySearch] = useState('India')
+  const [countryOpen, setCountryOpen] = useState(false)
+  const [activeCountryIndex, setActiveCountryIndex] = useState(-1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [converted, setConverted] = useState<Converted | null>(null)
@@ -59,8 +61,6 @@ export function BDEmployeeProspectConversion({
           const row = data.clients.find(c => c.id === data.converted_client_id)
           if (row) setConverted({client_id: row.id, client_code: row.client_code, client_name: row.client_name, already_converted: true})
         }
-        const matching = data.clients.find(c => c.client_name.trim().toLowerCase() === prospect.company_name.trim().toLowerCase())
-        if (matching) { setMode('existing'); setExistingId(String(matching.id)) }
       })
       .catch(exc => { if (!cancelled) setError(exc instanceof Error ? exc.message : 'Could not load client options') })
       .finally(() => { if (!cancelled) setLoading(false) })
@@ -70,16 +70,48 @@ export function BDEmployeeProspectConversion({
   const setField = <K extends keyof ClientForm>(key: K, value: ClientForm[K]) => setForm(old => ({...old, [key]: value}))
   const exactMatches = options?.clients.filter(c => c.client_name.trim().toLowerCase() === prospect.company_name.trim().toLowerCase()) || []
 
+  const taxConfig = getCountryTax(form.country)
+
+  const filteredCountries = countryOptions.filter(country =>
+    country.search.includes(countrySearch.trim().toLowerCase())
+  )
+
+  useEffect(() => {
+    if (!countryOpen || activeCountryIndex < 0) return
+
+    document.getElementById(
+      `bde-country-option-${activeCountryIndex}`
+    )?.scrollIntoView({
+      block: 'nearest',
+      behavior: 'auto'
+    })
+  }, [countryOpen, activeCountryIndex])
+
+  function selectCountry(country: string) {
+    setActiveCountryIndex(-1)
+    setForm(old => ({
+      ...old,
+      country,
+      gst_number: old.country === country ? old.gst_number : ''
+    }))
+    setCountrySearch(country)
+    setCountryOpen(false)
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || loading || converted) return
+
+    if (!countryOptions.some(c => c.name === form.country) ||
+        countrySearch !== form.country) {
+      setError('Please select a valid country from the dropdown.')
+      return
+    }
     setBusy(true); setError('')
     try {
-      const data = await apiFetch<Converted>(`/bd-employee/prospects/${prospect.id}/convert`, {
+      const data = await apiFetchConfirmDuplicate<Converted>(`/bd-employee/prospects/${prospect.id}/convert`, {
         method: 'POST',
-        body: JSON.stringify(mode === 'existing'
-          ? {mode, existing_client_id: Number(existingId)}
-          : {mode, client: {
+        body: JSON.stringify({mode: 'new', client: {
             ...form, client_code: form.client_code.trim().toUpperCase(),
             client_name: prospect.company_name,
             contact_person_name: form.contact_person_name.trim(),
@@ -90,10 +122,11 @@ export function BDEmployeeProspectConversion({
             task: form.task || null, address: form.address || null,
             gst_number: form.gst_number || null,
           }}),
-      })
+      }, body => ({...body, client: {...(body.client as object), confirm_company_duplicate: true}}))
       setConverted(data)
       onConverted()
     } catch (exc) {
+      if (exc instanceof DuplicateDeniedError) return
       setError(exc instanceof Error ? exc.message : 'Client conversion could not be completed')
     } finally { setBusy(false) }
   }
@@ -102,12 +135,12 @@ export function BDEmployeeProspectConversion({
     <section className="bde-convert-dialog" role="dialog" aria-modal="true" aria-label="Convert prospect to client">
       <header className="bde-convert-header">
         <div><span className="bde-convert-eyebrow">BUSINESS DEVELOPMENT · CLIENT REGISTRATION</span>
-          <h2>{converted ? (converted.already_converted ? 'Client Already Linked' : mode === 'existing' ? 'Client Linked Successfully!' : 'Client Created Successfully!') : 'Convert Prospect to Client'}</h2></div>
+          <h2>{converted ? (converted.already_converted ? 'Client Already Linked' : 'Client Created Successfully!') : 'Convert Prospect to Client'}</h2></div>
         <button type="button" className="bde-convert-icon" onClick={onClose} disabled={busy} aria-label="Close"><X size={20}/></button>
       </header>
       {converted ? <div className="bde-convert-success">
         <CheckCircle2 size={52} color="#13a66c"/>
-        <h3>{converted.already_converted ? 'Client Already Linked' : mode === 'existing' ? 'Client Linked Successfully!' : 'Client Registered Successfully!'}</h3>
+        <h3>{converted.already_converted ? 'Client Already Linked' : 'Client Registered Successfully!'}</h3>
         <p><strong>{converted.client_name}</strong> is linked to this prospect.</p>
         <small>Client ID: {converted.client_code} · Your original contact history is preserved.</small>
         <div className="bde-convert-actions center">
@@ -120,11 +153,7 @@ export function BDEmployeeProspectConversion({
         {loading ? <p className="bde-convert-muted">Checking your existing BD clients…</p> : options?.converted ?
           <p className="bde-convert-muted">This prospect has already been converted. Contact your BD Manager if its linked client is unavailable.</p> :
           <form onSubmit={submit} className="bde-convert-form">
-            <fieldset className="bde-convert-modes"><legend>Client Type</legend>
-              <label><input type="radio" checked={mode === 'new'} onChange={() => setMode('new')}/> New Client</label>
-              <label><input type="radio" checked={mode === 'existing'} onChange={() => setMode('existing')}/> Existing Client (Link)</label>
-            </fieldset>
-            {mode === 'new' ? <div className="bde-convert-grid">
+            <div className="bde-convert-grid">
               <label>Company / Client Name *<input value={form.client_name} disabled readOnly title="Same company as prospect" /></label>
               <label>Client ID / Code *<input required maxLength={32} value={form.client_code} onChange={e => setField('client_code', e.target.value.toUpperCase())} placeholder="Enter unique official Client ID" /></label>
               <label>Contact Person *<input required minLength={2} maxLength={255} value={form.contact_person_name} onChange={e => setField('contact_person_name', e.target.value)}/></label>
@@ -141,21 +170,215 @@ export function BDEmployeeProspectConversion({
                     <option key={dept.code} value={dept.label}>{dept.label}</option>)}
                 </select>
               </label>
-              <label>Client Category<select value={form.client_type} onChange={e => setField('client_type', e.target.value as 'client' | 'uav')}><option value="client">Client</option><option value="uav">UAV</option></select></label>
-              <label>Country<input required value={form.country} maxLength={100} onChange={e => setField('country', e.target.value)}/></label>
-              <label>GST Number (optional)<input value={form.gst_number} maxLength={32} onChange={e => setField('gst_number', e.target.value.toUpperCase())}/></label>
+
+              <div style={{ position: 'relative', minWidth: 0 }}
+  onBlur={e => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setCountryOpen(false)
+      setCountrySearch(form.country)
+    }
+  }}
+  onKeyDown={e => {
+    if (e.key === 'Escape') {
+      setCountryOpen(false)
+      setCountrySearch(form.country)
+    }
+  }}
+>
+  <label htmlFor="bde-country-search">Country *</label>
+  <div style={{ position: 'relative', marginTop: 5 }}>
+    <input
+      id="bde-country-search"
+      required
+      autoComplete="off"
+      value={countrySearch}
+      placeholder="Search country..."
+      aria-expanded={countryOpen}
+      aria-controls="bde-country-options"
+      style={{ width: '100%', paddingRight: 35 }}
+      onFocus={() => {
+        setCountrySearch('')
+        setActiveCountryIndex(-1)
+        setCountryOpen(true)
+      }}
+      onChange={e => {
+        setCountrySearch(e.target.value)
+        setActiveCountryIndex(-1)
+        setCountryOpen(true)
+      }}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-activedescendant={
+        countryOpen && activeCountryIndex >= 0
+          ? `bde-country-option-${activeCountryIndex}`
+          : undefined
+      }
+      onKeyDown={e => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault()
+
+          if (!countryOpen) {
+            setCountrySearch('')
+            setCountryOpen(true)
+            setActiveCountryIndex(0)
+            return
+          }
+
+          if (filteredCountries.length > 0) {
+            setActiveCountryIndex(index =>
+              Math.min(index + 1, filteredCountries.length - 1)
+            )
+          }
+        }
+
+        else if (e.key === 'ArrowUp') {
+          e.preventDefault()
+
+          if (!countryOpen) {
+            setCountrySearch('')
+            setCountryOpen(true)
+            setActiveCountryIndex(0)
+            return
+          }
+
+          if (filteredCountries.length > 0) {
+            setActiveCountryIndex(index =>
+              Math.max(index - 1, 0)
+            )
+          }
+        }
+
+        else if (e.key === 'Enter' && countryOpen) {
+          e.preventDefault()
+
+          const selected = filteredCountries[activeCountryIndex]
+
+          if (selected) {
+            selectCountry(selected.name)
+          } else if (filteredCountries.length === 1) {
+            selectCountry(filteredCountries[0].name)
+          }
+        }
+
+        else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setCountryOpen(false)
+          setCountrySearch(form.country)
+          setActiveCountryIndex(-1)
+        }
+
+        else if (e.key === 'Tab') {
+          setCountryOpen(false)
+          setCountrySearch(form.country)
+          setActiveCountryIndex(-1)
+        }
+      }}
+    />
+    <button
+      type="button"
+      aria-label="Show countries"
+      tabIndex={-1}
+      style={{
+        position: 'absolute',
+        right: 8,
+        top: '50%',
+        transform: 'translateY(-50%)',
+        border: 0,
+        background: 'transparent',
+        cursor: 'pointer',
+        color: '#17365d'
+      }}
+      onClick={() => {
+        setCountrySearch(countryOpen ? form.country : '')
+        setActiveCountryIndex(-1)
+        setCountryOpen(!countryOpen)
+      }}
+    >
+      &#9662;
+    </button>
+  </div>
+
+  {countryOpen && (
+    <div id="bde-country-options" role="listbox" style={{
+      position: 'absolute',
+      top: '100%',
+      left: 0,
+      right: 0,
+      maxHeight: 230,
+      overflowY: 'auto',
+      background: '#ffffff',
+      border: '1px solid #d5e0ec',
+      borderRadius: 8,
+      boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+      zIndex: 100
+    }}>
+      {filteredCountries.length === 0 && (
+        <div style={{ padding: 12, color: '#64748b' }}>
+          No matching countries
+        </div>
+      )}
+
+      {filteredCountries.map((country, index) => (
+        <button
+          key={country.code}
+          id={`bde-country-option-${index}`}
+          role="option"
+          aria-selected={form.country === country.name}
+          tabIndex={-1}
+          type="button"
+          onMouseEnter={() => setActiveCountryIndex(index)}
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => selectCountry(country.name)}
+          style={{
+            display: 'block',
+            width: '100%',
+            textAlign: 'left',
+            padding: '10px 12px',
+            border: 0,
+            borderBottom: '1px solid #f1f5f9',
+            background: activeCountryIndex === index
+              ? '#dbeafe'
+              : form.country === country.name
+                ? '#eaf3fc' : '#ffffff',
+            color: '#17365d',
+            cursor: 'pointer'
+          }}
+        >
+          {country.name}
+          <small style={{
+            float: 'right',
+            color: '#64748b'
+          }}>
+            {country.code}
+          </small>
+        </button>
+      ))}
+    </div>
+  )}
+</div>
+              <label>
+  {taxConfig.label} (optional)
+  <input
+    value={form.gst_number}
+    maxLength={32}
+    placeholder={taxConfig.placeholder}
+    title={taxConfig.placeholder}
+    onChange={e => setField(
+      'gst_number',
+      e.target.value.toUpperCase().replace(/\s/g, '')
+    )}
+  />
+</label>
               <label className="bde-convert-wide">Address<textarea rows={2} maxLength={3000} value={form.address} onChange={e => setField('address', e.target.value)}/></label>
-            </div> : <div className="bde-convert-grid">
-              <label className="bde-convert-wide">Select Your Existing Client *<select required value={existingId} onChange={e => setExistingId(e.target.value)}><option value="">Select an existing authorized BD client</option>{exactMatches.map(c => <option key={c.id} value={c.id}>{c.client_code} · {c.client_name}</option>)}</select></label>
-              <p className="bde-convert-wide bde-convert-muted">Only clients already authorized for your BD Employee account are shown. The company name must match the prospect.</p>
-            </div>}
+            </div>
             <div className="bde-convert-duplicate"><ShieldCheck size={18}/><div><strong>Duplicate Check</strong>
-              <p>{exactMatches.length > 0 ? `${exactMatches.length} matching client(s) found in your register. Choose Existing Client (Link) to avoid duplicates.` : 'No same-name client found in your accessible BD client register. The server checks all client names and IDs again before creation.'}</p>
+              <p>{exactMatches.length > 0 ? `${exactMatches.length} matching client(s) found in your register. You will be asked to Allow or Deny before a same-name client is created.` : 'No same-name client found in your accessible BD client register. The server checks all client names and IDs again before creation.'}</p>
             </div></div>
             <footer className="bde-convert-actions">
               <button type="button" className="bde-convert-secondary" onClick={onClose}>Cancel</button>
-              <button type="submit" className="bde-convert-primary" disabled={busy || (mode === 'existing' ? !existingId : exactMatches.length > 0)}>
-                {busy ? 'Saving…' : mode === 'new' ? 'Create Client' : 'Link Client'}
+              <button type="submit" className="bde-convert-primary" disabled={busy}>
+                {busy ? 'Saving…' : 'Create Client'}
               </button>
             </footer>
           </form>}

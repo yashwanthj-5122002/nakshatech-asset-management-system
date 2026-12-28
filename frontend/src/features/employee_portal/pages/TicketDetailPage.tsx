@@ -174,6 +174,8 @@ export function TicketDetailPage() {
   const canReply = requester || ticket.can_handle
   const sla = ticketSlaDisplay(ticket, nowMs)
   const progress = ticketProgressFromStatus(ticket.status)
+  const isAssignedToMe =
+    user?.id != null && ticket.assigned_to_id === user.id
 
   return <>
     <DashboardHeader eyebrow={`${ticket.ticket_code} · ${ticket.department.replace('_', ' ').toUpperCase()}`} title={ticket.title} description={`${ticket.requester_name} · ${ticket.branch_name} · Raised ${formatStandardDateTime(ticket.created_at)}`} />
@@ -246,7 +248,30 @@ export function TicketDetailPage() {
 
         {ticket.can_handle && progress === 'not_started' && <div className="ticket-handler-controls ticket-simple-handler"><span className="section-kicker">DEPARTMENT ACTION</span><p>Accepting the issue assigns it to you and changes the visible status to ongoing.</p><button className="ticket-accept-button" onClick={acceptIssue} disabled={loading}><UserCheck size={18} />{loading ? 'Accepting…' : 'Accept Issue'}</button></div>}
 
-        {ticket.can_handle && progress === 'ongoing' && <div className="ticket-handler-controls ticket-simple-handler"><span className="section-kicker">COMPLETE THE WORK</span>{ticket.assigned_to_name && <p>Currently assigned to <strong>{ticket.assigned_to_name}</strong>.</p>}<button className="secondary-button" onClick={takeOwnership} disabled={loading}><UserCheck size={17} />Assign to Me</button><label><span>Resolution Notes *</span><textarea value={resolution} onChange={event => setResolution(event.target.value)} rows={5} placeholder="Describe the fix, replacement, configuration, or action completed" /></label><button className="ticket-complete-button" onClick={completeIssue} disabled={loading}><CheckCircle2 size={18} />{loading ? 'Saving…' : 'Mark Completed'}</button></div>}
+        {ticket.can_handle && progress === 'ongoing' && <div className="ticket-handler-controls ticket-simple-handler"><span className="section-kicker">COMPLETE THE WORK</span>{isAssignedToMe ? (
+          <p style={{ color: '#15803d' }}>
+            Currently assigned to you.
+          </p>
+        ) : (
+          ticket.assigned_to_name && (
+            <p>Currently assigned to <strong>{ticket.assigned_to_name}</strong>.</p>
+          )
+        )}<button
+          className="secondary-button"
+          onClick={takeOwnership}
+          disabled={loading || isAssignedToMe}
+          style={isAssignedToMe ? {
+            backgroundColor: '#e2f3e9',
+            color: '#15803d',
+            borderColor: '#c6e7d2',
+            fontWeight: 600,
+            opacity: 1,
+            cursor: 'default',
+          } : undefined}
+        >
+          <UserCheck size={17} />
+          {isAssignedToMe ? 'Assigned to Me' : 'Assign to Me'}
+        </button><label><span>Resolution Notes *</span><textarea value={resolution} onChange={event => setResolution(event.target.value)} rows={5} placeholder="Describe the fix, replacement, configuration, or action completed" /></label><button className="ticket-complete-button" onClick={completeIssue} disabled={loading}><CheckCircle2 size={18} />{loading ? 'Saving…' : 'Mark Completed'}</button></div>}
 
         {ticket.resolution && <div className="ticket-resolution"><MessageCircle size={18} /><div><strong>Resolution</strong><p>{ticket.resolution}</p></div></div>}
         {error && <div className="error-message">{error}</div>}
