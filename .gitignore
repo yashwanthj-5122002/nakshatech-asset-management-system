@@ -74,3 +74,6 @@ service-account*.json
 NakshaTech_Readable_Backup/
 NakshaTech_Safety_Backup_*/
 ERP_Data_RP_*.xlsx
+
+# Machine-specific Compose overrides, never committed
+docker-compose.local*.yml

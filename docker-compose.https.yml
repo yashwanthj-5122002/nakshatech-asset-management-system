@@ -1,20 +1,9 @@
-# Local HTTPS overlay. Load LAST, after the files the stack already uses:
-#   https://localhost:8188  protected compiled frontend
+# Optional overlay. HTTPS itself (port 8188) is in docker-compose.yml. This adds:
 #   https://localhost:8189  Vite development server (HMR over WSS)
-# Certificate: scripts/make-local-cert.ps1. Rollback: drop this file and recreate nginx.
+# and keeps the certificate in the host folder used by scripts/make-local-cert.ps1.
 services:
-  frontend-protected:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile.production
-    restart: unless-stopped
-
-  nginx:
-    ports: !override
-      - "127.0.0.1:8188:8443"
+  nginx-https:
+    ports:
       - "127.0.0.1:8189:8444"
     volumes:
-      - ./nginx/https-local.conf:/etc/nginx/conf.d/default.conf:ro
-      - ${LOCAL_TLS_CERT_DIR:-${LOCALAPPDATA}/NakshaAssetClone/certs}:/etc/nginx/certs:ro
-    depends_on:
-      - frontend-protected
+      - ${LOCAL_TLS_CERT_DIR:-${LOCALAPPDATA}/NakshaAssetClone/certs}:/etc/nginx/certs
