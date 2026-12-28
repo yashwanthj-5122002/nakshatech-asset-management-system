@@ -7,6 +7,7 @@ import { StatCard } from '../../../components/StatCard'
 import { apiBlob, apiFetch, downloadFile } from '../../../lib/api'
 import type { CurrencyPayload } from '../../commercial/types'
 import { FinanceBillingBasis, type InvoiceLinks, type RecommendationApply } from '../../commercial/components/FinanceBillingBasis'
+import { getAdvanceProjects } from '../advancePaymentApi'
 import { InvoiceA4Document } from '../components/InvoiceA4Document'
 import { invoiceTemplateQuery, type InvoiceTemplate } from '../components/InvoiceTemplateSelector'
 import {
@@ -93,6 +94,12 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
   const [busy, setBusy] = useState('')
   const [search, setSearch] = useState('')
   const [pipelinePage, setPipelinePage] = useState(1)
+  // Advance status for the Billing Pipeline: read from the existing Client Advance Payments data
+  // (received / adjusted per project_id). null = not loaded or failed -> no badge, no advance filtering.
+  type AdvanceFilter = 'all' | 'given' | 'none'
+  const [advanceFilter, setAdvanceFilter] = useState<AdvanceFilter>('all')
+  const [advanceByProject, setAdvanceByProject] = useState<Map<number, { received: number; available: number }> | null>(null)
+  const advanceSeqRef = useRef(0)
   const PIPELINE_PAGE_SIZE = 5
   const [preview, setPreview] = useState<InvoiceDocumentPayload | null>(null)
   const [template, setTemplate] = useState<InvoiceTemplate>('modern_teal')
@@ -207,7 +214,24 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
     void apiFetch<BadDebtRow[]>('/operations/lifecycle/bad-debts').then(setBadDebts).catch(() => setBadDebts([]))
   }
 
+  function loadAdvances() {
+    const seq = ++advanceSeqRef.current
+    void getAdvanceProjects()
+      .then(rows => {
+        if (seq !== advanceSeqRef.current) return
+        const map = new Map<number, { received: number; available: number }>()
+        for (const row of rows) {
+          const received = Number(row.received_amount ?? 0)
+          const adjusted = Number(row.adjusted_amount ?? 0)
+          map.set(row.project_id, { received, available: Math.max(Math.round((received - adjusted) * 100) / 100, 0) })
+        }
+        setAdvanceByProject(map)
+      })
+      .catch(() => { if (seq === advanceSeqRef.current) setAdvanceByProject(null) })
+  }
+
   function loadDashboard() {
+    loadAdvances()
     setLoading(true)
     setError('')
     void apiFetch<LifecycleDashboard>('/operations/lifecycle/dashboard')
@@ -227,6 +251,14 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
   }
 
   useEffect(() => { loadDashboard(); if (!embedded) loadBadDebts() }, [])
+  // Pick up advances applied in Client Advance Payments (another tab/page) when Finance returns here.
+  useEffect(() => {
+    if (embedded) return
+    const refresh = () => { if (document.visibilityState === 'visible') loadAdvances() }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
+  }, [])
   useEffect(() => { if (embeddedProjectId != null) setSelectedId(embeddedProjectId) }, [embeddedProjectId])
   useEffect(() => { void apiFetch<CurrencyPayload>('/commercial/currencies').then(setCurrencies).catch(() => undefined) }, [])
   useEffect(() => { if (selectedId) loadDetail(selectedId) }, [selectedId])
@@ -259,9 +291,13 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
     // close directly from the Finance Dashboard instead.
     const rows = (dashboard?.projects ?? []).filter(row => !row.non_billable && (!embedded || row.id === embeddedProjectId))
     const term = search.trim().toLowerCase()
-    if (!term) return rows
-    return rows.filter(row => row.project_code.toLowerCase().includes(term) || (row.client_name || '').toLowerCase().includes(term) || (row.client_id || '').toLowerCase().includes(term))
-  }, [dashboard, search])
+    // Advance filter applies to the whole list (before pagination) and only when advance data loaded.
+    const byAdvance = advanceByProject && advanceFilter !== 'all'
+      ? rows.filter(row => ((advanceByProject.get(row.id)?.received ?? 0) > 0) === (advanceFilter === 'given'))
+      : rows
+    if (!term) return byAdvance
+    return byAdvance.filter(row => row.project_code.toLowerCase().includes(term) || (row.client_name || '').toLowerCase().includes(term) || (row.client_id || '').toLowerCase().includes(term))
+  }, [dashboard, search, advanceFilter, advanceByProject])
 
   // Summary counts come from the backend and still include hidden free pilots.
   const hiddenPilotCounts = useMemo(() => {
@@ -632,12 +668,20 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
       {!embedded && <section className="operations-panel">
         <header><div><span className="operations-kicker">PROJECT REGISTER</span><h2>Billing Pipeline</h2></div></header>
         <div className="operations-field operations-span-2"><input placeholder="Search Project ID or Client" value={search} onChange={e => { setSearch(e.target.value); setPipelinePage(1) }} /></div>
+        <div className="billing-advance-filters" role="group" aria-label="Advance filter">
+          {([['all', 'All Projects'], ['given', 'Advance Given'], ['none', 'No Advance']] as [AdvanceFilter, string][]).map(([key, text]) => {
+            const unavailable = key !== 'all' && !advanceByProject
+            return <button key={key} type="button" className={`operations-button${advanceFilter === key ? '' : ' secondary'}`} aria-pressed={advanceFilter === key} disabled={unavailable} title={unavailable ? 'Advance data is not available right now' : undefined} onClick={() => { setAdvanceFilter(key); setPipelinePage(1) }}>{text}</button>
+          })}
+        </div>
         {loading && <div className="operations-empty">Loading...</div>}
         <div className="operations-workflow-tree">
           {projects.slice((Math.min(pipelinePage, Math.max(1, Math.ceil(projects.length / PIPELINE_PAGE_SIZE))) - 1) * PIPELINE_PAGE_SIZE, Math.min(pipelinePage, Math.max(1, Math.ceil(projects.length / PIPELINE_PAGE_SIZE))) * PIPELINE_PAGE_SIZE).map(row => {
             const projectBadDebt = badDebts.find(item => item.project_id === row.id)
             const projectBadDebtMeta = projectBadDebt ? badDebtStatusMeta(projectBadDebt.status) : null
-            return <button key={row.id} type="button" className={row.id === selectedId ? 'active' : ''} onClick={() => setSelectedId(row.id)}>
+            const advance = advanceByProject?.get(row.id)
+            const advanceBadge = advance && advance.received > 0 ? (advance.available > 0 ? 'to-apply' : 'applied') : null
+            return <button key={row.id} type="button" className={`${row.id === selectedId ? 'active' : ''}${advanceBadge ? ' has-advance-badge' : ''}`.trim()} onClick={() => setSelectedId(row.id)}>
               <span className="operations-workflow-step-number">{row.project_code.slice(-2)}</span>
               <span>
                 <strong>{row.project_code}</strong>
@@ -645,6 +689,7 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
                 <small className={`operations-status ${lifecycleStatusTone(row.workflow_status)}`}>{billingStatusLabel(row.workflow_status)}</small>
                 {projectBadDebtMeta && <small className={`operations-status ${projectBadDebtMeta.tone}`}>{projectBadDebtMeta.label}</small>}
               </span>
+              {advanceBadge && <span className={`billing-advance-badge ${advanceBadge}`}>{advanceBadge === 'to-apply' ? 'Advance to Apply' : 'Advance Applied'}</span>}
             </button>
           })}
           {!loading && !projects.length && (!dashboard ? (
@@ -664,8 +709,8 @@ export function FinanceBillingPage({ embeddedProjectId }: { embeddedProjectId?: 
             <div className="nk-empty">
               <span className="nk-empty-icon"><Inbox size={22}/></span>
               <h3>No projects match this search</h3>
-              <p>{dashboard.projects.length} project(s) are in the pipeline. Clear the search box to see the full list.</p>
-              <div className="nk-empty-action"><button className="operations-button secondary" onClick={() => setSearch('')}><RefreshCcw size={16}/> Clear search</button></div>
+              <p>{dashboard.projects.length} project(s) are in the pipeline. Clear the search box or filter to see the full list.</p>
+              <div className="nk-empty-action"><button className="operations-button secondary" onClick={() => { setSearch(''); setAdvanceFilter('all'); setPipelinePage(1) }}><RefreshCcw size={16}/> Clear search</button></div>
             </div>
           ))}
         </div>
