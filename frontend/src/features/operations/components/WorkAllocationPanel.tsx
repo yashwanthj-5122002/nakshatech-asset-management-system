@@ -122,6 +122,18 @@ type ImportedAreaForUndo = {
 }
 
 export function MasterImportPanel({ projectId, onImported }: { projectId: number; onImported: () => void }) {
+  const [allowedProjectId, setAllowedProjectId] = useState<number | null>(null)
+  const canImportExcel = allowedProjectId === projectId
+  useEffect(() => {
+    let active = true
+    setAllowedProjectId(null)
+    void apiFetch<{ can_import_excel: boolean }>(
+      `/operations/workflow/ortho/projects/${projectId}/master-import/permission`,
+    ).then(result => {
+      if (active && result.can_import_excel) setAllowedProjectId(projectId)
+    }).catch(() => { if (active) setAllowedProjectId(null) })
+    return () => { active = false }
+  }, [projectId])
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<MasterPreview | null>(null)
   const [busy, setBusy] = useState(false)
@@ -167,7 +179,7 @@ export function MasterImportPanel({ projectId, onImported }: { projectId: number
         `/operations/workflow/ortho/projects/${projectId}/master-import/undo`,
         { method: 'POST', body: JSON.stringify({ package_ids: selectedUndoIds }) },
       )
-      setNotice(`Removed ${result.removed_files} unworked file(s) from ${result.removed_areas} area(s). You can upload the correct Excel now.`)
+      setNotice(`Removed ${result.removed_files} unworked file(s) from ${result.removed_areas} area(s).`)
       await loadUndoOptions()
       onImported()
     } catch (e) {
@@ -178,6 +190,7 @@ export function MasterImportPanel({ projectId, onImported }: { projectId: number
   }
 
   async function previewMaster(selected: File) {
+    if (!canImportExcel) return
     setBusy(true); setError(''); setNotice('')
     try {
       const result = await uploadExcel(
@@ -194,7 +207,7 @@ export function MasterImportPanel({ projectId, onImported }: { projectId: number
   }
 
   async function confirmMaster() {
-    if (!file) return
+    if (!file || !canImportExcel) return
     setBusy(true); setError(''); setNotice('')
     try {
       const summary = await uploadExcel(
@@ -226,17 +239,17 @@ export function MasterImportPanel({ projectId, onImported }: { projectId: number
     <section className="operations-panel pt-master-panel">
       <header>
         <div>
-          <span className="operations-kicker">TEAM LEAD "A", STEP 1 "A" WORK FILE MASTER</span>
-          <h2>Upload the work file  (Excel)</h2>
-          <p>
+          <span className="operations-kicker">{canImportExcel ? "PROJECT MANAGER - WORK FILE MASTER" : "IMPORTED WORK FILES"}</span>
+          <h2>{canImportExcel ? "Upload the work file (Excel)" : "Imported work files"}</h2>
+          {canImportExcel && <p>
             Columns: MARCHE LOTTO 3 , CODE , AREA NAME , FILE NUMBER , PLANNED LENGTH , UOM 
             REMARKS (optional) · FILE NAME (optional). For count-based areas use TOTAL FILES instead
             of FILE NUMBER ” the ERP then creates File 1..N for that Lot/Code/Area (no per-file
             length is invented). You will see a preview first ” nothing is saved until you confirm,
             and files that already have work history are never overwritten.
-          </p>
+          </p>}
         </div>
-        <label className="operations-button">
+        {canImportExcel && <label className="operations-button">
           <Upload size={15} /> {busy ? 'Working…' : 'Upload Excel'}
           <input
             type="file"
@@ -249,7 +262,7 @@ export function MasterImportPanel({ projectId, onImported }: { projectId: number
               if (chosen) void previewMaster(chosen)
             }}
           />
-        </label>
+        </label>}
       </header>
       {error && <div className="operations-alert error">{error}</div>}
       {notice && <div className="operations-alert success">{notice}</div>}
@@ -296,7 +309,7 @@ export function MasterImportPanel({ projectId, onImported }: { projectId: number
           </div>
         </>}
       </div>}
-      {preview && (
+      {canImportExcel && preview && (
         <div className="pt-preview">
           <div className="pt-preview-head">
             <strong><FileSpreadsheet size={14} /> {preview.filename}</strong>

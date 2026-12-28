@@ -240,6 +240,7 @@ export type ItemListResponse = {
   lot_batch?: string | null
   supply_date?: string | null
   can_manage: boolean
+  can_import_excel?: boolean
   can_deliver: boolean
   can_confirm_ready: boolean
   my_user_id: number
@@ -698,6 +699,7 @@ function PackageDetailDrawer({ row, readOnly, onClose }: { row: FlatTrackingRow;
   }
 
   async function importFile(file: File) {
+    if (!items?.can_import_excel) return
     if (await run(
       () => uploadExcel(`/operations/workflow/ortho/work-packages/${row.work_package_id}/items/import`, file),
       `Imported ${file.name}.`,
@@ -880,7 +882,7 @@ function PackageDetailDrawer({ row, readOnly, onClose }: { row: FlatTrackingRow;
         {items?.can_manage && (
           <div className="pt-file-controls">
             <button type="button" className="operations-button secondary" disabled={busy} onClick={() => setAddOpen((v) => !v)}>+ Add File</button>
-            <label className="operations-button secondary pt-upload-label">
+            {items.can_import_excel && <label className="operations-button secondary pt-upload-label">
               <Upload size={14} /> Import Excel/CSV
               <input
                 type="file"
@@ -892,7 +894,7 @@ function PackageDetailDrawer({ row, readOnly, onClose }: { row: FlatTrackingRow;
                   if (file) void importFile(file)
                 }}
               />
-            </label>
+            </label>}
           </div>
         )}
 
