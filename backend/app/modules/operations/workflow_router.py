@@ -1130,7 +1130,8 @@ def workflow_list_items(
     _roles(auth, *TECHNICAL_PM_ROLES, *_WORKFLOW_ROLES)
     _ensure_package_project(db, auth, work_package_id)
     try:
-        return production_items.item_list(db, actor=auth.user, role=_role(auth), work_package_id=work_package_id)
+        result = production_items.item_list(db, actor=auth.user, role=_role(auth), work_package_id=work_package_id)
+        return {**result, "can_import_excel": _role(auth) in TECHNICAL_PM_ROLES and bool(result.get("can_manage"))}
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
@@ -1195,7 +1196,7 @@ async def workflow_import_items(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
+    _roles(auth, *TECHNICAL_PM_ROLES)
     _ensure_package_project(db, auth, work_package_id)
     try:
         _guard_bd_feedback_file_setup(db, work_package_id)
@@ -1539,6 +1540,17 @@ def workflow_package_timeline(
 # selection with the three stage targets. Nothing here resets existing work history.
 # ===========================================================================================
 
+@router.get("/ortho/projects/{project_id}/master-import/permission")
+def workflow_master_import_permission(
+    project_id: int,
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
+    _ensure_project_department(db, auth, project_id)
+    return {"can_import_excel": _role(auth) in TECHNICAL_PM_ROLES}
+
+
 @router.post("/ortho/projects/{project_id}/master-import/preview")
 async def workflow_master_import_preview(
     project_id: int,
@@ -1548,7 +1560,7 @@ async def workflow_master_import_preview(
     auth: CurrentAuth = Depends(get_current_auth),
 ):
     """Parse + validate the uploaded master workbook and return a preview. Writes nothing."""
-    _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
+    _roles(auth, *TECHNICAL_PM_ROLES)
     _ensure_project_department(db, auth, project_id)
     try:
         content = await file.read()
@@ -1571,7 +1583,7 @@ async def workflow_master_import_commit(
     auth: CurrentAuth = Depends(get_current_auth),
 ):
     """Transactional import of the confirmed master workbook (idempotent, history-safe)."""
-    _roles(auth, *TECHNICAL_PM_ROLES, EMPLOYEE_ROLE)
+    _roles(auth, *TECHNICAL_PM_ROLES)
     _ensure_project_department(db, auth, project_id)
     try:
         content = await file.read()

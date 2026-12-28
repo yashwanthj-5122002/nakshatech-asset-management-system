@@ -293,16 +293,40 @@ export function ImportedAllocationPanel({ projectId, onAssigned }: { projectId: 
     })
     : []
   const byArea = useMemo(() => {
-    const map = new Map<string, AllocationFile[]>()
-    for (const f of visible) {
-      const key = [(f.lot_or_batch || '').trim(), (f.code || '').trim(), (f.area || '').trim()]
-        .filter(Boolean).join(' | ') || 'Unnamed area'
-      const list = map.get(key) ?? []
-      list.push(f)
-      map.set(key, list)
+    const natural = new Intl.Collator('en', {
+      numeric: true,
+      sensitivity: 'base',
+    })
+
+    const sorted = [...visible].sort((a, b) =>
+      natural.compare(a.file_number, b.file_number)
+      || a.work_package_item_id - b.work_package_item_id
+    )
+
+    const groups: [string, AllocationFile[]][] = []
+
+    for (const f of sorted) {
+      const key = [
+        (f.lot_or_batch || '').trim(),
+        (f.code || '').trim(),
+        (f.area || '').trim(),
+      ].filter(Boolean).join(' | ') || 'Unnamed area'
+
+      const last = groups[groups.length - 1]
+
+      if (last && last[0] === key) {
+        last[1].push(f)
+      } else {
+        groups.push([key, [f]])
+      }
     }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+
+    return groups
   }, [visible])
+
+  const orderedVisibleIds = byArea.flatMap(
+    ([, list]) => list.map(f => f.work_package_item_id)
+  )
 
   if (!options) {
     return (
@@ -443,7 +467,7 @@ export function ImportedAllocationPanel({ projectId, onAssigned }: { projectId: 
                       <div className="operations-note">No available files for this employee.</div>
                     )}
                     {byArea.map(([areaKey, list]) => (
-                      <div key={areaKey}>
+                      <div key={list[0].work_package_item_id}>
                         <div className="pt-files-group">{list[0]?.area || areaKey}</div>
                         {list.map((f) => (
                           <label className="pt-files-row" key={f.work_package_item_id}>
@@ -452,7 +476,7 @@ export function ImportedAllocationPanel({ projectId, onAssigned }: { projectId: 
                               onChange={() => undefined}
                               onClick={(e) => toggleFile(
                                 f.work_package_item_id, e.shiftKey,
-                                visible.map((x) => x.work_package_item_id))} />
+                                orderedVisibleIds)} />
                             <span className="pt-files-text">
                               <span className="pt-files-primary">
                                 {(f.lot_or_batch || '').trim() || '—'} | File {f.file_number}
@@ -472,7 +496,7 @@ export function ImportedAllocationPanel({ projectId, onAssigned }: { projectId: 
                       <span className="pt-files-foot-actions">
                         <button type="button" className="operations-button secondary"
                           onClick={() => setDraft({
-                            ...draft, itemIds: visible.map((f) => f.work_package_item_id),
+                            ...draft, itemIds: orderedVisibleIds,
                           })}>Select All</button>
                         <button type="button" className="operations-button secondary"
                           onClick={() => setDraft({ ...draft, itemIds: [] })}>Clear</button>
