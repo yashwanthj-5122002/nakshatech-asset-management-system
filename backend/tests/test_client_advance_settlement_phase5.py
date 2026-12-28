@@ -380,7 +380,7 @@ def test_apply_advance_guards_and_role_permissions():
         project, bd, finance = _setup(db, "GUARD")
         project_id = project.id
         _receive(db, project_id=project_id, amount=Decimal("200000"), finance=finance, reference="G1")
-        invoice = _invoice(db, project=project, finance=finance, number="INV-P5-GUARD", amount=Decimal("300000"))
+        invoice = _invoice(db, project=project, finance=finance, number="INV-P5-GUARD", amount=Decimal("150000"))
         db.commit()
         invoice_id = invoice.id
 
@@ -401,18 +401,25 @@ def test_apply_advance_guards_and_role_permissions():
                 actor=finance, effective_role="finance",
             )
         db.rollback()
-        # amount > invoice outstanding (only 1,00,000 free after the 2,00,000 advance)
+        # An initial 1,00,000 allocation leaves a 50,000 invoice balance and
+        # 1,00,000 available advance. A second allocation is allowed, but cannot
+        # exceed the actual invoice balance even if sufficient advance remains.
         apply_advance_to_invoice(
             db, project_id=project_id, invoice_id=invoice_id, amount_inr=Decimal("100000"),
             actor=finance, effective_role="finance",
         )
         db.commit()
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="outstanding invoice balance"):
             apply_advance_to_invoice(
-                db, project_id=project_id, invoice_id=invoice_id, amount_inr=Decimal("50000"),
+                db, project_id=project_id, invoice_id=invoice_id, amount_inr=Decimal("50000.01"),
                 actor=finance, effective_role="finance",
             )
         db.rollback()
+        assert available_unapplied_advance(db, project_id=project_id) == Decimal("100000")
+        assert advance_applied_by_invoice(db, [invoice_id])[invoice_id] == Decimal("100000")
+        guard_state = _collection(db, project_id=project_id, bd=bd)
+        assert guard_state["invoices"][0]["balance"] == Decimal("50000")
+        assert guard_state["total_collected_inr"] == Decimal("200000")
         # a closed invoice can never take more advance
         closed = _reload()
         closed.status = "INVOICE_CLOSED"
@@ -490,3 +497,159 @@ def test_apply_advance_guards_and_role_permissions():
                 )
 
 
+
+
+def test_one_receipt_can_settle_multiple_invoices_without_double_count():
+    """Existing first allocation + later allocations, including another invoice."""
+    with SessionLocal() as db:
+        project, bd, finance = _setup(db, "SPLIT-LEDGER")
+        _receive(db, project_id=project.id, amount=Decimal("100000"), finance=finance, reference="SPLIT-LEDGER")
+        first = _invoice(db, project=project, finance=finance, number="INV-P5-SPLIT-A", amount=Decimal("100000"))
+        second = _invoice(db, project=project, finance=finance, number="INV-P5-SPLIT-B", amount=Decimal("100000"))
+        for invoice, amount in [(first, "40000"), (second, "35000"), (first, "25000")]:
+            apply_advance_to_invoice(
+                db, project_id=project.id, invoice_id=invoice.id, amount_inr=Decimal(amount),
+                actor=finance, effective_role="finance",
+            )
+        state = _collection(db, project_id=project.id, bd=bd)
+        assert state["advance_received_inr"] == Decimal("100000")
+        assert state["advance_applied_inr"] == Decimal("100000")
+        assert state["advance_unapplied_inr"] == Decimal("0")
+        assert state["total_collected_inr"] == Decimal("100000")
+        assert advance_applied_by_invoice(db, [first.id, second.id]) == {
+            first.id: Decimal("65000"), second.id: Decimal("35000")
+        }
+        assert db.scalar(select(func.count(ProjectInvoicePayment.id)).where(
+            ProjectInvoicePayment.invoice_id.in_([first.id, second.id])
+        )) == 0
+        assert available_unapplied_advance(db, project_id=project.id) == Decimal("0")
+        receipts = db.scalars(select(ClientAdvanceTransaction).where(
+            ClientAdvanceTransaction.project_id == project.id
+        )).all()
+        assert len(receipts) == 1
+        assert receipts[0].adjusted_amount_inr == Decimal("40000")  # old allocation preserved
+        with pytest.raises(ValueError, match="unapplied advance"):
+            apply_advance_to_invoice(
+                db, project_id=project.id, invoice_id=second.id, amount_inr=Decimal("1"),
+                actor=finance, effective_role="finance",
+            )
+        db.rollback()
+
+
+def test_duplicate_reference_same_payment_facts_is_rejected():
+    with SessionLocal() as db:
+        project, bd, finance = _setup(db, "DUP-RECEIPT")
+        _receive(db, project_id=project.id, amount=Decimal("1000"), finance=finance, reference="DUP")
+        with pytest.raises(ValueError, match="matching advance receipt"):
+            _receive(db, project_id=project.id, amount=Decimal("1000"), finance=finance, reference="DUP")
+        assert _collection(db, project_id=project.id, bd=bd)["total_collected_inr"] == Decimal("1000")
+        db.rollback()
+
+
+def test_foreign_invoice_cap_uses_locked_rate_and_rejects_draft_or_bad_debt():
+    from types import SimpleNamespace
+    from app.modules.finance.advance_settlement_service import maximum_apply_inr
+    invoice = SimpleNamespace(currency="USD", fx_rate_to_inr=Decimal("85"), status="INVOICE_RAISED")
+    assert maximum_apply_inr(invoice, Decimal("1000"), Decimal("0")) == Decimal("85000.00")
+    assert maximum_apply_inr(invoice, Decimal("1000"), Decimal("10")) == Decimal("0")
+    invoice.status = "INVOICE_DRAFT"
+    assert maximum_apply_inr(invoice, Decimal("1000"), Decimal("0")) == Decimal("0")
+    invoice.status = "INVOICE_RAISED"
+    invoice.fx_rate_to_inr = None
+    assert maximum_apply_inr(invoice, Decimal("1000"), Decimal("0")) == Decimal("0")
+
+
+def test_receipt_does_not_change_project_workflow():
+    with SessionLocal() as db:
+        project, bd, finance = _setup(db, "OPS-RECEIPT")
+        workflow = db.scalar(select(ProjectWorkflow).where(ProjectWorkflow.project_id == project.id))
+        before = workflow.status
+        _receive(db, project_id=project.id, amount=Decimal("100000"), finance=finance, reference="OPS-RECEIPT")
+        db.refresh(workflow)
+        assert workflow.status == before
+        assert _collection(db, project_id=project.id, bd=bd)["total_collected_inr"] == Decimal("100000")
+        db.rollback()
+
+
+def test_business_month_cutoff_and_invoice_preview_include_additional_allocations():
+    from datetime import datetime
+    from app.modules.business.service import _advance_applied_original_asof
+    from app.modules.finance.advance import ClientAdvanceInvoiceAllocation
+    from app.modules.operations.invoice_documents import _settlement_payload
+
+    with SessionLocal() as db:
+        project, bd, finance = _setup(db, "REPORT-ALLOC")
+        _receive(db, project_id=project.id, amount=Decimal("100000"), finance=finance, reference="REPORT-ALLOC")
+        first = _invoice(db, project=project, finance=finance, number="INV-P5-REPORT-A", amount=Decimal("100000"))
+        second = _invoice(db, project=project, finance=finance, number="INV-P5-REPORT-B", amount=Decimal("100000"))
+        for invoice, amount in [(first, "40000"), (second, "35000"), (first, "25000")]:
+            apply_advance_to_invoice(
+                db, project_id=project.id, invoice_id=invoice.id, amount_inr=Decimal(amount),
+                actor=finance, effective_role="finance",
+            )
+        receipt = db.scalar(select(ClientAdvanceTransaction).where(
+            ClientAdvanceTransaction.project_id == project.id
+        ))
+        receipt.adjusted_at = datetime(2026, 10, 25)
+        extras = list(db.scalars(select(ClientAdvanceInvoiceAllocation).where(
+            ClientAdvanceInvoiceAllocation.transaction_id == receipt.id
+        ).order_by(ClientAdvanceInvoiceAllocation.id)))
+        assert len(extras) == 2
+        extras[0].created_at = datetime(2026, 11, 15)
+        extras[1].created_at = datetime(2026, 12, 5)
+        db.flush()
+        invoices = {first.id: first, second.id: second}
+        assert _advance_applied_original_asof(db, invoices, date(2026, 10, 31)) == {first.id: Decimal("40000.00")}
+        assert _advance_applied_original_asof(db, invoices, date(2026, 11, 30)) == {
+            first.id: Decimal("40000.00"), second.id: Decimal("35000.00")
+        }
+        assert _advance_applied_original_asof(db, invoices, date(2026, 12, 31)) == {
+            first.id: Decimal("65000.00"), second.id: Decimal("35000.00")
+        }
+        assert _settlement_payload(db, first)["advance_applied"] == Decimal("65000.00")
+        assert _settlement_payload(db, second)["outstanding"] == Decimal("65000.00")
+        assert _collection(db, project_id=project.id, bd=bd)["total_collected_inr"] == Decimal("100000")
+        db.rollback()
+
+
+def test_applied_advance_blocks_material_invoice_edit_even_without_cash_rows():
+    from app.modules.operations.lifecycle_schemas import InvoiceUpdate
+    from app.modules.operations.lifecycle_service import update_invoice
+
+    with SessionLocal() as db:
+        project, _bd, finance = _setup(db, "ADV-EDIT")
+        _receive(db, project_id=project.id, amount=Decimal("100000"), finance=finance, reference="ADV-EDIT")
+        invoice = _invoice(db, project=project, finance=finance, number="INV-P5-ADV-EDIT", amount=Decimal("200000"))
+        apply_advance_to_invoice(
+            db, project_id=project.id, invoice_id=invoice.id, amount_inr=Decimal("100000"),
+            actor=finance, effective_role="finance",
+        )
+        with pytest.raises(ValueError, match="Financial fields cannot be edited"):
+            update_invoice(db, actor=finance, invoice_id=invoice.id, payload=InvoiceUpdate(amount=Decimal("50000")))
+        assert Decimal(invoice.amount) == Decimal("200000")
+        # Non-financial edits are still allowed.
+        updated = update_invoice(db, actor=finance, invoice_id=invoice.id, payload=InvoiceUpdate(notes="Presentation only"))
+        assert updated.notes == "Presentation only"
+        db.rollback()
+
+
+def test_foreign_invoice_preview_uses_invoice_currency_without_counting_inr_as_cash():
+    from app.modules.operations.invoice_documents import _settlement_payload
+
+    with SessionLocal() as db:
+        project, _bd, finance = _setup(db, "ADV-FX-DOC")
+        _receive(db, project_id=project.id, amount=Decimal("85000"), finance=finance, reference="ADV-FX-DOC")
+        invoice = _invoice(db, project=project, finance=finance, number="INV-P5-ADV-FX-DOC", amount=Decimal("2000"))
+        invoice.currency = "USD"
+        invoice.fx_rate_to_inr = Decimal("85")
+        invoice.total_inr = Decimal("170000")
+        db.flush()
+        apply_advance_to_invoice(db, project_id=project.id, invoice_id=invoice.id, amount_inr=Decimal("85000"),
+                                 actor=finance, effective_role="finance")
+        preview = _settlement_payload(db, invoice)
+        assert preview["advance_applied"] == Decimal("1000.00")
+        assert preview["cash_received"] == Decimal("0.00")
+        assert preview["total_settled"] == Decimal("1000.00")
+        assert preview["outstanding"] == Decimal("1000.00")
+        assert available_unapplied_advance(db, project_id=project.id) == Decimal("0")
+        db.rollback()

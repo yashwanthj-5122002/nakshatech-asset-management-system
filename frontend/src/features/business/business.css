@@ -248,3 +248,108 @@
   align-items: center;
   gap: 0.5rem;
 }
+
+/* Analytics drill-down modal (isolated; does not touch the dashboard styles above). */
+.business-breakdown-row-clickable { cursor: pointer; }
+.business-breakdown-row-clickable:focus-visible { outline: 2px solid #0a8fb2; outline-offset: 3px; border-radius: 6px; }
+
+.business-analytics-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 24, 43, 0.60);
+}
+
+.business-analytics-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 1100px);
+  max-height: min(90dvh, 780px);
+  box-sizing: border-box;
+  padding: 22px;
+  background: #fff;
+  color: #183651;
+  border-radius: 14px;
+  box-shadow: 0 22px 70px rgba(10, 24, 43, 0.28);
+}
+
+.business-analytics-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.business-analytics-header h2 { margin: 4px 0 0; font-size: 1.3rem; line-height: 1.25; }
+
+.business-analytics-kicker {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #4b6a86;
+}
+
+.business-analytics-x {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  cursor: pointer;
+  background: #f1f5f9;
+  border: 1px solid #dce5ee;
+  border-radius: 8px;
+  color: #254864;
+}
+
+.business-analytics-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.business-analytics-kpis > div {
+  padding: 10px 12px;
+  background: #f3f7fa;
+  border: 1px solid #e3eaf1;
+  border-radius: 10px;
+}
+
+.business-analytics-kpis dt { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #5a6b7c; }
+.business-analytics-kpis dd { margin: 4px 0 0; font-size: 1.05rem; font-weight: 700; color: #12263a; }
+
+.business-analytics-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #e3eaf1;
+  border-radius: 8px;
+}
+
+.business-analytics-table { margin: 0; }
+.business-analytics-table th,
+.business-analytics-table td { padding: 0.4rem 0.55rem; font-size: 0.82rem; }
+.business-analytics-table thead th { position: sticky; top: 0; z-index: 1; background: #f3f7fa; box-shadow: 0 1px 0 #d9e3ec; }
+
+.business-analytics-empty { margin: 0; padding: 1.4rem 1rem; text-align: center; color: #5a6b7c; }
+
+.business-analytics-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.business-analytics-footer small { color: #5a6b7c; }
+
+@media (max-width: 760px) {
+  .business-analytics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
