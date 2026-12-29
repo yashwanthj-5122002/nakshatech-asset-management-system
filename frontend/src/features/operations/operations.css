@@ -53,6 +53,12 @@
 .operations-workflow-console-grid { display:grid; grid-template-columns:minmax(300px, .85fr) minmax(320px, 1.15fr); gap:16px; align-items:stretch; }
 .operations-workflow-tree { display:grid; gap:8px; }
 .operations-workflow-tree button { width:100%; display:grid; grid-template-columns:34px 1fr; gap:10px; align-items:start; text-align:left; border:1px solid #dfe7ef; background:#fff; border-radius:12px; padding:11px 12px; cursor:pointer; color:#18324c; }
+.operations-workflow-tree button.has-advance-badge { grid-template-columns:34px 1fr auto; }
+.billing-advance-filters { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.billing-advance-filters .operations-button { padding:6px 12px; font-size:12px; }
+.billing-advance-badge { align-self:center; justify-self:end; white-space:nowrap; border-radius:999px; padding:4px 9px; font-size:11px; font-weight:800; border:1px solid transparent; }
+.billing-advance-badge.to-apply { background:#fff0e0; color:#9a4a06; border-color:#f6c08a; }
+.billing-advance-badge.applied { background:#e9f8ef; color:#207446; border-color:#a9dfc0; }
 .operations-workflow-tree button.active { border-color:#0f6fff; background:#eef6ff; box-shadow:inset 3px 0 0 #0f6fff; }
 .operations-workflow-tree button:disabled { opacity:.45; cursor:not-allowed; }
 .operations-workflow-tree button strong { display:block; margin-top:1px; }
@@ -65,7 +71,7 @@
 .operations-finance-handoff-help ol { margin:9px 0 0 20px; padding:0; }
 .operations-finance-handoff-help li { margin:5px 0; }
 @media (max-width:1100px){ .operations-flow-row{grid-template-columns:repeat(3,minmax(145px,1fr))}.operations-workflow-console-grid{grid-template-columns:1fr} }
-@media (max-width:720px){ .operations-flow-row{grid-template-columns:1fr 1fr}.operations-workflow-tree button{grid-template-columns:30px 1fr} }
+@media (max-width:720px){ .operations-flow-row{grid-template-columns:1fr 1fr}.operations-workflow-tree button{grid-template-columns:30px 1fr}.operations-workflow-tree button.has-advance-badge{grid-template-columns:30px 1fr auto} }
 
 /* V7.0.9 Ortho role collaboration */
 .operations-alert { border-radius:10px; padding:10px 12px; font-weight:700; }

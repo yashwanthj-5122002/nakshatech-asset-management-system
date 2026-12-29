@@ -56,6 +56,9 @@ from app.modules.finance.models import FinanceClient, FinanceProject, FinancePro
 from app.modules.finance.visibility import exclude_hidden_projects, filter_visible_project_ids
 from app.modules.operations.lifecycle_models import ProjectInvoice, ProjectInvoicePayment
 from app.modules.operations.models import OrthoWorkPackage, ProjectWorkflow, ProjectWorkflowEvent
+from app.modules.operations.pilot_support import is_non_billable_pilot
+
+FREE_PILOT_BILLING_BASIS_MESSAGE = "Free pilot project: no billing basis is required because it is non-billable"
 
 
 EXPENSE_EDITABLE = {"DRAFT", "RETURNED"}
@@ -1757,6 +1760,8 @@ def pm_billing_basis_view(db: Session, *, actor: User, project_id: int) -> dict:
     project = _project(db, project_id)
     workflow = _workflow(db, project_id)
     assert_pm_billing_authority(project, actor)
+    if is_non_billable_pilot(db, project_id):
+        raise ValueError(FREE_PILOT_BILLING_BASIS_MESSAGE)
     revision = current_approved_estimate(db, project_id)
     allowed, reason = billing_basis_window(workflow)
     milestones = []
@@ -1783,6 +1788,8 @@ def record_billing_basis(db: Session, *, actor: User, project_id: int, payload: 
     project = _project(db, project_id)
     workflow = _workflow(db, project_id)
     assert_pm_billing_authority(project, actor)
+    if is_non_billable_pilot(db, project_id):
+        raise ValueError(FREE_PILOT_BILLING_BASIS_MESSAGE)
     allowed, reason = billing_basis_window(workflow)
     if not allowed:
         raise ValueError(reason or "Billing basis cannot be recorded now")
