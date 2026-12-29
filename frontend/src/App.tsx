@@ -66,7 +66,6 @@ import { FinanceDashboardPage } from './features/finance/pages/FinanceDashboardP
 import ProjectTrackingSalesPage from './pages/ProjectTrackingPage' // NAKSHA_PTS_IMPORT
 import { FinanceClaimsPage } from './features/finance/pages/FinanceClaimsPage'
 import { FinanceReportsPage } from './features/finance/pages/FinanceReportsPage'
-import { ClientManagementPage } from './features/finance/pages/ClientManagementPage'
 import { TravelKmClaimsPage } from './features/travel_km/pages/TravelKmClaimsPage'
 import { TravelKmCreatePage } from './features/travel_km/pages/TravelKmCreatePage'
 import { TravelKmDetailPage } from './features/travel_km/pages/TravelKmDetailPage'
@@ -251,7 +250,7 @@ export default function App() {
       <Route path="/management/project-tracking-sales" element={<ProtectedRoute roles={['management']}><WithLayout><ManagementSalesAccess /></WithLayout></ProtectedRoute>} /> // NAKSHA_PTS_ROUTE
       <Route path="/finance/claims" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClaimsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/reports" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceReportsPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/finance/clients" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClientRegisterPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/finance/clients" element={<ProtectedRoute roles={['finance', 'management']}><WithLayout><FinanceClientRegisterPage /></WithLayout></ProtectedRoute>} />
       {/* Retired Management-to-Finance request workflow. Old links go to the Finance Dashboard. */}
       <Route path="/finance/projects/legacy-requests" element={<Navigate to="/finance" replace />} />
       <Route path="/finance/management-projects" element={<StrictProtectedRoute roles={['finance']}><WithLayout><FinanceManagementProjectsPage /></WithLayout></StrictProtectedRoute>} />
@@ -264,7 +263,6 @@ export default function App() {
       <Route path="/finance/uat-2026" element={<ProtectedRoute roles={['finance']}><WithLayout><UAT2026ControlPage /></WithLayout></ProtectedRoute>} />
       <Route path="/business" element={<ProtectedRoute roles={['finance', 'bd', 'management', 'software_team', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping']}><WithLayout><BusinessDashboardPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/commercial" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceCommercialPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/admin/client-master" element={<ProtectedRoute roles={['admin']}><WithLayout><ClientManagementPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/claims/:id" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><ExpenseClaimDetailPage /></WithLayout></ProtectedRoute>} />
       {/* NAKSHA_PROJECTIONS_ROUTE */}
       <Route

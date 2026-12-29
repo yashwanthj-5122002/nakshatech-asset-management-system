@@ -138,7 +138,6 @@ const navItems: NavItem[] = [
   { to: '/software-team/employee-master', label: 'Employee Master', icon: Users, roles: ['software_team', 'admin'], group: 'overview' },
   { to: '/management/employee-master', label: 'Employee Data Control', icon: Users, roles: ['management'], group: 'management', managementGroup: 'governance', managementLabel: 'Employee Data Control' },
   { to: '/onboarding', label: 'New Joiner Onboarding', icon: UserRound, roles: ['hr', 'it', 'management', 'software_team', 'admin'], group: 'overview', managementGroup: 'executive', managementLabel: 'New Joiner Onboarding' },
-  { to: '/admin/client-master', label: 'Client Master (Admin Edit)', icon: Building2, roles: ['admin'], group: 'overview', managementLabel: 'Client Master' },
   { to: '/management', label: 'Management Dashboard', icon: BarChart3, roles: ['admin', 'management'], group: 'management', managementGroup: 'executive', managementLabel: 'Dashboard' },
   { to: '/management/approvals', label: 'Purchase Approval Centre', icon: ClipboardCheck, roles: ['admin', 'management'], group: 'management', managementGroup: 'executive', managementLabel: 'Purchase Approvals' },
   { to: '/management/project-management', label: 'Client Register', icon: FolderKanban, roles: ['management'], group: 'management', managementGroup: 'executive', managementLabel: 'Client Register' },
@@ -240,12 +239,16 @@ function canViewItem(role: Role, item: NavItem): boolean {
   return canAccessRole(role, item.roles)
 }
 
-const ADMIN_SIDEBAR_PATHS = ['/admin', '/admin/client-master', '/future', '/software-team/employee-master']
+// Admin sidebar = System Administration only (items that originate with Admin). Finance, IT, Drone and
+// Management pages are owned by those departments and are no longer repeated in the Admin menu.
+const ADMIN_SIDEBAR_PATHS = ['/admin', '/future', '/software-team/employee-master', '/onboarding', '/admin/travel-km']
 
 /** Sidebar must never advertise a link the route guard will bounce back to the role home. */
 function canShowInSidebar(role: Role, item: NavItem): boolean {
   if (role === 'management' || role === 'admin') {
-    const inManagementSuite = (role === 'management' && item.to === '/bd/clients') || Boolean(item.managementGroup) || (role === 'admin' && ADMIN_SIDEBAR_PATHS.includes(item.to))
+    const inManagementSuite = role === 'admin'
+      ? ADMIN_SIDEBAR_PATHS.includes(item.to)
+      : item.to === '/bd/clients' || Boolean(item.managementGroup)
     return (item.to.startsWith('/hrms/leave/') || inManagementSuite) && canViewItem(role, item)
   }
   return canViewItem(role, item)
@@ -254,8 +257,8 @@ function canShowInSidebar(role: Role, item: NavItem): boolean {
 function navigationGroupForItem(role: Role, item: NavItem): string {
   if (role === 'management' || role === 'admin') {
     if (item.to.startsWith('/hrms/leave/')) return 'attendance'
-    if (item.managementGroup) return item.managementGroup
     if (role === 'admin') return 'admin'
+    if (item.managementGroup) return item.managementGroup
   }
   return item.group
 }
