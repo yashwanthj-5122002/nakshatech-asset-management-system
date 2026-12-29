@@ -2208,7 +2208,14 @@ def propose_bad_debt(
         row.last_followup_date = payload.last_followup_date
         row.finance_remarks = (payload.finance_remarks or "").strip() or None
         row.proposed_by_id = actor.id
+        # The cycle boundary is inclusive. A previous vote must fall strictly
+        # before it even when the system clock repeats a timestamp.
+        last_vote = db.scalar(select(func.max(ProjectInvoiceBadDebtApproval.decided_at)).where(
+            ProjectInvoiceBadDebtApproval.bad_debt_id == row.id
+        ))
         row.proposed_at = utc_now()
+        if last_vote is not None:
+            row.proposed_at = max(row.proposed_at, last_vote + timedelta(microseconds=1))
         row.reviewed_by_id = None
         row.reviewed_at = None
         row.decision_reason = None
@@ -2278,7 +2285,9 @@ def decide_bad_debt(
                 f"({invoice.currency} {balance} remaining) — amend or resubmit the Bad Debt proposal"
             )
 
+    decision_time = max(utc_now(), row.proposed_at)
     db.add(ProjectInvoiceBadDebtApproval(
+        decided_at=decision_time,
         bad_debt_id=row.id,
         invoice_id=invoice.id,
         project_id=invoice.project_id,
@@ -2303,7 +2312,7 @@ def decide_bad_debt(
     # else: still PROPOSED (awaiting the remaining approval) — no financial effect.
 
     row.reviewed_by_id = actor.id
-    row.reviewed_at = utc_now()
+    row.reviewed_at = decision_time
     row.decision_reason = (payload.comments or "").strip() or row.decision_reason
     db.flush()
 

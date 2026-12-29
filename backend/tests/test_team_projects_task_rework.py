@@ -3,10 +3,11 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 
 from app.core.database import SessionLocal
+from app.core.management_access import SOFTWARE_TEAM_ACCOUNTS
 from app.core.security import hash_password
 from app.main import app
 from app.models.entities import User
-from app.modules.employee_portal.models import EmployeeMaster
+from app.modules.employee_portal.models import AuthenticatorCredential, EmployeeMaster
 from app.modules.team_projects.models import Grant
 from tests.auth_helpers import issue_test_session
 
@@ -27,14 +28,18 @@ def _create_user(db, email: str, role: str, full_name: str) -> User:
 
 
 def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
-    monkeypatch.setenv("TEAM_PROJECTS_MODULE_ENABLED", "true")
+    monkeypatch.setenv("TEAM_PROJECTS_ENABLED", "true")
     monkeypatch.setenv("TEAM_PROJECTS_AUTO_PROGRESS", "true")
 
     today = date.today()
     due = (today + timedelta(days=7)).isoformat()
 
     with SessionLocal() as db:
-        mgr = _create_user(db, "sw.mgr@nakshatech.local", "software_team", "SW Manager")
+        mgr = _create_user(db, SOFTWARE_TEAM_ACCOUNTS[0].email, "software_team", "SW Manager")
+        # Startup keeps only enrolled, allowlisted software managers active.
+        db.add(AuthenticatorCredential(
+            user_id=mgr.id, encrypted_secret="test-only-placeholder", is_confirmed=True
+        ))
         db.add(Grant(user_id=mgr.id, department_code="software_team", permission="manager"))
 
         u1 = _create_user(db, "emp1@nakshatech.local", "employee", "Employee One")
@@ -90,7 +95,7 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
     with TestClient(app) as client:
         # 1. Create internal project
         r = client.post(
-            "/api/v1/team-projects/internal",
+            "/api/team-projects/internal",
             headers=mgr_headers,
             json={
                 "name": "Internal Rework QA Project",
@@ -106,7 +111,7 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
 
         # 2. Add two tasks assigned to emp1
         t1 = client.post(
-            f"/api/v1/team-projects/contributions/{cid}/tasks",
+            f"/api/team-projects/contributions/{cid}/tasks",
             headers=mgr_headers,
             json={"title": "Auth Module", "employee_id": emp1_id, "due_date": due},
         )
@@ -114,7 +119,7 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
         t1_id = t1.json()["id"]
 
         t2 = client.post(
-            f"/api/v1/team-projects/contributions/{cid}/tasks",
+            f"/api/team-projects/contributions/{cid}/tasks",
             headers=mgr_headers,
             json={"title": "UI Polish", "employee_id": emp1_id, "due_date": due},
         )
@@ -122,26 +127,26 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
         t2_id = t2.json()["id"]
 
         # 3. emp1 completes Task 1 -> progress should become 50%
-        my1 = client.get("/api/v1/team-projects/my-tasks", headers=u1_headers)
+        my1 = client.get("/api/team-projects/my-tasks", headers=u1_headers)
         assert my1.status_code == 200, my1.text
         assert len(my1.json()) == 2
         t1_version = next(x["version"] for x in my1.json() if x["id"] == t1_id)
 
         done1 = client.patch(
-            f"/api/v1/team-projects/my-tasks/{t1_id}",
+            f"/api/team-projects/my-tasks/{t1_id}",
             headers=u1_headers,
             json={"status": "completed", "version": t1_version, "reason": ""},
         )
         assert done1.status_code == 200, done1.text
 
-        det = client.get(f"/api/v1/team-projects/contributions/{cid}", headers=mgr_headers)
+        det = client.get(f"/api/team-projects/contributions/{cid}", headers=mgr_headers)
         assert det.status_code == 200
         assert det.json()["contribution"]["progress"] == 50.0
         t1_ver_after_done = next(x["version"] for x in det.json()["tasks"] if x["id"] == t1_id)
 
         # 4. Rework without reason must fail (422)
         bad_rework = client.post(
-            f"/api/v1/team-projects/contributions/{cid}/tasks/{t1_id}/rework",
+            f"/api/team-projects/contributions/{cid}/tasks/{t1_id}/rework",
             headers=mgr_headers,
             json={"version": t1_ver_after_done, "reason": "", "employee_id": emp2_id},
         )
@@ -149,7 +154,7 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
 
         # 5. Manager sends Task 1 for rework and reassigns to emp2
         rework_res = client.post(
-            f"/api/v1/team-projects/contributions/{cid}/tasks/{t1_id}/rework",
+            f"/api/team-projects/contributions/{cid}/tasks/{t1_id}/rework",
             headers=mgr_headers,
             json={
                 "version": t1_ver_after_done,
@@ -166,15 +171,15 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
         assert body["completed_at"] is None
 
         # 6. Progress drops back to 0%
-        det2 = client.get(f"/api/v1/team-projects/contributions/{cid}", headers=mgr_headers)
+        det2 = client.get(f"/api/team-projects/contributions/{cid}", headers=mgr_headers)
         assert det2.status_code == 200
         assert det2.json()["contribution"]["progress"] == 0.0
 
         # 7. emp1 no longer sees Task 1; emp2 sees Task 1 in rework with feedback
-        u1_tasks = client.get("/api/v1/team-projects/my-tasks", headers=u1_headers).json()
+        u1_tasks = client.get("/api/team-projects/my-tasks", headers=u1_headers).json()
         assert [x["id"] for x in u1_tasks] == [t2_id]
 
-        u2_tasks = client.get("/api/v1/team-projects/my-tasks", headers=u2_headers).json()
+        u2_tasks = client.get("/api/team-projects/my-tasks", headers=u2_headers).json()
         assert len(u2_tasks) == 1
         assert u2_tasks[0]["id"] == t1_id
         assert u2_tasks[0]["status"] == "rework"
@@ -183,13 +188,13 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
 
         # 8. emp2 completes Task 1 -> progress goes back to 50% and rework_count stays 1
         done_emp2 = client.patch(
-            f"/api/v1/team-projects/my-tasks/{t1_id}",
+            f"/api/team-projects/my-tasks/{t1_id}",
             headers=u2_headers,
             json={"status": "completed", "version": u2_tasks[0]["version"], "reason": ""},
         )
         assert done_emp2.status_code == 200, done_emp2.text
 
-        det3 = client.get(f"/api/v1/team-projects/contributions/{cid}", headers=mgr_headers)
+        det3 = client.get(f"/api/team-projects/contributions/{cid}", headers=mgr_headers)
         assert det3.status_code == 200
         assert det3.json()["contribution"]["progress"] == 50.0
         t1_final = next(x for x in det3.json()["tasks"] if x["id"] == t1_id)
@@ -199,7 +204,7 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
         # 9. Edit endpoint also supports rework with required reason
         t2_ver = next(x["version"] for x in det3.json()["tasks"] if x["id"] == t2_id)
         edit_no_reason = client.patch(
-            f"/api/v1/team-projects/contributions/{cid}/tasks/{t2_id}",
+            f"/api/team-projects/contributions/{cid}/tasks/{t2_id}",
             headers=mgr_headers,
             json={
                 "title": "UI Polish",
@@ -213,7 +218,7 @@ def test_internal_task_rework_and_reassignment_workflow(monkeypatch):
         assert edit_no_reason.status_code == 422
 
         edit_rework = client.patch(
-            f"/api/v1/team-projects/contributions/{cid}/tasks/{t2_id}",
+            f"/api/team-projects/contributions/{cid}/tasks/{t2_id}",
             headers=mgr_headers,
             json={
                 "title": "UI Polish",
