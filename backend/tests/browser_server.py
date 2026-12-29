@@ -3,11 +3,15 @@
 This is a test entry point, never imported by the application. No configured
 database, accounts, or credentials are used. Closing the process removes fixtures.
 """
+from datetime import date, timedelta
+from io import BytesIO
 import os
 from pathlib import Path
 import sys
 import tempfile
 import uuid
+
+from urllib3 import HTTPResponse
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -29,12 +33,39 @@ os.environ.update({
 from app.core.database import Base, SessionLocal, engine  # noqa: E402
 from auth_helpers import issue_test_session  # noqa: E402
 from app.batch4_main import app  # noqa: E402
+from app.core.management_access import FIRST_LOGIN_ACCOUNTS_BY_ROLE  # noqa: E402
+from app.core.security import hash_password  # noqa: E402
+from app.models.entities import Asset, User  # noqa: E402
+from app.modules.employee_portal.service import ensure_default_branch  # noqa: E402
+from app.modules.finance import attachments as finance_attachments  # noqa: E402
+from app.modules.finance.models import FinanceProject  # noqa: E402
 from app.modules.operations import production_items  # noqa: E402
 from test_production_master_excel_allocation_v8_3 import (  # noqa: E402
     MASTER_HEADERS, assign_all, import_master, items_of, packages_of, setup_project, xlsx_bytes,
 )
 
 Base.metadata.create_all(engine)
+
+
+class MemoryStorage:
+    """Stands in for MinIO so expense bills can be uploaded and read back."""
+
+    files: dict[str, bytes] = {}
+
+    def bucket_exists(self, _bucket):
+        return True
+
+    def put_object(self, _bucket, key, stream, _size, content_type):  # noqa: ARG002
+        self.files[key] = stream.read()
+
+    def get_object(self, _bucket, key):
+        return HTTPResponse(body=BytesIO(self.files[key]), preload_content=False)
+
+    def remove_object(self, _bucket, key):
+        self.files.pop(key, None)
+
+
+finance_attachments._client = MemoryStorage
 
 
 @app.post("/__test__/fixture")
@@ -56,6 +87,40 @@ def create_browser_fixture(draft: bool = False):
                   "itemId": item.id, "draftId": draft_id, "actors": actors}
         db.commit()
         return result
+
+
+@app.post("/__test__/ticket-fixture")
+def create_ticket_fixture():
+    """Accounts that sign in through the real login form, plus one asset for IT tickets."""
+    password = uuid.uuid4().hex + "Aa1!"
+    suffix = uuid.uuid4().hex[:8]
+    with SessionLocal() as db:
+        ensure_default_branch(db)
+        emails = {}
+        for role in ("admin", "it", "software_team", "employee", "finance", "management"):
+            # IT, Finance and Software Team may only sign in with their authorized addresses, so those rows are reused.
+            authorized = FIRST_LOGIN_ACCOUNTS_BY_ROLE.get(role)
+            email = authorized[0].email if authorized else f"ticket.{role}.{suffix}@nakshatech.com"
+            user = db.query(User).filter(User.email == email).one_or_none()
+            if user is None:
+                user = User(email=email, full_name=f"Ticket {role}", role=role, branch="Head Office", email_verified=True)
+                db.add(user)
+            user.password_hash = hash_password(password)
+            # Startup seeds the authorized accounts as "first login pending"; these tests need activated ones.
+            user.must_change_password, user.is_active, user.account_status = False, True, "active"
+            emails[role] = email
+        tag = f"CPU-{suffix}"
+        db.add(Asset(asset_code=f"AST-{suffix}", cpu_asset_tag=tag, workstation_no="8405", device_type="desktop"))
+        # The seeded project has fixed dates; keep it open for claims whenever the tests run.
+        project = db.query(FinanceProject).filter(FinanceProject.project_code == "NT1001-P1").one()
+        project.start_date, project.end_date = date.today() - timedelta(days=30), date.today() + timedelta(days=60)
+        db.commit()
+        project_id = project.id
+        # Management signs in with an emailed code, so its tests start from an issued session.
+        management_token = issue_test_session(db, db.query(User).filter(User.email == emails["management"]).one())
+        db.commit()
+    return {"password": password, "emails": emails, "assetTag": tag, "projectId": project_id,
+            "managementToken": management_token}
 
 
 if __name__ == "__main__":

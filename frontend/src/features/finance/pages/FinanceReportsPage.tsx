@@ -2,7 +2,9 @@ import { AlertTriangle, CalendarRange, ChevronLeft, ChevronRight, Download, File
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
+import { useAuth } from '../../../context/AuthContext'
 import { apiFetch, downloadFile } from '../../../lib/api'
+import { claimsPath } from '../../../lib/claimPaths'
 import type { FinanceClaimStatus, FinanceClaimType, FinanceProject, FinanceReport, FinanceReportPeriod } from '../../../types'
 import { financeClaimTypeLabels, financeExpenseCategories, financeStatusLabels, financeStatusTone, formatInr } from '../finance-utils'
 import '../finance-expenses.css'
@@ -47,6 +49,7 @@ function MiniBreakdown({ title, items }: { title: string; items: FinanceReport['
 }
 
 export function FinanceReportsPage() {
+  const { user } = useAuth()
   const [projects, setProjects] = useState<FinanceProject[]>([])
   const [data, setData] = useState<FinanceReport | null>(null)
   const [period, setPeriod] = useState<FinanceReportPeriod>('month')
@@ -218,7 +221,7 @@ export function FinanceReportsPage() {
                 <thead><tr><th>Claim</th><th>Date</th><th>Employee</th><th>Project</th><th>Type</th><th>Requested</th><th>Approved</th><th>Paid</th><th>Outstanding</th><th>Status</th><th>Evidence</th></tr></thead>
                 <tbody>{data.claims.map(claim => (
                   <tr key={claim.id}>
-                    <td><Link to={`/finance/claims/${claim.id}`}>{claim.claim_code}</Link></td>
+                    <td><Link to={`${claimsPath(user?.role)}/${claim.id}`}>{claim.claim_code}</Link></td>
                     <td>{claim.submitted_at ? new Date(claim.submitted_at).toLocaleDateString('en-IN') : 'Legacy'}</td>
                     <td><strong>{claim.requester_name}</strong><br/><small>{claim.requester_email}</small></td>
                     <td><strong>{claim.project_code}</strong><br/><small>{claim.project_name}</small></td>

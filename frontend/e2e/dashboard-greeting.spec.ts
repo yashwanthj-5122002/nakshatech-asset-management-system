@@ -4,6 +4,7 @@ const FULL_NAME = 'Vinod Kumar Sharma'
 const GREETING = /good (morning|afternoon|evening), vinod/i
 
 const homes: Array<{ role: string; path: string }> = [
+  { role: 'admin', path: '/admin/my-dashboard' },
   { role: 'admin', path: '/admin' },
   { role: 'software_team', path: '/software-team' },
   { role: 'management', path: '/management' },

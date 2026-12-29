@@ -39,6 +39,7 @@ from app.modules.agent_monitor.router import router as agent_monitor_router
 from app.modules.notifications import models as notification_models  # noqa: F401
 from app.modules.team_projects.router import router as team_projects_router  # NAKSHA_TEAM_PROJECTS
 from app.modules.payables.router import router as payables_router  # NAKSHA_PAYABLES_INTEGRATION
+from app.modules.petty_cash.router import router as petty_cash_router
 from app.modules.projections import models as projections_models  # noqa: F401  NAKSHA_PROJECTIONS
 from app.modules.projections.router import router as projections_router  # NAKSHA_PROJECTIONS
 from app.modules.notifications.router import router as notification_router
@@ -633,6 +634,7 @@ app.include_router(naksha_copilot_router, prefix=settings.api_prefix)
 app.include_router(bd_ai_router, prefix=settings.api_prefix)
 app.include_router(agent_monitor_router, prefix=settings.api_prefix)
 app.include_router(payables_router, prefix=settings.api_prefix)  # NAKSHA_PAYABLES_ROUTE
+app.include_router(petty_cash_router, prefix=settings.api_prefix)
 app.include_router(projections_router, prefix=settings.api_prefix)  # NAKSHA_PROJECTIONS
 app.include_router(team_projects_router, prefix=settings.api_prefix)  # NAKSHA_TEAM_PROJECTS
 app.include_router(notification_router, prefix=settings.api_prefix)

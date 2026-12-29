@@ -42,7 +42,7 @@ export function canAccessRole(userRole: Role, allowedRoles?: Role[]): boolean {
 export function roleHomePath(role: Role): string {
   const paths: Record<Role, string> = {
     software_team: '/software-team',
-    admin: '/admin',
+    admin: '/admin/my-dashboard',
     management: '/management',
     it: '/it',
     drone: '/drone',

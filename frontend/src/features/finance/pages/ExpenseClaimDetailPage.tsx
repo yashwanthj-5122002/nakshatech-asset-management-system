@@ -3,7 +3,9 @@ import { ArrowLeft, CheckCircle2, Download, ExternalLink, FileArchive, FileText,
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
+import { refreshExpenseClaimPending } from '../../../components/ExpenseClaimPendingBadge'
 import { useAuth } from '../../../context/AuthContext'
+import { claimsPath } from '../../../lib/claimPaths'
 import { apiBlob, apiFetch, downloadFile } from '../../../lib/api'
 import type { ExpenseClaim, ExpenseSettlement, FinancePaymentMode } from '../../../types'
 import { financeClaimTypeLabels, financeClaimTypeTone, financeStatusLabels, financeStatusTone, formatInr } from '../finance-utils'
@@ -16,7 +18,7 @@ export function ExpenseClaimDetailPage() {
   const { id } = useParams()
   const { user } = useAuth()
   const location = useLocation()
-  const staffView = location.pathname.startsWith('/finance/')
+  const staffView = /^\/(finance|admin)\//.test(location.pathname)
   const [claim, setClaim] = useState<ExpenseClaim | null>(null)
   const [comments, setComments] = useState('')
   const [settlementComments, setSettlementComments] = useState('')
@@ -63,7 +65,7 @@ export function ExpenseClaimDetailPage() {
         approved_work_end_date: action === 'approve' ? approvedWorkEnd : undefined,
         settlement_due_date: action === 'approve' && settlementDue ? settlementDue : undefined,
       }) })
-      applyClaim(result); setComments('')
+      applyClaim(result); setComments(''); refreshExpenseClaimPending()
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not update the claim') } finally { setActionLoading('') }
   }
 
@@ -104,11 +106,11 @@ export function ExpenseClaimDetailPage() {
 
   if (loading) return <div className="finance-empty-state">Loading expense claim...</div>
   if (!claim) return <div className="finance-page"><div className="finance-error">{error || 'Expense claim not found.'}</div></div>
-  const backPath = staffView ? '/finance/claims' : '/expenses'
+  const backPath = staffView ? claimsPath(user?.role) : '/expenses'
   const settlement = claim.settlement
 
   return <div className="finance-page">
-    <DashboardHeader eyebrow={staffView ? 'FINANCE CRM · CLAIM REVIEW' : 'PROJECT EXPENSES · CLAIM DETAIL'} title={claim.claim_code} description={`${claim.project.project_code} · ${claim.project.project_name} · ${claim.requester_name}`} actions={<div className="finance-header-actions">{staffView && <><button className="finance-secondary-button" onClick={() => void openBlob(`/finance/claims/${claim.id}/documents/report.pdf`, `${claim.claim_code}_A4_Report.pdf`)}><FileText size={15}/> View A4</button><button className="finance-secondary-button" onClick={() => void downloadFile(`/finance/claims/${claim.id}/documents/all-bills.zip`, `${claim.claim_code}_All_Bills.zip`)}><FileArchive size={15}/> All Bills</button><button className="finance-primary-button" onClick={() => void downloadFile(`/finance/claims/${claim.id}/documents/a4-pack.pdf`, `${claim.claim_code}_A4_Pack.pdf`)}><Download size={15}/> Complete A4 Pack</button></>}<Link className="finance-secondary-button" to={backPath}><ArrowLeft size={16}/> Back</Link></div>} />
+    <DashboardHeader eyebrow={staffView ? user?.role === 'admin' ? 'ADMIN · CLAIM VERIFICATION' : 'FINANCE CRM · CLAIM REVIEW' : 'PROJECT EXPENSES · CLAIM DETAIL'} title={claim.claim_code} description={`${claim.project.project_code} · ${claim.project.project_name} · ${claim.requester_name}`} actions={<div className="finance-header-actions">{staffView && <><button className="finance-secondary-button" onClick={() => void openBlob(`/finance/claims/${claim.id}/documents/report.pdf`, `${claim.claim_code}_A4_Report.pdf`)}><FileText size={15}/> View A4</button><button className="finance-secondary-button" onClick={() => void downloadFile(`/finance/claims/${claim.id}/documents/all-bills.zip`, `${claim.claim_code}_All_Bills.zip`)}><FileArchive size={15}/> All Bills</button><button className="finance-primary-button" onClick={() => void downloadFile(`/finance/claims/${claim.id}/documents/a4-pack.pdf`, `${claim.claim_code}_A4_Pack.pdf`)}><Download size={15}/> Complete A4 Pack</button></>}<Link className="finance-secondary-button" to={backPath}><ArrowLeft size={16}/> Back</Link></div>} />
     {error && <div className="finance-error">{error}</div>}
 
     <section className="finance-detail-grid"><div className="finance-page">

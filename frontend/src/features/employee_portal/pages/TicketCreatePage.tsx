@@ -84,7 +84,7 @@ function componentTag(asset: TicketAsset, component: string): string | undefined
 
 export function TicketCreatePage() {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, loadBranches, selectBranch } = useAuth()
   const ticketRoot = user?.role === "bd_employee" ? "/bd-employee/tickets" : "/tickets"
   const [form, setForm] = useState(emptyForm)
   const [catalog, setCatalog] = useState<TicketCatalog>({ components: [] })
@@ -320,6 +320,13 @@ export function TicketCreatePage() {
 
     setLoading(true)
     try {
+      // Every ticket needs a session branch. Admin login does not ask for one, so use the account's own branch.
+      if (user?.role === 'admin' && !user.selected_branch_id) {
+        const branches = await loadBranches()
+        const branch = branches.find(item => item.name.trim().toLowerCase() === (user.branch || '').trim().toLowerCase()) ?? branches[0]
+        if (!branch) throw new Error('No branch is assigned to your account, so the ticket could not be raised.')
+        await selectBranch(branch.id)
+      }
       const ticket = await apiFetch<SupportTicket>('/tickets', {
         method: 'POST',
         body: JSON.stringify({

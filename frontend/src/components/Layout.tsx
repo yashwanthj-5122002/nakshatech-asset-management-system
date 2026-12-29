@@ -39,6 +39,7 @@ import {
   UploadCloud,
   UserRound,
   Users,
+  Wallet,
   X,
 } from 'lucide-react'
 import { DroneIcon as Drone, type AppIcon } from './DroneIcon'
@@ -49,6 +50,7 @@ import { useITMonth } from '../context/ITMonthContext'
 import type { Role } from '../types'
 import { Logo } from './Logo'
 import { ManagementClientPendingBadge } from './ManagementClientPendingBadge'
+import { ExpenseClaimPendingBadge } from './ExpenseClaimPendingBadge'
 import { GlobalNotificationBell } from './GlobalNotificationBell'
 import { NotificationPopupHost } from '../features/notifications/NotificationPopupHost'
 import { NotificationPopupProvider } from '../features/notifications/NotificationPopupProvider'
@@ -118,6 +120,8 @@ const navItems: NavItem[] = [
  { to: '/hrms/hr', label: 'HR Leave & Attendance Dashboard', icon: CalendarCheck2, roles: ['hr', 'admin'], group: 'hr' },
   // NAKSHA_ORG_POLICIES_NAV
   { to: '/organisation-policies', label: 'Organisation Policies', icon: FileCheck2, roles: ['hr', 'employee'], group: 'hr' },
+  { to: '/admin/my-dashboard', label: 'My Dashboard', icon: LifeBuoy, roles: ['admin'], group: 'overview' },
+  { to: '/admin/petty-cash', label: 'My Petty Cash', icon: Wallet, roles: ['admin'], group: 'overview' },
   { to: '/support', label: 'My Dashboard', icon: LifeBuoy, roles: ['employee'], group: 'support' },
   { to: '/support/new', label: 'Raise New Ticket', icon: MessageSquarePlus, roles: ['employee'], group: 'support' },
   { to: '/expenses/new', label: 'New Project Expense', icon: FileCheck2, roles: ['employee'], group: 'support' },
@@ -126,6 +130,7 @@ const navItems: NavItem[] = [
   { to: '/travel-km/new', label: 'Start Travel / KM Claim', icon: MapPinned, roles: ['employee', 'bd_employee'], group: 'support' },
   { to: '/travel-km', label: 'My Travel / KM Claims', icon: MapPinned, roles: ['employee', 'bd_employee'], group: 'support' },
   { to: '/admin/travel-km', label: 'Travel KM Verification', icon: MapPinned, roles: ['admin'], group: 'management', managementGroup: 'governance', managementLabel: 'Travel KM Verification' },
+  { to: '/admin/claims', label: 'Expense Claim Verification', icon: FileCheck2, roles: ['admin'], group: 'management' },
   { to: '/hr/travel-km', label: 'Travel KM Verification', icon: MapPinned, roles: ['hr'], group: 'hr' },
   { to: '/management/travel-km', label: 'Employee Travel Oversight', icon: MapPinned, roles: ['management'], group: 'management', managementGroup: 'governance', managementLabel: 'Employee Travel' },
   { to: '/tickets', label: 'Support Tickets', icon: ClipboardList, roles: ['employee', 'it', 'drone', 'management', 'software_team'], group: 'support', managementGroup: 'operations', managementLabel: 'Support Tickets & SLA' },
@@ -216,6 +221,8 @@ function isPathInItem(pathname: string, item: NavItem): boolean {
   if (item.to === '/expenses') return pathname === '/expenses'
   if (item.to === '/it') return pathname === '/it'
   if (item.to === '/admin') return pathname === '/admin'
+  // Admin reaches the shared ticket pages from My Dashboard, so they keep that link active.
+  if (item.to === '/admin/my-dashboard') return pathname === item.to || pathname === '/support/new' || pathname === '/tickets' || pathname.startsWith('/tickets/')
   if (item.to === '/software-team') return pathname === '/software-team'
   return pathname === item.to || pathname.startsWith(`${item.to}/`)
 }
@@ -230,18 +237,21 @@ function findActiveNavItem(items: NavItem[], pathname: string): NavItem | undefi
   return best
 }
 
+// Admin's personal links, shown above the System Administration group.
+const ADMIN_STANDALONE_PATHS = ['/admin/my-dashboard', '/admin/petty-cash']
+
 function canViewItem(role: Role, item: NavItem): boolean {
   if (item.to === '/organisation-policies') return role === 'hr' || role === 'employee'
   if (item.to === '/management/project-management') return role === 'management'
   if (item.to === '/software-team') return role === 'software_team'
-  if (item.to === '/admin') return role === 'admin'
+  if (item.to === '/admin' || item.to === '/admin/claims' || ADMIN_STANDALONE_PATHS.includes(item.to)) return role === 'admin'
   if (item.to.startsWith('/bd') || item.to === '/notifications' || item.to === '/ortho') return item.roles.includes(role)
   return canAccessRole(role, item.roles)
 }
 
 // Admin sidebar = System Administration only (items that originate with Admin). Finance, IT, Drone and
 // Management pages are owned by those departments and are no longer repeated in the Admin menu.
-const ADMIN_SIDEBAR_PATHS = ['/admin', '/future', '/software-team/employee-master', '/onboarding', '/admin/travel-km']
+const ADMIN_SIDEBAR_PATHS = [...ADMIN_STANDALONE_PATHS, '/admin', '/future', '/software-team/employee-master', '/onboarding', '/admin/travel-km', '/admin/claims']
 
 /** Sidebar must never advertise a link the route guard will bounce back to the role home. */
 function canShowInSidebar(role: Role, item: NavItem): boolean {
@@ -445,6 +455,7 @@ canShowInSidebar(currentUser.role, item))
         <Icon size={18} />
         <span>{currentUser.role === 'employee' && item.to === '/ortho' ? 'Daily Activity Report' : navigationLabelForItem(currentUser.role, item)}</span>
         {item.to === '/bd/clients' && currentUser.role === 'bd' && <ManagementClientPendingBadge />}
+        {item.to === '/admin/claims' && <ExpenseClaimPendingBadge />}
       </NavLink>
     )
   }
@@ -468,11 +479,12 @@ canShowInSidebar(currentUser.role, item))
         </span>
         <nav className={groupedNavigation ? 'grouped-navigation' : ''}>
           <TeamProjectsNav key={currentUser.id} userId={currentUser.id} onNavigate={() => setMobileOpen(false)} /> {/* NAKSHA_TEAM_PROJECTS */}
+          {isAdmin && available.filter(item => ADMIN_STANDALONE_PATHS.includes(item.to)).map(renderNavItem)}
           {groupedNavigation && isManagement && available.filter(item => item.to === '/management/project-management').map(renderNavItem)}
           {groupedNavigation && isManagement && available.filter(item => item.to === '/bd/clients').map(renderNavItem)}
           {groupedNavigation
             ? activeNavGroups.map(group => {
-                const items = available.filter(item => item.to !== '/management/project-management' && !(isManagement && item.to === '/bd/clients') && navigationGroupForItem(currentUser.role, item) === group.id)
+                const items = available.filter(item => item.to !== '/management/project-management' && !ADMIN_STANDALONE_PATHS.includes(item.to) && !(isManagement && item.to === '/bd/clients') && navigationGroupForItem(currentUser.role, item) === group.id)
                 if (items.length === 0) return null
                 const isOpen = openGroups[group.id]
                 const hasActive = Boolean(activeNavItem && items.includes(activeNavItem))

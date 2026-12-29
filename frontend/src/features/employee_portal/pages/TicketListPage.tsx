@@ -80,7 +80,8 @@ export function TicketListPage() {
   const softwareView = user?.role === 'software_team'
   const managementView = user?.role === 'management'
   const oversightView = softwareView || managementView
-  const employeeView = user?.role === 'employee'
+  // Like employees, Admin only receives the tickets they raised, so both get the requester view.
+  const employeeView = user?.role === 'employee' || user?.role === 'admin'
   const title = oversightView ? 'All Department Tickets' : employeeView ? 'My Support Tickets' : `${user?.role === 'it' ? 'IT' : 'Drone'} Ticket Queue`
   const description = managementView
     ? 'Read-only oversight of every department ticket. The responsible department retains all handling actions.'

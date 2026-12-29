@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { apiFetch, getToken } from '../lib/api'
+import { claimPathForRole } from '../lib/claimPaths'
 import { formatNotificationTimestamp } from '../lib/dateTime'
 
 type NotificationCategory = 'approval' | 'ticket' | 'system'
@@ -213,7 +214,7 @@ export function GlobalNotificationBell() {
     }
 
     setOpen(false)
-    if (isSafeInternalPath(notification.target_url)) navigate(notification.target_url)
+    if (isSafeInternalPath(notification.target_url)) navigate(claimPathForRole(notification.target_url, user?.role))
   }
 
   async function markAllRead() {

@@ -1,0 +1,115 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const API = 'http://127.0.0.1:38111'
+
+interface Fixture { password: string; emails: Record<string, string>; assetTag: string }
+
+async function signIn(page: Page, fixture: Fixture, role: string) {
+  await page.goto('/login')
+  await page.locator('#login-email').fill(fixture.emails[role])
+  await page.locator('#login-password').fill(fixture.password)
+  await page.locator('.final-login-submit').click()
+}
+
+test.describe('Admin My Dashboard', () => {
+  let fixture: Fixture
+
+  test.beforeEach(async ({ request }) => {
+    const response = await request.post(`${API}/__test__/ticket-fixture`)
+    expect(response.ok()).toBeTruthy()
+    fixture = await response.json()
+  })
+
+  test('is the Admin landing page and a standalone sidebar link above System Administration, with the rest of the menu unchanged', async ({ page }) => {
+    await signIn(page, fixture, 'admin')
+    await expect(page).toHaveURL(/\/admin\/my-dashboard$/)
+    const links = page.locator('.sidebar nav a')
+    await expect(page.locator('.sidebar nav > a')).toHaveText(['My Dashboard', 'My Petty Cash'])
+    await expect(page.locator('.sidebar-group-items a', { hasText: 'My Dashboard' })).toHaveCount(0)
+    await expect(page.locator('.sidebar-group-toggle', { hasText: 'System Administration' })).toBeVisible()
+    await expect(links).toHaveText([
+      'My Dashboard', 'My Petty Cash', 'Travel KM Verification', /^Expense Claim Verification/, 'Admin Overview', 'Employee Master', 'New Joiner Onboarding', 'System Settings & Future',
+    ])
+    await expect(page.locator('.sidebar nav a.active')).toHaveText('My Dashboard')
+    await expect(page.locator('.support-action-card h2')).toHaveText(['Raise a New Ticket', 'My Tickets', 'Record Petty Cash Expense', 'My Petty Cash'])
+
+    for (const [label, path] of [
+      ['My Petty Cash', '/admin/petty-cash'], ['Travel KM Verification', '/admin/travel-km'], ['Expense Claim Verification', '/admin/claims'], ['Admin Overview', '/admin'], ['Employee Master', '/software-team/employee-master'],
+      ['New Joiner Onboarding', '/onboarding'], ['System Settings & Future', '/future'], ['My Dashboard', '/admin/my-dashboard'],
+    ]) {
+      await links.filter({ hasText: label }).click()
+      await expect(page).toHaveURL(url => url.pathname === path)
+      await expect(page.locator('.sidebar nav a.active')).toContainText(label)
+    }
+  })
+
+  test('raises an IT ticket and tracks it through reply, resolution and reopening', async ({ page, request }) => {
+    await signIn(page, fixture, 'admin')
+    await page.locator('.support-action-card', { hasText: 'Raise a New Ticket' }).click()
+    await expect(page).toHaveURL(/\/support\/new$/)
+    await expect(page.locator('.sidebar nav a.active')).toHaveText('My Dashboard')
+    await page.getByLabel('Reporting Manager Email').fill('manager@nakshatech.com')
+    await page.getByLabel('CPU / Asset Tag').fill(fixture.assetTag)
+    await page.locator('.ticket-simple-asset-results button', { hasText: fixture.assetTag }).click()
+    await page.locator('.ticket-component-listbox').selectOption({ index: 0 })
+    await page.locator('.ticket-simple-fault-side select').selectOption({ index: 1 })
+    await page.getByLabel('Issue Title').fill('Admin workstation fault')
+    const description = 'The admin workstation stops responding every few minutes and a restart does not help. '.repeat(3)
+    await page.getByLabel('Problem Description').fill(description)
+    await page.getByRole('button', { name: 'Submit Ticket' }).click()
+
+    await expect(page).toHaveURL(/\/tickets\/\d+$/)
+    await expect(page.locator('h1')).toHaveText('Admin workstation fault')
+    const ticketId = page.url().split('/').pop()
+
+    // The IT team handles the ticket through the same API its queue uses.
+    const login = await request.post(`${API}/api/auth/login`, { data: { email: fixture.emails.it, password: fixture.password } })
+    const headers = { Authorization: `Bearer ${(await login.json()).access_token}` }
+    const queue = await (await request.get(`${API}/api/tickets`, { headers })).json()
+    expect(queue.find((item: { id: number }) => item.id === Number(ticketId))?.branch_name).toBe('Head Office')
+    expect((await request.patch(`${API}/api/tickets/${ticketId}`, { headers, data: { assign_to_self: true } })).ok()).toBeTruthy()
+    expect((await request.post(`${API}/api/tickets/${ticketId}/messages`, { headers, data: { message: 'IT is checking this now.' } })).ok()).toBeTruthy()
+    expect((await request.patch(`${API}/api/tickets/${ticketId}`, { headers, data: { status: 'resolved', resolution: 'Cable replaced' } })).ok()).toBeTruthy()
+
+    await page.goto('/admin/my-dashboard')
+    // The requester popup links straight to the ticket; any further queued popups are put off.
+    await page.getByRole('button', { name: 'View Details' }).click()
+    await expect(page).toHaveURL(new RegExp(`/tickets/${ticketId}$`))
+    const later = page.getByRole('button', { name: 'Later', exact: true })
+    await page.addLocatorHandler(later, () => later.click({ timeout: 1_000 }).catch(() => undefined))
+    await page.locator('.sidebar nav > a', { hasText: 'My Dashboard' }).click()
+    await page.locator('.support-action-card', { hasText: 'My Tickets' }).click()
+    await expect(page).toHaveURL(/\/tickets$/)
+    await expect(page.locator('h1')).toHaveText('My Support Tickets')
+    await expect(page.locator('.ticket-table tbody tr')).toHaveCount(1)
+    await expect(page.locator('.ticket-table tbody tr')).toContainText('Completed')
+    await page.locator('.ticket-table tbody a').click()
+    await expect(page.locator('.ticket-message-thread')).toContainText('IT is checking this now.')
+    await page.getByPlaceholder('Add a message or update').fill('The fault is back.')
+    await page.getByRole('button', { name: 'Send Reply' }).click()
+    await expect(page.locator('.ticket-message-thread')).toContainText('The fault is back.')
+    await page.getByRole('button', { name: /Reopen Ticket/ }).click()
+    await expect(page.getByRole('button', { name: /Reopen Ticket/ })).toHaveCount(0)
+    const reopened = await (await request.get(`${API}/api/tickets/${ticketId}`, { headers })).json()
+    expect(reopened.status).toBe('reopened')
+  })
+
+  test('Software Team keeps its own home and does not gain the Admin pages', async ({ page }) => {
+    await signIn(page, fixture, 'software_team')
+    await expect(page).toHaveURL(/\/software-team$/)
+    await expect(page.locator('.sidebar a', { hasText: 'My Dashboard' })).toHaveCount(0)
+    await expect(page.locator('.sidebar a', { hasText: 'My Petty Cash' })).toHaveCount(0)
+    for (const path of ['/admin/my-dashboard', '/admin/petty-cash', '/support/new']) {
+      await page.goto(path)
+      await expect(page).toHaveURL(/\/software-team$/)
+    }
+  })
+
+  test('employee support dashboard and ticket form still open', async ({ page }) => {
+    await signIn(page, fixture, 'employee')
+    await expect(page).toHaveURL(/\/support$/)
+    await expect(page.locator('.support-action-card')).toHaveCount(4)
+    await page.locator('.support-action-card', { hasText: 'Raise a New Ticket' }).click()
+    await expect(page).toHaveURL(/\/support\/new$/)
+  })
+})
