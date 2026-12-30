@@ -100,7 +100,7 @@ def create_ticket_fixture():
         for role in ("admin", "it", "software_team", "employee", "finance", "management"):
             # IT, Finance and Software Team may only sign in with their authorized addresses, so those rows are reused.
             authorized = FIRST_LOGIN_ACCOUNTS_BY_ROLE.get(role)
-            email = authorized[0].email if authorized else f"ticket.{role}.{suffix}@nakshatech.com"
+            email = "admin@nakshatech.com" if role == "admin" else (authorized[0].email if authorized else f"ticket.{role}.{suffix}@nakshatech.com")
             user = db.query(User).filter(User.email == email).one_or_none()
             if user is None:
                 user = User(email=email, full_name=f"Ticket {role}", role=role, branch="Head Office", email_verified=True)

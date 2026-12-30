@@ -290,11 +290,11 @@ def test_concurrent_requests_cannot_overspend_or_duplicate_on_postgresql():
             db.commit()
             branch_id, ids = branch.id, {user.full_name: user.id for user in people}
 
-        def run(user_id, action, **values):
+        def run(user_id, operation, **values):
             with Session() as db:
                 user = db.get(User, user_id)
                 try:
-                    return action(db, None, CurrentAuth(user=user, claims={"role": user.role}, session=None), **values).id
+                    return operation(db, None, CurrentAuth(user=user, claims={"role": user.role}, session=None), **values).id
                 except HTTPException as exc:
                     return exc.status_code * -1
 

@@ -89,9 +89,20 @@ test('Admin requests, both managers approve, Finance releases; balances, bills a
       name: /^Petty cash (request|funds released)/i
     }),
     async notice => {
-      await notice.getByRole('button', {
+      const close = notice.getByRole('button', {
         name: 'Close notification'
-      }).click()
+      })
+
+      try {
+        await close.click({
+          force: true,
+          timeout: 1500
+        })
+      } catch (error) {
+        if (await notice.isVisible()) {
+          throw error
+        }
+      }
     }
   )
   await admin.locator('.support-action-card', { hasText: 'Record Petty Cash Expense' }).click()
@@ -225,7 +236,7 @@ test('Admin requests, both managers approve, Finance releases; balances, bills a
   ])
   expect(bill.status()).toBe(200)
   await finance.bringToFront()
-  await finance.keyboard.press('Escape')
+  await register.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(register).toHaveCount(0)
 
   // Replenishment through the same approval workflow, then a correction that keeps the original entry.

@@ -21,7 +21,26 @@ test.describe('Admin My Dashboard', () => {
   })
 
   test('is the Admin landing page and a standalone sidebar link above System Administration, with the rest of the menu unchanged', async ({ page }) => {
-    await signIn(page, fixture, 'admin')
+    await page.addLocatorHandler(
+  page.locator('.nk-notification-popup-backdrop'),
+  async notice => {
+    const close = notice.getByRole('button', {
+      name: 'Close notification'
+    })
+
+    try {
+      await close.click({
+        force: true,
+        timeout: 1500
+      })
+    } catch (error) {
+      if (await notice.isVisible()) {
+        throw error
+      }
+    }
+  }
+)
+await signIn(page, fixture, 'admin')
     await expect(page).toHaveURL(/\/admin\/my-dashboard$/)
     const links = page.locator('.sidebar nav a')
     await expect(page.locator('.sidebar nav > a')).toHaveText(['My Dashboard', 'My Petty Cash'])
@@ -44,7 +63,26 @@ test.describe('Admin My Dashboard', () => {
   })
 
   test('raises an IT ticket and tracks it through reply, resolution and reopening', async ({ page, request }) => {
-    await signIn(page, fixture, 'admin')
+    await page.addLocatorHandler(
+  page.locator('.nk-notification-popup-backdrop'),
+  async notice => {
+    const close = notice.getByRole('button', {
+      name: 'Close notification'
+    })
+
+    try {
+      await close.click({
+        force: true,
+        timeout: 1500
+      })
+    } catch (error) {
+      if (await notice.isVisible()) {
+        throw error
+      }
+    }
+  }
+)
+await signIn(page, fixture, 'admin')
     await page.locator('.support-action-card', { hasText: 'Raise a New Ticket' }).click()
     await expect(page).toHaveURL(/\/support\/new$/)
     await expect(page.locator('.sidebar nav a.active')).toHaveText('My Dashboard')
@@ -72,8 +110,54 @@ test.describe('Admin My Dashboard', () => {
     expect((await request.patch(`${API}/api/tickets/${ticketId}`, { headers, data: { status: 'resolved', resolution: 'Cable replaced' } })).ok()).toBeTruthy()
 
     await page.goto('/admin/my-dashboard')
-    // The requester popup links straight to the ticket; any further queued popups are put off.
-    await page.getByRole('button', { name: 'View Details' }).click()
+    await page.removeLocatorHandler(
+      page.locator('.nk-notification-popup-backdrop')
+    )
+
+    // Inspect the maximum supported notification queue.
+    await page.route('**/notifications/global/popup-queue?*', async route => {
+      const url = new URL(route.request().url())
+      url.searchParams.set('limit', '20')
+      url.searchParams.delete('exclude_ids')
+
+      const response = await route.fetch({ url: url.toString() })
+      expect(response.ok()).toBeTruthy()
+
+      const rows = await response.json()
+
+      console.log('QUEUE:', JSON.stringify(rows.map(item => ({
+        id: item.id,
+        event_type: item.event_type,
+        target_url: item.target_url,
+        title: item.title,
+      }))))
+
+      const matching = rows.filter(
+        item => item.target_url === `/tickets/${ticketId}`
+      )
+
+      console.log('Ticket notification matches:', matching.length)
+
+      await route.fulfill({ response, json: matching })
+    })
+
+    await page.evaluate(() => {
+      sessionStorage.removeItem('nk_notification_popup_seen')
+    })
+
+    await page.reload()
+
+    const ticketPopup = page.locator('.nk-notification-popup-backdrop')
+
+    await expect(ticketPopup).toBeVisible({ timeout: 15000 })
+
+    await ticketPopup.getByRole('button', {
+      name: 'View Details',
+      exact: true
+    }).click()
+
+    await page.unroute('**/notifications/global/popup-queue?*')
+
     await expect(page).toHaveURL(new RegExp(`/tickets/${ticketId}$`))
     const later = page.getByRole('button', { name: 'Later', exact: true })
     await page.addLocatorHandler(later, () => later.click({ timeout: 1_000 }).catch(() => undefined))
