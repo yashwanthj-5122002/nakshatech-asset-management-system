@@ -85,6 +85,7 @@ from app.services.seed import (
     ensure_operations_test_accounts,
     ensure_v81_test_employee_accounts,
     seed_database,
+    repair_legacy_admin_name,
 )
 from app.services.development_test_accounts import ensure_development_test_accounts
 
@@ -488,6 +489,7 @@ def initialize_application() -> None:
                 ensure_finance_seed_data(db)
             retire_obsolete_sample_notifications(db)
             for user in db.scalars(select(User)).all():
+                repair_legacy_admin_name(user)
                 if not user.branch:
                     user.branch = default_branch.name
                 if not user.account_status:

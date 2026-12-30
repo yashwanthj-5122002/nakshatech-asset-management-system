@@ -102,3 +102,79 @@ export async function openBill(bill: PettyCashBill): Promise<void> {
   }
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
+
+/** Funding requests: Admin asks, Vinod and Chethan approve, Finance releases. */
+export type PettyCashRequestStatus = 'pending_approval' | 'partially_approved' | 'approved' | 'rejected' | 'released'
+
+export interface PettyCashRequestApproval {
+  approver_key: 'vinod' | 'chethan'
+  approver_name: string
+  approver_email: string
+  decision: 'approved' | 'rejected' | null
+  decided_at: string | null
+  remarks: string | null
+}
+
+export interface PettyCashRequest {
+  id: number
+  request_number: string
+  requested_by_name: string
+  requested_by_id: number
+  recipient_name: string
+  recipient_id: number
+  branch_name: string
+  branch_id: number
+  amount: string
+  purpose: string
+  remarks: string | null
+  request_date: string
+  created_at: string
+  status: PettyCashRequestStatus
+  approvals: PettyCashRequestApproval[]
+  rejection: { by_name: string | null; at: string | null; reason: string | null } | null
+  release: {
+    amount: string
+    payment_mode: string | null
+    payment_date: string | null
+    reference: string | null
+    remarks: string | null
+    released_by_name: string | null
+    released_at: string | null
+    transaction_code: string | null
+    transaction_reversed_by_code: string | null
+  } | null
+  attachment: { id: number; filename: string; mime_type: string; file_size: number } | null
+  can_approve: boolean
+  can_release: boolean
+}
+
+export interface PettyCashRequestPage {
+  total: number
+  page: number
+  page_size: number
+  items: PettyCashRequest[]
+}
+
+export const REQUEST_STATUS_LABELS: Record<PettyCashRequestStatus, string> = {
+  pending_approval: 'Pending Approval',
+  partially_approved: 'Partially Approved',
+  approved: 'Fully Approved',
+  rejected: 'Rejected',
+  released: 'Released',
+}
+
+export function requestStatusTone(status: PettyCashRequestStatus): string {
+  return status === 'released' ? 'success' : status === 'approved' ? 'success'
+    : status === 'rejected' ? 'danger' : status === 'partially_approved' ? 'warning' : 'pending'
+}
+
+export async function openAttachment(attachment: { id: number; filename: string }): Promise<void> {
+  const url = URL.createObjectURL(await apiBlob(`/petty-cash/requests/attachments/${attachment.id}/content`))
+  if (!window.open(url, '_blank')) {
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = attachment.filename
+    anchor.click()
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}

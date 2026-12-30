@@ -27,12 +27,18 @@ from app.modules.operations.models import ProjectWorkflow
 # The legacy Management-to-Finance project request workflow is retired, so
 # Finance has no pending approval popups. Historical notifications of that
 # retired type stay in the bell as read-only information.
-FINANCE_APPROVAL_EVENTS: frozenset[str] = frozenset()
+FINANCE_APPROVAL_EVENTS: frozenset[str] = frozenset({
+    "petty_cash_request.ready_to_release",
+})
 PURCHASE_APPROVAL_EVENTS = frozenset({
     "approval.purchase_request.submitted",
     "approval.purchase_request.resubmitted",
 })
-MANAGEMENT_APPROVAL_EVENTS = PURCHASE_APPROVAL_EVENTS | frozenset({
+PETTY_CASH_REQUEST_EVENTS = frozenset({
+    "petty_cash_request.submitted",
+    "petty_cash_request.needs_your_approval",
+})
+MANAGEMENT_APPROVAL_EVENTS = PURCHASE_APPROVAL_EVENTS | PETTY_CASH_REQUEST_EVENTS | frozenset({
     "lifecycle.management_approval_requested",
     "lifecycle.bad_debt.proposed",
     "lifecycle.no_feedback_authorization_required",
@@ -142,6 +148,32 @@ def _pending_uncached(db: Session, row: GlobalNotification, viewer: User, role: 
             event == "approval.purchase_request.resubmitted"
             and _utc(row.created_at) >= _utc(latest_resubmission)
         )
+
+    if role == "management" and event in PETTY_CASH_REQUEST_EVENTS:
+        request_id = _dedupe_id(row, r"petty-cash:request:(\d+):(?:submitted|needs_your_approval)")
+        if not request_id:
+            return False
+        from app.modules.petty_cash.models import PettyCashRequest, PettyCashRequestApproval
+        from app.modules.petty_cash.request_service import APPROVER_EMAILS
+        funding_request = db.get(PettyCashRequest, request_id)
+        if not funding_request or funding_request.status not in ("pending_approval", "partially_approved"):
+            return False
+        email = (viewer.email or "").strip().lower()
+        if email not in {address.lower() for address in APPROVER_EMAILS.values()}:
+            return False
+        decided = db.scalar(select(PettyCashRequestApproval.id).where(
+            PettyCashRequestApproval.request_id == funding_request.id,
+            PettyCashRequestApproval.approver_email == email).limit(1))
+        return decided is None
+
+    if role == "finance" and event == "petty_cash_request.ready_to_release":
+        request_id = _dedupe_id(row, r"petty-cash:request:(\d+):ready_to_release")
+        if not request_id:
+            return False
+        from app.modules.petty_cash.models import PettyCashRequest
+        from app.modules.petty_cash.request_service import has_both_approvals
+        funding_request = db.get(PettyCashRequest, request_id)
+        return bool(funding_request and funding_request.status == "approved" and has_both_approvals(funding_request))
 
     if role == "management" and event == "lifecycle.management_approval_requested":
         project_id = _dedupe_id(row, r"lifecycle:management-approval:(\d+)")

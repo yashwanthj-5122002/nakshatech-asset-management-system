@@ -1,4 +1,8 @@
-"""Petty cash API. Finance allocates and oversees; an Admin spends from their own accounts."""
+"""Petty cash API. Finance releases approved funds and oversees; an Admin spends from their own accounts.
+
+New funding is raised as a request and released only after both management approvals
+(see request_service); there is no direct allocation route.
+"""
 from __future__ import annotations
 
 from datetime import date
@@ -8,6 +12,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentAuth, get_current_auth
@@ -15,26 +20,12 @@ from app.core.database import get_db
 from app.modules.employee_portal.service import get_user_branches
 from app.modules.finance.attachments import FINANCE_ATTACHMENT_MAX_BYTES, FinanceAttachmentValidationError, validate_finance_attachment_bytes
 
-from . import service
-from .models import PettyCashBill
-from .service import ADMIN, FINANCE, require_role
+from . import request_service, service
+from .models import PettyCashBill, PettyCashRequest, PettyCashRequestAttachment
+from .request_service import ADMIN, FINANCE, MANAGEMENT, require_role
 
 router = APIRouter(prefix="/petty-cash", tags=["petty-cash"])
 MAX_BILLS = 5
-
-
-class AllocationInput(BaseModel):
-    request_id: UUID
-    recipient_id: int
-    branch_id: int
-    # A string keeps the exact decimal the user typed; JSON numbers would pass through floating point.
-    amount: str = Field(max_length=20)
-    allocation_date: date
-    payment_mode: Literal["cash", "bank_transfer", "upi"]
-    reference: str | None = Field(default=None, max_length=120)
-    remarks: str | None = Field(default=None, max_length=2000)
-    # The month's existing total that Finance saw and agreed to add to; required when there is one.
-    confirmed_month_allocated: str | None = Field(default=None, max_length=20)
 
 
 class ReversalInput(BaseModel):
@@ -42,9 +33,24 @@ class ReversalInput(BaseModel):
     reason: str = Field(max_length=2000)
 
 
+class DecisionInput(BaseModel):
+    action: Literal["approve", "reject"]
+    remarks: str | None = Field(default=None, max_length=2000)
+
+
+class ReleaseInput(BaseModel):
+    release_key: UUID
+    # A string keeps the exact decimal the user typed; JSON numbers would pass through floating point.
+    amount: str = Field(max_length=20)
+    payment_mode: Literal["cash", "bank_transfer", "upi"]
+    payment_date: date
+    reference: str | None = Field(default=None, max_length=120)
+    remarks: str | None = Field(default=None, max_length=2000)
+
+
 @router.get("/recipients")
 def recipients(db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
-    require_role(auth, FINANCE)
+    require_role(auth, FINANCE, ADMIN)
     return [{
         "id": user.id, "name": user.full_name, "email": user.email,
         "branches": [{"id": branch.id, "name": branch.name} for branch in get_user_branches(db, user)],
@@ -76,22 +82,98 @@ def transactions(
                                      page=page, page_size=page_size)
 
 
-@router.get("/allocations/monthly-status")
-def allocation_monthly_status(
-    request_id: UUID, recipient_id: int, branch_id: int, allocation_date: date, amount: str = Query(max_length=20),
-    db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth),
+@router.post("/requests")
+def create_request(
+    request: Request,
+    submission_key: UUID = Form(...),
+    recipient_id: int = Form(...),
+    branch_id: int = Form(...),
+    amount: str = Form(..., max_length=20),
+    purpose: str = Form(..., max_length=500),
+    remarks: str | None = Form(default=None, max_length=2000),
+    request_date: date = Form(...),
+    file: UploadFile | None = File(default=None),
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
 ):
-    """What has already been allocated for the month, so Finance can confirm an additional allocation."""
-    require_role(auth, FINANCE)
-    return service.monthly_status(db, request_id=str(request_id), recipient_id=recipient_id, branch_id=branch_id,
-                                  allocation_date=allocation_date, amount=amount)
+    require_role(auth, ADMIN)
+    attachment = None
+    if file is not None and file.filename:
+        try:
+            attachment = validate_finance_attachment_bytes(
+                filename=file.filename, declared_mime_type=file.content_type,
+                data=file.file.read(FINANCE_ATTACHMENT_MAX_BYTES + 1),
+            )
+        except FinanceAttachmentValidationError as exc:
+            raise HTTPException(exc.status_code, str(exc)) from exc
+    item = request_service.submit(
+        db, request, auth, submission_key=str(submission_key), recipient_id=recipient_id, branch_id=branch_id,
+        amount=amount, purpose=purpose, remarks=remarks, request_date=request_date, attachment=attachment)
+    return request_service.request_payload(item, auth)
 
 
-@router.post("/allocations")
-def create_allocation(payload: AllocationInput, request: Request, db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+@router.get("/requests")
+def list_requests(
+    status: str | None = Query(default=None, max_length=24),
+    search: str | None = Query(default=None, max_length=120),
+    month: str | None = Query(default=None, pattern=r"^[1-9]\d{3}-(0[1-9]|1[0-2])$"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=100),
+    db: Session = Depends(get_db),
+    auth: CurrentAuth = Depends(get_current_auth),
+):
+    request_service.require_viewer(auth)
+    return request_service.list_requests(db, auth, status=status, search=search, month=month, page=page, page_size=page_size)
+
+
+@router.get("/requests/{request_id}")
+def get_request(request_id: int, db: Session = Depends(get_db), auth: CurrentAuth = Depends(get_current_auth)):
+    request_service.require_viewer(auth)
+    row = _visible_request(db, auth, request_id)
+    return request_service.request_payload(row, auth)
+
+
+@router.post("/requests/{request_id}/decision")
+def decide_request(request_id: int, payload: DecisionInput, request: Request, db: Session = Depends(get_db),
+                   auth: CurrentAuth = Depends(get_current_auth)):
+    require_role(auth, MANAGEMENT)
+    try:
+        item = request_service.decide(db, request, auth, request_id=request_id, action=payload.action,
+                                      remarks=payload.remarks)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    return request_service.request_payload(item, auth)
+
+
+@router.post("/requests/{request_id}/release")
+def release_request(request_id: int, payload: ReleaseInput, request: Request, db: Session = Depends(get_db),
+                    auth: CurrentAuth = Depends(get_current_auth)):
     require_role(auth, FINANCE)
-    values = payload.model_dump() | {"request_id": str(payload.request_id)}
-    return service.transaction_payload(service.allocate(db, request, auth, **values), auth)
+    item = request_service.release(
+        db, request, auth, request_id=request_id, release_key=str(payload.release_key), amount=payload.amount,
+        payment_mode=payload.payment_mode, payment_date=payload.payment_date, reference=payload.reference,
+        remarks=payload.remarks)
+    return request_service.request_payload(item, auth)
+
+
+@router.get("/requests/attachments/{attachment_id}/content")
+def request_attachment_content(attachment_id: int, db: Session = Depends(get_db),
+                               auth: CurrentAuth = Depends(get_current_auth)):
+    request_service.require_viewer(auth)
+    attachment = db.get(PettyCashRequestAttachment, attachment_id)
+    if attachment is None:
+        raise HTTPException(404, "Attachment not found")
+    _visible_request(db, auth, attachment.request_id)
+    return Response(attachment.content, media_type=attachment.mime_type, headers={
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(attachment.filename, safe='')}",
+        "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff"})
+
+
+def _visible_request(db: Session, auth: CurrentAuth, request_id: int) -> PettyCashRequest:
+    row = db.scalar(select(PettyCashRequest).where(PettyCashRequest.id == request_id))
+    if row is None or (auth.effective_role == ADMIN and auth.user.id not in {row.requested_by_id, row.recipient_id}):
+        raise HTTPException(404, "Petty cash request not found")
+    return row
 
 
 @router.post("/expenses")

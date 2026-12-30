@@ -117,10 +117,22 @@ def create_ticket_fixture():
         db.commit()
         project_id = project.id
         # Management signs in with an emailed code, so its tests start from an issued session.
-        management_token = issue_test_session(db, db.query(User).filter(User.email == emails["management"]).one())
+        management_user = db.query(User).filter(User.email == emails["management"]).one()
+        management_token = issue_test_session(db, management_user)
+        # Petty cash dual approval needs both authorized management approvers active.
+        secondary = FIRST_LOGIN_ACCOUNTS_BY_ROLE["management"][1]
+        secondary_user = db.query(User).filter(User.email == secondary.email).one_or_none()
+        if secondary_user is None:
+            secondary_user = User(email=secondary.email, full_name=secondary.full_name, role="management",
+                                  branch="Head Office", email_verified=True)
+            db.add(secondary_user)
+        secondary_user.password_hash = hash_password(password)
+        secondary_user.must_change_password, secondary_user.is_active, secondary_user.account_status = False, True, "active"
+        management_secondary_token = issue_test_session(db, secondary_user)
         db.commit()
     return {"password": password, "emails": emails, "assetTag": tag, "projectId": project_id,
-            "managementToken": management_token}
+            "managementToken": management_token, "managementSecondaryEmail": secondary.email,
+            "managementSecondaryToken": management_secondary_token}
 
 
 if __name__ == "__main__":

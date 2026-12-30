@@ -31,7 +31,7 @@ test.describe('Admin My Dashboard', () => {
       'My Dashboard', 'My Petty Cash', 'Travel KM Verification', /^Expense Claim Verification/, 'Admin Overview', 'Employee Master', 'New Joiner Onboarding', 'System Settings & Future',
     ])
     await expect(page.locator('.sidebar nav a.active')).toHaveText('My Dashboard')
-    await expect(page.locator('.support-action-card h2')).toHaveText(['Raise a New Ticket', 'My Tickets', 'Record Petty Cash Expense', 'My Petty Cash'])
+    await expect(page.locator('.support-action-card h2')).toHaveText(['Raise a New Ticket', 'My Tickets', 'Record Petty Cash Expense', 'Request Petty Cash', 'My Petty Cash'])
 
     for (const [label, path] of [
       ['My Petty Cash', '/admin/petty-cash'], ['Travel KM Verification', '/admin/travel-km'], ['Expense Claim Verification', '/admin/claims'], ['Admin Overview', '/admin'], ['Employee Master', '/software-team/employee-master'],

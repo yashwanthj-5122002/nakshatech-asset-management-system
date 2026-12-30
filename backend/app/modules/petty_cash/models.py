@@ -101,6 +101,112 @@ class PettyCashReference(Base):
     transaction_id: Mapped[int] = mapped_column(ForeignKey("petty_cash_transactions.id"), unique=True)
 
 
+REQUEST_PENDING = "pending_approval"
+REQUEST_PARTIAL = "partially_approved"
+REQUEST_APPROVED = "approved"
+REQUEST_REJECTED = "rejected"
+REQUEST_RELEASED = "released"
+REQUEST_STATUSES = (REQUEST_PENDING, REQUEST_PARTIAL, REQUEST_APPROVED, REQUEST_REJECTED, REQUEST_RELEASED)
+
+
+class PettyCashRequest(Base):
+    """A funding request awaiting dual management approval before Finance can release it.
+
+    New petty cash funding must pass through this workflow: submitting never moves
+    money, and only a release of a fully approved request creates the allocation.
+    """
+
+    __tablename__ = "petty_cash_requests"
+    __table_args__ = (
+        CheckConstraint("amount_paise > 0", name="ck_petty_cash_request_amount"),
+        CheckConstraint(
+            "status in ('pending_approval', 'partially_approved', 'approved', 'rejected', 'released')",
+            name="ck_petty_cash_request_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Human-readable unique number (PCR-<year>-<id>), generated server side right after
+    # the insert and never committed empty. Nullable only because the id is needed to build it.
+    request_number: Mapped[str | None] = mapped_column(String(24), unique=True, index=True, nullable=True)
+    # One key per form submission, so a double click or network retry is recorded once.
+    submission_key: Mapped[str] = mapped_column(String(36), unique=True)
+    submission_hash: Mapped[str] = mapped_column(String(64))
+    requested_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), index=True)
+    amount_paise: Mapped[int] = mapped_column(BigInteger)
+    purpose: Mapped[str] = mapped_column(String(500))
+    remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_date: Mapped[date] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(24), default=REQUEST_PENDING, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    rejected_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    released_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    released_amount_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    payment_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    payment_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    release_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    release_remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The ledger allocation this release created. Unique, so funds can never be released twice.
+    released_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("petty_cash_transactions.id"), unique=True, nullable=True)
+    release_key: Mapped[str | None] = mapped_column(String(36), unique=True, nullable=True)
+
+    requested_by: Mapped[User] = relationship(foreign_keys=[requested_by_id])
+    recipient: Mapped[User] = relationship(foreign_keys=[recipient_id])
+    branch: Mapped[Branch] = relationship()
+    rejected_by: Mapped[User | None] = relationship(foreign_keys=[rejected_by_id])
+    released_by: Mapped[User | None] = relationship(foreign_keys=[released_by_id])
+    released_transaction: Mapped[PettyCashTransaction | None] = relationship(foreign_keys=[released_transaction_id])
+    approvals: Mapped[list[PettyCashRequestApproval]] = relationship(
+        back_populates="request", order_by="PettyCashRequestApproval.id")
+    attachments: Mapped[list[PettyCashRequestAttachment]] = relationship(
+        back_populates="request", order_by="PettyCashRequestAttachment.id")
+
+
+class PettyCashRequestApproval(Base):
+    """One management decision per request. Append-only: a decision is never edited, only recorded once."""
+
+    __tablename__ = "petty_cash_request_approvals"
+    __table_args__ = (
+        UniqueConstraint("request_id", "approver_email", name="uq_petty_cash_request_approval_once"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("petty_cash_requests.id"), index=True)
+    approver_key: Mapped[str] = mapped_column(String(20))
+    approver_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    approver_email: Mapped[str] = mapped_column(String(255))
+    decision: Mapped[str] = mapped_column(String(20))
+    remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    request: Mapped[PettyCashRequest] = relationship(back_populates="approvals")
+    approver: Mapped[User] = relationship()
+
+
+class PettyCashRequestAttachment(Base):
+    """Optional supporting document for a request, stored like a petty cash bill."""
+
+    __tablename__ = "petty_cash_request_attachments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("petty_cash_requests.id"), unique=True, index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    mime_type: Mapped[str] = mapped_column(String(80))
+    file_size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    content: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    request: Mapped[PettyCashRequest] = relationship(back_populates="attachments")
+
+
 def _refuse_change(_mapper, _connection, target) -> None:
     raise RuntimeError(f"{type(target).__name__} records are append-only; record a reversal instead")
 

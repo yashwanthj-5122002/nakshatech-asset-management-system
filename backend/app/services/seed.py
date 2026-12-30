@@ -66,6 +66,13 @@ def _activate_local_test_account(user: User, password: str) -> None:
     user.must_change_password = False
 
 
+def repair_legacy_admin_name(user: User) -> None:
+    """Correct only the canonical Admin account's historical Software Team label."""
+    if user.role == ADMIN_ROLE and (user.email or "").strip().lower() == ADMIN_ACCOUNT.email:
+        if (user.full_name or "").strip().lower() == "software team":
+            user.full_name = ADMIN_ACCOUNT.display_name
+
+
 def _ensure_admin_role(db: Session) -> None:
     """Correct the historic role collision and configure Admin access."""
     email = ADMIN_ACCOUNT.email
@@ -94,6 +101,7 @@ def _ensure_admin_role(db: Session) -> None:
     user.email = email
     user.role = ADMIN_ROLE
     user.full_name = user.full_name or ADMIN_ACCOUNT.full_name
+    repair_legacy_admin_name(user)
     user.branch = user.branch or "Head Office"
     user.email_verified = True
     if settings.local_test_auth_bypass:
