@@ -633,7 +633,8 @@ def send_reminder(db, user_id, now):
         row.resolved_at = None
         row.resolved_by_id = None
         row.resolution_note = None
-        row.created_at = now
+        # Re-arming must advance the notification timestamp even on a clock tie.
+        row.created_at = max(now, row.created_at + timedelta(microseconds=1))
         return
 
     create_global_notification(

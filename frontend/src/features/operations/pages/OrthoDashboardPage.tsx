@@ -1,6 +1,6 @@
 import { ProjectProjectionPanel } from '../components/ProjectProjectionPanel'
 import { CheckCircle2, ClipboardList, Eye, EyeOff, RefreshCcw, Send, ShieldCheck, Truck, UserRoundCog, Users, Workflow } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { StatCard } from '../../../components/StatCard'
@@ -122,9 +122,12 @@ export function OrthoDashboardPage(){
   const [projectionDrafts,setProjectionDrafts]=useState<Record<number,ProjectionDraft>>({})
   const [expandedDeliveredPackages,setExpandedDeliveredPackages]=useState<Record<number,boolean>>({})
 
+  const loadVersion = useRef(0)
   function load(){
+    const version = ++loadVersion.current
     setError('')
-    void apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard').then(async initial=>{
+    return apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard').then(async initial=>{
+      if(version !== loadVersion.current)return
       let v=initial
       let initialized=false
       let initializationError=''
@@ -144,12 +147,13 @@ export function OrthoDashboardPage(){
         }
       }
       if(initialized)v=await apiFetch<OrthoDashboard>('/operations/workflow/ortho/dashboard')
+      if(version !== loadVersion.current)return
       setData(v)
       setSelectedId(current=>current&&v.projects.some(p=>p.project_id===current)?current:((requestedProjectId&&v.projects.some(p=>p.project_id===requestedProjectId)?requestedProjectId:null)??v.projects[0]?.project_id??null))
       if(initializationError)setError(`BD rework automatic file setup: ${initializationError}`)
-    }).catch(e=>setError(e instanceof Error?e.message:'Unable to load Ortho workflow'))
+    }).catch(e=>{if(version === loadVersion.current)setError(e instanceof Error?e.message:'Unable to load Ortho workflow')})
   }
-  useEffect(load,[])
+  useEffect(()=>{ void load(); return ()=>{ loadVersion.current++ } },[])
   const selected=useMemo(()=>data?.projects.find(p=>p.project_id===selectedId)??null,[data,selectedId])
   // BD feedback group is independent of the PM/TL-only rework context.
   const bdReviewItems=useMemo(()=>bdFeedbackReviewItems(selected,user?.id),[selected,user?.id])

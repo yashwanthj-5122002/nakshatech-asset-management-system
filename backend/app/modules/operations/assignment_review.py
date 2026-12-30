@@ -330,6 +330,7 @@ def cld_source_review(
     db: Session, *, actor: User, role: str, project_id: int,
     stage: str, action: str, item_ids: list[int], reason: str | None = None,
     rework_cycle_id: int | None = None,
+    expected_active_ids: list[int] | None = None,
 ) -> dict:
     """Perform source-grouped QC/QA actions atomically across CLD work packages.
 
@@ -387,19 +388,26 @@ def cld_source_review(
         if not sessions:
             raise ValueError(f"Start {stage.upper()} on this block before completing it")
         session_ids = {session.work_package_item_id for session in sessions}
-        latest_by_pkg = {
-            pkg_id: production_items.latest_activities_by_item(db, [pkg_id])
-            for pkg_id in package_ids
-        }
-        pending = [item.item_number for item in selected if item.id not in session_ids and (
-            latest_by_pkg[item.work_package_id].get(item.id, {}).get(stage) is None
-            or latest_by_pkg[item.work_package_id][item.id][stage].status != "passed"
-        )]
-        if pending:
-            raise ValueError(
-                f"Cannot complete the entire block: {len(pending)} file(s) have not started, "
-                "need rework, or are not yet eligible. Use Start All after they are ready."
-            )
+        if expected_active_ids is not None:
+            # This is a snapshot, not a selection. Only complete ALL open sessions
+            # for this reviewer and stage, and only if the screen is still current.
+            if len(expected_active_ids) != len(sessions) or set(expected_active_ids) != session_ids:
+                raise ValueError("Active files changed. Refresh the block before completing review.")
+        else:
+            # Older clients still request strict whole-block completion.
+            latest_by_pkg = {
+                pkg_id: production_items.latest_activities_by_item(db, [pkg_id])
+                for pkg_id in package_ids
+            }
+            pending = [item.item_number for item in selected if item.id not in session_ids and (
+                latest_by_pkg[item.work_package_id].get(item.id, {}).get(stage) is None
+                or latest_by_pkg[item.work_package_id][item.id][stage].status != "passed"
+            )]
+            if pending:
+                raise ValueError(
+                    f"Cannot complete the entire block: {len(pending)} file(s) have not started, "
+                    "need rework, or are not yet eligible. Use Start All after they are ready."
+                )
         for session in sessions:
             row = production_items.stop_activity(
                 db, actor=actor, activity_id=session.id, status="passed"

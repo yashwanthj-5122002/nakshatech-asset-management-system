@@ -248,7 +248,7 @@ def test_only_the_two_authorized_management_identities_can_decide():
 
 # ======================= re-proposal after rejection ====================================
 
-def test_rejected_proposal_can_be_reproposed_as_a_fresh_cycle():
+def test_rejected_proposal_can_be_reproposed_as_a_fresh_cycle(monkeypatch):
     with SessionLocal() as db:
         finance, _mgmt, project, invoice = _overdue_invoice(db, "DUAL8")
         mark_invoice_overdue(db, actor=finance, invoice_id=invoice.id)
@@ -257,6 +257,10 @@ def test_rejected_proposal_can_be_reproposed_as_a_fresh_cycle():
         _decide(db, VINOD_EMAIL, invoice.id, decision="rejected", comments="Try more collection")
         db.flush()
 
+        # Simulate a clock that has not advanced since the rejection.
+        tick = db.scalar(select(ProjectInvoiceBadDebtApproval.decided_at).where(
+            ProjectInvoiceBadDebtApproval.invoice_id == invoice.id))
+        monkeypatch.setattr("app.modules.operations.lifecycle_service.utc_now", lambda: tick)
         again = _propose(db, finance, invoice, amount=Decimal("6000"))
         db.flush()
         assert again.status == "PROPOSED"

@@ -1,5 +1,5 @@
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import {
   BrainCircuit,
@@ -25,9 +25,15 @@ import {
   type SubmissionDetail,
 } from './BDSubmissionPanel'
 
-import './bd-ai.css'
+import { BDAIWorkspaces } from './BDAIWorkspaces'
+import { workspaceApi } from './workspaceApi'
 
-const departments = [
+import './bd-ai.css'
+import './bd-ai-workspace.css'
+
+// Fallback only: used when the department master cannot be loaded
+// (e.g. management accounts, which the workspace API does not serve).
+const fallbackDepartments = [
   'GIS',
   'LiDAR',
   'Orthophoto',
@@ -98,6 +104,25 @@ function BDAIWorkspace({
   const [revisionNote, setRevisionNote] = useState('')
 
   const actionLock = useRef(false)
+
+  const workspaceAccess = isEmployee || isManager
+  const [mode, setMode] = useState<'workspaces' | 'classic'>(
+    workspaceAccess ? 'workspaces' : 'classic'
+  )
+  const [departments, setDepartments] = useState<string[]>(fallbackDepartments)
+
+  // Department options come from the OPI department master.
+  useEffect(() => {
+    if (!workspaceAccess) return
+    let active = true
+    workspaceApi.departments()
+      .then(result => {
+        const labels = result.departments.map(item => item.label)
+        if (active && labels.length) setDepartments(labels)
+      })
+      .catch(() => { /* keep fallback list */ })
+    return () => { active = false }
+  }, [workspaceAccess])
 
   const currentQuestion =
     analysis?.clarification_questions.find(item => item.trim()) || ''
@@ -365,7 +390,7 @@ function BDAIWorkspace({
 
   return (
     <main className="bd-ai-page">
-      <header className="bd-ai-hero">
+      <header className={`bd-ai-hero${mode === 'workspaces' ? ' compact' : ''}`}>
         <div className="bd-ai-hero-heading">
           <Sparkles size={25} />
 
@@ -387,6 +412,29 @@ function BDAIWorkspace({
         </span>
       </header>
 
+      {workspaceAccess && (
+        <div className="bd-ai-modes" role="tablist" aria-label="BD AI mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'workspaces'}
+            className={mode === 'workspaces' ? 'active' : ''}
+            onClick={() => setMode('workspaces')}
+          >
+            AI Assistant
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'classic'}
+            className={mode === 'classic' ? 'active' : ''}
+            onClick={() => setMode('classic')}
+          >
+            Quick Brief
+          </button>
+        </div>
+      )}
+
       {isManager && (
         <BDSubmissionPanel
           managerMode={true}
@@ -394,6 +442,10 @@ function BDAIWorkspace({
         />
       )}
 
+      {mode === 'workspaces' ? (
+        <BDAIWorkspaces isManager={isManager} isEmployee={isEmployee} />
+      ) : (
+      <>
       {error && (
         <div className="bd-ai-info" role="alert">
           <strong>Request failed:</strong> {error}
@@ -465,6 +517,10 @@ function BDAIWorkspace({
                 onChange={e => changeContext('department', e.target.value)}
               >
                 <option value="">Select department</option>
+
+                {context.department && !departments.includes(context.department) && (
+                  <option value={context.department}>{context.department}</option>
+                )}
 
                 {departments.map(name => (
                   <option key={name} value={name}>{name}</option>
@@ -823,6 +879,8 @@ function BDAIWorkspace({
           editingBusy={busy}
           onRevise={beginRevision}
         />
+      )}
+      </>
       )}
 
       <div className="bd-ai-footer">

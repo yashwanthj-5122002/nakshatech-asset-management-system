@@ -416,7 +416,7 @@ def test_reminders_stop_once_current_version_is_acknowledged():
         _restore(restore)
 
 
-def test_repeated_reminders_reuse_one_row_per_employee():
+def test_repeated_reminders_reuse_one_row_per_employee(monkeypatch):
     app, session_factory, users, identity, restore = _build_context()
     try:
         with TestClient(app) as client:
@@ -444,6 +444,9 @@ def test_repeated_reminders_reuse_one_row_per_employee():
                 )
                 db.commit()
 
+            # Force a clock tie rather than relying on the host clock resolution.
+            tick = max(n.created_at for n in first)
+            monkeypatch.setattr(policy_router, "utc_now", lambda: tick)
             second = run_round()
             assert [n.id for n in second] == [n.id for n in first]
             assert all(not n.is_read and n.read_at is None for n in second)

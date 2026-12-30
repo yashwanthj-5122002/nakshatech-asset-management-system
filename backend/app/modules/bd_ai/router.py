@@ -26,6 +26,7 @@ from app.modules.bd_ai.providers import (
     last_provider,
 )
 from app.modules.bd_ai import submission_models  # noqa: F401
+from app.modules.bd_ai import workspace_models  # noqa: F401
 
 
 
@@ -198,3 +199,9 @@ from app.modules.bd_ai.submission_router import (
     router as submission_router,
 )
 router.include_router(submission_router)
+
+# BD AI Phase 3 - Interactive project requirement workspaces
+from app.modules.bd_ai.workspace_router import (
+    router as workspace_router,
+)
+router.include_router(workspace_router)

@@ -75,9 +75,14 @@ class TaskCreate(Input):
     due_date: date
 
 class TaskEdit(TaskCreate):
-    status: Literal['pending','in_progress','completed','cancelled']
+    status: Literal['pending','in_progress','rework','completed','cancelled']
     version: int = Field(gt=0)
     reason: str = Field(default='', max_length=4000)
+
+class TaskRework(Input):
+    version: int = Field(gt=0)
+    reason: str = Field(min_length=1, max_length=4000)
+    employee_id: int | None = Field(default=None, gt=0)
 
 class OwnTaskStatus(Input):
     status: Literal['pending','in_progress','completed']

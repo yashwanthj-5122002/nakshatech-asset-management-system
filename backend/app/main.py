@@ -438,6 +438,34 @@ def ensure_schema_compatibility() -> None:
             ):
                 connection.execute(text(f"CREATE INDEX IF NOT EXISTS {index_name} ON global_notifications ({column})"))
 
+    inspector = inspect(engine)
+    if "team_internal_tasks" in inspector.get_table_names():
+        existing = {column["name"] for column in inspector.get_columns("team_internal_tasks")}
+        with engine.begin() as connection:
+            if "rework_reason" not in existing:
+                connection.execute(text("ALTER TABLE team_internal_tasks ADD COLUMN rework_reason TEXT"))
+            if "rework_count" not in existing:
+                connection.execute(text("ALTER TABLE team_internal_tasks ADD COLUMN rework_count INTEGER DEFAULT 0"))
+            connection.execute(text("UPDATE team_internal_tasks SET rework_count = 0 WHERE rework_count IS NULL"))
+            if engine.dialect.name == "postgresql":
+                constraints = connection.execute(text(
+                    "SELECT conname, pg_get_constraintdef(oid) AS def "
+                    "FROM pg_constraint "
+                    "WHERE conrelid = 'team_internal_tasks'::regclass AND contype = 'c'"
+                )).fetchall()
+                has_rework_check = False
+                for conname, condef in constraints:
+                    if "status" in (condef or ""):
+                        if "rework" in condef:
+                            has_rework_check = True
+                        else:
+                            connection.execute(text(f'ALTER TABLE team_internal_tasks DROP CONSTRAINT "{conname}"'))
+                if not has_rework_check:
+                    connection.execute(text(
+                        "ALTER TABLE team_internal_tasks ADD CONSTRAINT team_internal_tasks_status_check "
+                        "CHECK (status IN ('pending','in_progress','rework','completed','cancelled'))"
+                    ))
+
 
 def initialize_application() -> None:
     """Initialize the database safely for Uvicorn and cPanel Passenger workers.
