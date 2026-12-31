@@ -98,7 +98,7 @@ def _failure(db: Session, exc: Exception) -> HTTPException:
     if isinstance(exc, core.ProjectionConflict):
         return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     if isinstance(exc, ValueError):
-        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
     return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Request could not be completed")
 
 
@@ -647,7 +647,7 @@ def download_report(
         _require_financial(role)
     if report_key in {"project", "comparison", "completed"} and role in analytics.PM_ROLES:
         if project_id is None and report_key == "comparison":
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                                 detail="Project is required for this report")
     try:
         builder = reporting.build_excel if export_format == "xlsx" else reporting.build_pdf
@@ -665,7 +665,7 @@ def download_report(
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except LookupError as exc:

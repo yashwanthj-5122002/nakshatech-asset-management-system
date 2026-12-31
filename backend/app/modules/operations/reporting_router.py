@@ -33,7 +33,7 @@ def _write_error(exc: Exception) -> HTTPException:
     if isinstance(exc, PermissionError):
         return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     if isinstance(exc, ValueError):
-        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
     logger.error("Unexpected reporting failure", exc_info=(type(exc), exc, exc.__traceback__))
     return HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                          detail="The report could not be generated. Please try again later.")

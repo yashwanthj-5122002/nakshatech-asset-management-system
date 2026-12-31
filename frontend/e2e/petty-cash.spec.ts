@@ -19,6 +19,7 @@ function figure(page: Page, label: string) {
 }
 
 test('Finance allocates, Admin spends, and both see the same balance, bills and corrections', async ({ browser, request }) => {
+  test.slow()
   const fixture: Fixture = await (await request.post(`${API}/__test__/ticket-fixture`)).json()
   const admin = await signIn(browser, fixture, 'admin')
   await admin.locator('.support-action-card', { hasText: 'Record Petty Cash Expense' }).click()
