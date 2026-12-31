@@ -34,6 +34,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DashboardHeader } from '../../../components/DashboardHeader'
 import { useAuth } from '../../../context/AuthContext'
+import { claimsPath } from '../../../lib/claimPaths'
 import { useDashboardGreeting } from '../../../hooks/useDashboardGreeting'
 import { apiFetch } from '../../../lib/api'
 import type { FinanceBreakdownItem, FinanceDashboard } from '../../../types'
@@ -444,7 +445,7 @@ export function FinanceDashboardPage() {
             <Link className="fin-btn-secondary" to="/finance/reports">
               <FileSpreadsheet size={15} /> Reports & Excel
             </Link>
-            <Link className="fin-btn-primary" to="/finance/claims">
+            <Link className="fin-btn-primary" to={claimsPath(user?.role)}>
               <FileCheck2 size={15} /> Expense Claims & Approvals
             </Link>
           </div>
@@ -981,7 +982,7 @@ export function FinanceDashboardPage() {
                 <strong style={{ fontSize: '0.92rem', color: '#082a52' }}>Recent Expense Claims</strong>
                 <p style={{ margin: 0, fontSize: '0.74rem', color: '#64748b' }}>Review submitted employee project expenses and payment statuses.</p>
               </div>
-              <Link className="fin-btn-secondary" to="/finance/claims">View All Claims</Link>
+              <Link className="fin-btn-secondary" to={claimsPath(user?.role)}>View All Claims</Link>
             </div>
             <table className="fin-table">
               <thead>
@@ -998,7 +999,7 @@ export function FinanceDashboardPage() {
               <tbody>
                 {data.recent_claims.map(claim => (
                   <tr key={claim.id}>
-                    <td><Link to={`/finance/claims/${claim.id}`} style={{ fontWeight: 800, color: '#1d4ed8' }}>{claim.claim_code}</Link></td>
+                    <td><Link to={`${claimsPath(user?.role)}/${claim.id}`} style={{ fontWeight: 800, color: '#1d4ed8' }}>{claim.claim_code}</Link></td>
                     <td>
                       <strong style={{ color: '#082a52' }}>{claim.requester_name}</strong>
                       <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{claim.requester_email}</div>

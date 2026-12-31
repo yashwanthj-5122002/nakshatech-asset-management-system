@@ -10,8 +10,8 @@ import '../../operations/operations.css'
 /**
  * Finance Client Register: view-only. It renders the same shared Client Register
  * presentation as BD Client Management with `readOnly`, so no New Client, Create
- * Project or Edit control exists. Client Master writes stay Admin-only and are
- * enforced server-side (POST/PUT /finance/clients*).
+ * Project or Edit control exists. Client records are created through the BD project
+ * workflow; edits are limited to Finance and enforced server-side (PUT /finance/clients*).
  */
 export function FinanceClientRegisterPage() {
   const [clients, setClients] = useState<FinanceClient[]>([])

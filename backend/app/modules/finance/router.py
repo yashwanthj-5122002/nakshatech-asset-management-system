@@ -33,7 +33,6 @@ from app.modules.finance.schemas import (
     ExpenseClaimResponse,
     ExpenseClaimUpdateRequest,
     ExpensePaymentRequest,
-    FinanceClientCreateRequest,
     FinanceClientProjectCreateRequest,
     FinanceClientProjectUpdateRequest,
     FinanceClientResponse,
@@ -61,7 +60,6 @@ from app.modules.finance.service import (
     assigned_projects_for_user,
     client_payload,
     client_projects,
-    create_finance_client,
     admin_decision,
     claim_payload,
     create_claim,
@@ -230,7 +228,7 @@ async def import_client_master_excel(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, ADMIN_ROLE, FINANCE_ROLE)
+    _require_role(auth, FINANCE_ROLE)
     filename = (file.filename or "client-master.xlsx").strip()
     if not filename.lower().endswith(".xlsx"):
         raise HTTPException(status_code=422, detail="Upload an .xlsx Client Master workbook")
@@ -262,7 +260,7 @@ def export_client_master_excel(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     data = build_crm_workbook(db)
     record_audit(db, event_type="FINANCE_CLIENT_MASTER_EXCEL_DOWNLOADED", request=request, user=auth.user, module="finance", target_type="finance_client_master")
     db.commit()
@@ -275,7 +273,7 @@ def export_project_master_excel(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     data = build_crm_workbook(db)
     record_audit(db, event_type="FINANCE_PROJECT_MASTER_EXCEL_DOWNLOADED", request=request, user=auth.user, module="finance", target_type="finance_project_master")
     db.commit()
@@ -287,7 +285,7 @@ def list_clients(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> list[dict]:
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     rows = [client_payload(client) for client in list_finance_clients(db)]
 
     # Imported Client Master records may legitimately contain blank optional
@@ -301,33 +299,6 @@ def list_clients(
     return rows
 
 
-@router.post("/clients", response_model=FinanceClientResponse, status_code=status.HTTP_201_CREATED)
-def create_client(
-    payload: FinanceClientCreateRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-    auth: CurrentAuth = Depends(get_current_auth),
-) -> dict:
-    _require_role(auth, ADMIN_ROLE)
-    from app.core.duplicate_check import enforce_new_record_rules
-    enforce_new_record_rules(
-        db, company_name=payload.client_name,
-        emails=[payload.client_email, payload.contact_person_email],
-        confirmed=payload.confirm_company_duplicate,
-    )
-    try:
-        client = create_finance_client(db, actor=auth.user, payload=payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    record_audit(
-        db, event_type="FINANCE_CLIENT_CREATED", request=request, user=auth.user, module="finance",
-        target_type="finance_client", target_id=client.id,
-        details={"client_code": client.client_code, "client_name": client.client_name, "task": payload.task, "bd_name": payload.bd_name, "contact_person_email": payload.contact_person_email, "country": client.country, "source_team": client.source_team, "source_person_name": client.source_person_name},
-    )
-    db.commit(); db.refresh(client)
-    return client_payload(client)
-
-
 @router.put("/clients/{client_id}", response_model=FinanceClientResponse)
 def update_client(
     client_id: int,
@@ -336,7 +307,7 @@ def update_client(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, ADMIN_ROLE, FINANCE_ROLE)
+    _require_role(auth, FINANCE_ROLE)
     client = db.get(FinanceClient, client_id)
     if client is None:
         raise HTTPException(status_code=404, detail="Finance client not found")
@@ -356,7 +327,7 @@ def get_client_tracking(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     client = db.get(FinanceClient, client_id)
     if client is None:
         raise HTTPException(status_code=404, detail="Finance client not found")
@@ -370,7 +341,7 @@ def export_client_detail_excel(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     client = db.get(FinanceClient, client_id)
     if client is None:
         raise HTTPException(status_code=404, detail="Finance client not found")
@@ -387,7 +358,7 @@ def list_client_projects(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> list[dict]:
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     client = db.get(FinanceClient, client_id)
     if client is None:
         raise HTTPException(status_code=404, detail="Finance client not found")
@@ -403,7 +374,7 @@ def update_project_for_client(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, ADMIN_ROLE, FINANCE_ROLE)
+    _require_role(auth, FINANCE_ROLE)
     project = db.get(FinanceProject, project_id)
     if project is None or project.client_id != client_id:
         raise HTTPException(status_code=404, detail="Finance project not found for this client")
@@ -422,7 +393,7 @@ def list_project_master_users(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> list[dict]:
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     return [
         {
             "id": user.id,
@@ -460,7 +431,7 @@ def list_report_projects(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> list[dict]:
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     return [project_payload(project) for project in all_projects(db)]
 
 
@@ -474,7 +445,7 @@ def update_project_status(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, ADMIN_ROLE, FINANCE_ROLE)
+    _require_role(auth, FINANCE_ROLE)
     project = db.get(FinanceProject, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Finance project not found")
@@ -514,7 +485,7 @@ def get_project_tracking(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     project = db.get(FinanceProject, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Finance project not found")
@@ -528,7 +499,7 @@ def export_project_detail_excel(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ):
-    _require_role(auth, FINANCE_ROLE, ADMIN_ROLE, MANAGEMENT_ROLE)
+    _require_role(auth, FINANCE_ROLE, MANAGEMENT_ROLE)
     project = db.get(FinanceProject, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Finance project not found")
@@ -547,7 +518,7 @@ def update_project_schedule(
     db: Session = Depends(get_db),
     auth: CurrentAuth = Depends(get_current_auth),
 ) -> dict:
-    _require_role(auth, ADMIN_ROLE, FINANCE_ROLE)
+    _require_role(auth, FINANCE_ROLE)
     project = db.get(FinanceProject, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Finance project not found")

@@ -2,7 +2,7 @@ import { OrganisationPoliciesPage } from './features/organisation_policies/Organ
 import ProjectTrackingPage from './pages/ProjectTrackingPage'
 import { BDAIPage } from './features/bd_ai/BDAIPage'
 import type { ReactNode } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { PayablesListPage, PayableNewPage, PayableDetailPage } from './features/payables/PayablesPage' // NAKSHA_PAYABLES_IMPORT
 import { Layout } from './components/Layout'
 import { TeamProjectsPage } from './features/team_projects/TeamProjectsPage' // NAKSHA_TEAM_PROJECTS
@@ -10,6 +10,9 @@ import { ProtectedRoute } from './components/ProtectedRoute'
 import { StrictProtectedRoute } from './components/StrictProtectedRoute'
 import { useAuth } from './context/AuthContext'
 import { AdminDashboard } from './pages/AdminDashboard'
+import { AdminMyDashboard } from './pages/AdminMyDashboard'
+import { MyPettyCashPage } from './features/petty_cash/MyPettyCashPage'
+import { PettyCashExpensePage } from './features/petty_cash/PettyCashExpensePage'
 import { UAT2026ControlPage } from './pages/UAT2026ControlPage'
 import { AssetsPage } from './pages/AssetsPage'
 import { AssetFormPage } from './pages/AssetFormPage'
@@ -44,6 +47,7 @@ import { PurchaseProcurementPage } from './pages/PurchaseProcurementPage'
 import { PurchaseRequestsPage } from './pages/PurchaseRequestsPage'
 import { BackupCenterPage } from './pages/BackupCenterPage'
 import { roleHomePath, TECHNICAL_PM_ROLES } from './lib/roles'
+import { claimPathForRole } from './lib/claimPaths'
 import { RegisterPage } from './features/employee_portal/pages/RegisterPage'
 import { ForgotPasswordPage } from './features/employee_portal/pages/ForgotPasswordPage'
 import { AuthenticatorPage } from './features/employee_portal/pages/AuthenticatorPage'
@@ -66,7 +70,6 @@ import { FinanceDashboardPage } from './features/finance/pages/FinanceDashboardP
 import ProjectTrackingSalesPage from './pages/ProjectTrackingPage' // NAKSHA_PTS_IMPORT
 import { FinanceClaimsPage } from './features/finance/pages/FinanceClaimsPage'
 import { FinanceReportsPage } from './features/finance/pages/FinanceReportsPage'
-import { ClientManagementPage } from './features/finance/pages/ClientManagementPage'
 import { TravelKmClaimsPage } from './features/travel_km/pages/TravelKmClaimsPage'
 import { TravelKmCreatePage } from './features/travel_km/pages/TravelKmCreatePage'
 import { TravelKmDetailPage } from './features/travel_km/pages/TravelKmDetailPage'
@@ -102,6 +105,15 @@ import { ProjectionsPage } from './features/projections/ProjectionsPage' // NAKS
 
 function WithLayout({ children }: { children: ReactNode }) {
   return <Layout>{children}</Layout>
+}
+
+// Emails, notifications and bookmarks share one claim link; each role is moved to its own claim path.
+function StaffClaimRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const location = useLocation()
+  const pathname = claimPathForRole(location.pathname, user?.role)
+  if (pathname !== location.pathname) return <Navigate to={{ pathname, search: location.search, hash: location.hash }} state={location.state} replace />
+  return <WithLayout>{children}</WithLayout>
 }
 
 // BD employees keep their dedicated workspace/sidebar while using the shared expense pages.
@@ -180,15 +192,15 @@ export default function App() {
       <Route path="/finance/travel-km" element={<ProtectedRoute roles={['finance']}><WithLayout><TravelKmStaffDashboardPage /></WithLayout></ProtectedRoute>} />
       <Route path="/management/travel-km" element={<ProtectedRoute roles={['management', 'admin']}><WithLayout><TravelKmStaffDashboardPage /></WithLayout></ProtectedRoute>} />
       <Route path="/support" element={<ProtectedRoute roles={['employee']}><WithLayout><EmployeeSupportDashboard /></WithLayout></ProtectedRoute>} />
-      <Route path="/support/new" element={<ProtectedRoute roles={['employee']}><WithLayout><TicketCreatePage /></WithLayout></ProtectedRoute>} />
+      <Route path="/support/new" element={<StrictProtectedRoute roles={['employee', 'admin']}><WithLayout><TicketCreatePage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/expenses" element={<ProtectedRoute roles={['employee', 'bd_employee']}><ExpenseEmployeeLayout><ExpenseClaimsPage /></ExpenseEmployeeLayout></ProtectedRoute>} />
       <Route path="/project-costs" element={<ProtectedRoute roles={['employee']}><WithLayout><EmployeeProjectCostsPage /></WithLayout></ProtectedRoute>} />
       <Route path="/expenses/new" element={<ProtectedRoute roles={['employee', 'bd_employee']}><ExpenseEmployeeLayout><ExpenseClaimCreatePage /></ExpenseEmployeeLayout></ProtectedRoute>} />
       <Route path="/expenses/:id/edit" element={<ProtectedRoute roles={['employee', 'bd_employee']}><ExpenseEmployeeLayout><ExpenseClaimCreatePage /></ExpenseEmployeeLayout></ProtectedRoute>} />
       <Route path="/expenses/:id/settle" element={<ProtectedRoute roles={['employee', 'bd_employee']}><ExpenseEmployeeLayout><AdvanceSettlementPage /></ExpenseEmployeeLayout></ProtectedRoute>} />
       <Route path="/expenses/:id" element={<ProtectedRoute roles={['employee', 'bd_employee']}><ExpenseEmployeeLayout><ExpenseClaimDetailPage /></ExpenseEmployeeLayout></ProtectedRoute>} />
-      <Route path="/tickets" element={<ProtectedRoute roles={['employee', 'it', 'drone', 'management', 'software_team']}><WithLayout><TicketListPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/tickets/:id" element={<ProtectedRoute roles={['employee', 'it', 'drone', 'management', 'software_team']}><WithLayout><TicketDetailPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/tickets" element={<ProtectedRoute roles={['employee', 'admin', 'it', 'drone', 'management', 'software_team']}><WithLayout><TicketListPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/tickets/:id" element={<ProtectedRoute roles={['employee', 'admin', 'it', 'drone', 'management', 'software_team']}><WithLayout><TicketDetailPage /></WithLayout></ProtectedRoute>} />
       <Route path="/software-team/security" element={<ProtectedRoute roles={['software_team']}><WithLayout><SoftwareSecurityPage /></WithLayout></ProtectedRoute>} />
       <Route path="/software-team/employee-master" element={<ProtectedRoute roles={['software_team', 'admin']}><WithLayout><EmployeeMasterPage /></WithLayout></ProtectedRoute>} />
       <Route path="/management/employee-master" element={<ProtectedRoute roles={['management']}><WithLayout><ManagementEmployeeMasterPage /></WithLayout></ProtectedRoute>} />
@@ -249,9 +261,10 @@ export default function App() {
       <Route path="/payables/:id" element={<ProtectedRoute roles={['admin','finance','management']}><WithLayout><PayableDetailPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceDashboardPage /></WithLayout></ProtectedRoute>} />
       <Route path="/management/project-tracking-sales" element={<ProtectedRoute roles={['management']}><WithLayout><ManagementSalesAccess /></WithLayout></ProtectedRoute>} /> // NAKSHA_PTS_ROUTE
-      <Route path="/finance/claims" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClaimsPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/finance/claims" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><StaffClaimRoute><FinanceClaimsPage /></StaffClaimRoute></ProtectedRoute>} />
+      <Route path="/admin/claims" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><StaffClaimRoute><FinanceClaimsPage /></StaffClaimRoute></ProtectedRoute>} />
       <Route path="/finance/reports" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceReportsPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/finance/clients" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceClientRegisterPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/finance/clients" element={<ProtectedRoute roles={['finance', 'management']}><WithLayout><FinanceClientRegisterPage /></WithLayout></ProtectedRoute>} />
       {/* Retired Management-to-Finance request workflow. Old links go to the Finance Dashboard. */}
       <Route path="/finance/projects/legacy-requests" element={<Navigate to="/finance" replace />} />
       <Route path="/finance/management-projects" element={<StrictProtectedRoute roles={['finance']}><WithLayout><FinanceManagementProjectsPage /></WithLayout></StrictProtectedRoute>} />
@@ -264,8 +277,8 @@ export default function App() {
       <Route path="/finance/uat-2026" element={<ProtectedRoute roles={['finance']}><WithLayout><UAT2026ControlPage /></WithLayout></ProtectedRoute>} />
       <Route path="/business" element={<ProtectedRoute roles={['finance', 'bd', 'management', 'software_team', 'ortho', 'lidar', 'survey', 'software', 'civil', 'laser_scanning', 'bim', 'mobile_mapping']}><WithLayout><BusinessDashboardPage /></WithLayout></ProtectedRoute>} />
       <Route path="/finance/commercial" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><FinanceCommercialPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/admin/client-master" element={<ProtectedRoute roles={['admin']}><WithLayout><ClientManagementPage /></WithLayout></ProtectedRoute>} />
-      <Route path="/finance/claims/:id" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><WithLayout><ExpenseClaimDetailPage /></WithLayout></ProtectedRoute>} />
+      <Route path="/finance/claims/:id" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><StaffClaimRoute><ExpenseClaimDetailPage /></StaffClaimRoute></ProtectedRoute>} />
+      <Route path="/admin/claims/:id" element={<ProtectedRoute roles={['finance', 'admin', 'management']}><StaffClaimRoute><ExpenseClaimDetailPage /></StaffClaimRoute></ProtectedRoute>} />
       {/* NAKSHA_PROJECTIONS_ROUTE */}
       <Route
         path="/projections"
@@ -288,6 +301,9 @@ export default function App() {
       <Route path="/management/commercial" element={<ProtectedRoute roles={['management', 'admin']}><WithLayout><ManagementCommercialPage /></WithLayout></ProtectedRoute>} />
       <Route path="/management/project-360/:projectId" element={<ProtectedRoute roles={['management', 'admin']}><WithLayout><ManagementProject360Page /></WithLayout></ProtectedRoute>} />
       <Route path="/software-team" element={<ProtectedRoute roles={['software_team']}><WithLayout><AdminDashboard /></WithLayout></ProtectedRoute>} />
+      <Route path="/admin/my-dashboard" element={<StrictProtectedRoute roles={['admin']}><WithLayout><AdminMyDashboard /></WithLayout></StrictProtectedRoute>} />
+      <Route path="/admin/petty-cash" element={<StrictProtectedRoute roles={['admin']}><WithLayout><MyPettyCashPage /></WithLayout></StrictProtectedRoute>} />
+      <Route path="/admin/petty-cash/new" element={<StrictProtectedRoute roles={['admin']}><WithLayout><PettyCashExpensePage /></WithLayout></StrictProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute roles={['admin']}><WithLayout><AdminDashboard /></WithLayout></ProtectedRoute>} />
       <Route path="/work" element={<ProtectedRoute roles={['it', 'drone', 'management', 'admin']}><WithLayout><ITWorkRoute /></WithLayout></ProtectedRoute>} />
       <Route path="/reports" element={<ProtectedRoute roles={['it', 'management', 'admin']}><WithLayout><ReportsPage /></WithLayout></ProtectedRoute>} />

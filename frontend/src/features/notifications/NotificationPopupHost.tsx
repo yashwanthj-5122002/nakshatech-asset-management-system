@@ -5,6 +5,8 @@
  * It renders AT MOST ONE modal at a time and performs no business action itself.
  */
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../../context/AuthContext'
+import { claimPathForRole } from '../../lib/claimPaths'
 import { NotificationActionModal } from './NotificationActionModal'
 import { useNotificationPopup } from './NotificationPopupProvider'
 import { isSafeInternalPath } from './notificationTypes'
@@ -12,6 +14,7 @@ import { isSafeInternalPath } from './notificationTypes'
 export function NotificationPopupHost() {
   const { current, feedback, queueRemaining, dismissCurrent, clearFeedback } = useNotificationPopup()
   const navigate = useNavigate()
+  const { user } = useAuth()
 
   if (!current && !feedback) return null
 
@@ -37,7 +40,7 @@ export function NotificationPopupHost() {
                 onSelect: notification => {
                   const url = notification?.target_url
                   handleClose()
-                  if (isSafeInternalPath(url)) navigate(url)
+                  if (isSafeInternalPath(url)) navigate(claimPathForRole(url, user?.role))
                 },
               },
               { id: 'later', label: 'Later', variant: 'default', onSelect: handleClose },
