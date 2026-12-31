@@ -59,6 +59,38 @@ def normalize_text(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip().casefold()
 
 
+def matches_department_master(value: str) -> bool:
+    """True when ``value`` identifies an active department master entry.
+
+    The department master lives in ``app.core.departments`` (canonical codes
+    plus human labels). Legacy free-text department names remain accepted for
+    the original summarize/refine contract; the workspace recommendation flow
+    uses this check exclusively so no department list is hardcoded here.
+    """
+
+    from app.core.departments import (
+        department_options,
+        normalize_department_code,
+    )
+
+    if normalize_department_code(value):
+        return True
+
+    wanted = normalize_text(value)
+
+    if not wanted:
+        return False
+
+    for option in department_options():
+        if normalize_text(option["label"]) == wanted:
+            return True
+
+        if option["code"].replace("_", " ") == wanted:
+            return True
+
+    return False
+
+
 def validate_bd_ai_request(
     context,
     previous=None,
@@ -79,7 +111,10 @@ def validate_bd_ai_request(
 
     department = normalize_text(context.department)
 
-    if department not in ALLOWED_DEPARTMENTS:
+    if (
+        department not in ALLOWED_DEPARTMENTS
+        and not matches_department_master(context.department)
+    ):
         raise HTTPException(
             status_code=422,
             detail="Select a valid technical department.",

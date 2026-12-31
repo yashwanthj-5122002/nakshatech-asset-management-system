@@ -261,7 +261,7 @@ def request_registration_otp(payload: OTPRequest, request: Request, db: Session 
     return OTPRequestResponse(
         message="A verification code has been sent to your organization email.",
         expires_in_seconds=settings.email_otp_expiry_minutes * 60,
-        development_otp=code if not settings.is_production and settings.email_delivery_mode != "smtp" else None,
+        development_otp=code if settings.exposes_local_otp else None,
     )
 
 

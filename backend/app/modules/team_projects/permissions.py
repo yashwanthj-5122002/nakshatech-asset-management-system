@@ -15,6 +15,15 @@ class Access:
     user_id: int
     departments: dict[str, str]
     oversight: bool = False
+    bd_monitor: bool = False
+
+    @property
+    def all_departments(self):
+        return self.oversight or self.bd_monitor
+
+    def can_monitor(self, department):
+        return self.bd_monitor or self.can_read(department)
+
     def can_read(self, department):
         return self.oversight or department in self.departments
     def require_write(self, department, manager=False):
@@ -59,7 +68,12 @@ def access_for(db: Session, auth: CurrentAuth) -> Access:
         return Access(user.id, {})
     dept = authenticated_department_code(db, user) or department_for_pm_role(role)
     permissions = {g.permission for g in grants if g.department_code == dept}
-    return Access(user.id, {dept: 'manager' if 'manager' in permissions else 'leader'} if dept and permissions & {'manager','leader'} else {})
+    if not dept or not permissions & {'manager', 'leader'}:
+        return Access(user.id, {})
+    grant = 'manager' if 'manager' in permissions else 'leader'
+    # A summary reader is not an oversight user. Do not expand can_read or require_write.
+    return Access(user.id, {dept: grant},
+                  bd_monitor=(role == 'bd' and dept == 'bd' and grant == 'manager'))
 
 
 def enabled():

@@ -24,6 +24,12 @@ GROQ_MODEL = "openai/gpt-oss-120b"
 
 _cooldowns = {}
 
+# Temporary overload ("model is experiencing high demand") is retried on
+# the same provider after short waits before failing over / cooling down.
+TRANSIENT_STATUSES = frozenset({500, 502, 503, 504})
+TRANSIENT_RETRY_DELAYS = (2.0, 5.0)
+TRANSIENT_COOLDOWN_SECONDS = 10
+
 _last_provider = ContextVar(
     "bd_ai_last_provider",
     default=None,
@@ -101,7 +107,7 @@ def retry_delay(response):
             return default
 
 
-def build_request(provider, prompt, instruction, schema):
+def build_request(provider, prompt, instruction, schema, max_output_tokens=None):
     if provider.name == "gemini":
         url = (
             "https://generativelanguage.googleapis.com/"
@@ -127,7 +133,7 @@ def build_request(provider, prompt, instruction, schema):
                 "responseMimeType": "application/json",
                 "responseJsonSchema": schema,
                 "temperature": 0.2,
-                "maxOutputTokens": 3000,
+                "maxOutputTokens": int(max_output_tokens or 3000),
             },
         }
 
@@ -152,7 +158,7 @@ def build_request(provider, prompt, instruction, schema):
                 },
             ],
             "temperature": 0.2,
-            "max_completion_tokens": 4096,
+            "max_completion_tokens": int(max_output_tokens or 4096),
             "reasoning_effort": "low",
             "include_reasoning": False,
             "response_format": {
@@ -171,80 +177,93 @@ def build_request(provider, prompt, instruction, schema):
     return url, headers, payload
 
 
-def validate_response(provider, response):
-    try:
-        data = response.json()
+def extract_response_json(provider, response) -> dict:
+    """Run provider safety checks and decode the JSON payload.
 
-        if provider.name == "gemini":
-            feedback = data.get("promptFeedback") or {}
+    Raises ``HTTPException`` for blocked/out-of-scope responses and
+    ``ValueError`` for malformed payloads. The ``in_scope`` marker is
+    consumed here so every consumer shares the same scope decision.
+    """
 
-            if feedback.get("blockReason"):
-                raise HTTPException(
-                    status_code=422,
-                    detail="AI request was blocked.",
-                )
+    data = response.json()
 
-            candidate = data["candidates"][0]
-            reason = candidate.get("finishReason")
+    if provider.name == "gemini":
+        feedback = data.get("promptFeedback") or {}
 
-            if reason in {
-                "SAFETY", "BLOCKLIST",
-                "PROHIBITED_CONTENT", "SPII",
-                "RECITATION",
-            }:
-                raise HTTPException(
-                    status_code=422,
-                    detail="AI request was blocked.",
-                )
-
-            if reason not in (None, "STOP"):
-                raise ValueError("Incomplete Gemini response")
-
-            parts = candidate.get("content", {}).get("parts", [])
-
-            raw = "".join(
-                part.get("text", "")
-                for part in parts
-                if isinstance(part, dict)
-                and not part.get("thought")
-            )
-
-        else:
-            choice = data["choices"][0]
-            message = choice["message"]
-
-            if (
-                message.get("refusal")
-                or choice.get("finish_reason") == "content_filter"
-            ):
-                raise HTTPException(
-                    status_code=422,
-                    detail="AI request was blocked.",
-                )
-
-            if choice.get("finish_reason") not in (None, "stop"):
-                raise ValueError("Incomplete Groq response")
-
-            raw = message["content"]
-
-        parsed = json.loads(raw)
-
-        if not isinstance(parsed, dict):
-            raise ValueError("Expected JSON object")
-
-        in_scope = parsed.pop("in_scope", None)
-
-        if in_scope is False:
+        if feedback.get("blockReason"):
             raise HTTPException(
                 status_code=422,
-                detail=(
-                    "BD AI is exclusively designed for client "
-                    "requirements and technical project analysis."
-                ),
+                detail="AI request was blocked.",
             )
 
-        if in_scope is not True:
-            raise ValueError("Missing scope decision")
+        candidate = data["candidates"][0]
+        reason = candidate.get("finishReason")
+
+        if reason in {
+            "SAFETY", "BLOCKLIST",
+            "PROHIBITED_CONTENT", "SPII",
+            "RECITATION",
+        }:
+            raise HTTPException(
+                status_code=422,
+                detail="AI request was blocked.",
+            )
+
+        if reason not in (None, "STOP"):
+            raise ValueError("Incomplete Gemini response")
+
+        parts = candidate.get("content", {}).get("parts", [])
+
+        raw = "".join(
+            part.get("text", "")
+            for part in parts
+            if isinstance(part, dict)
+            and not part.get("thought")
+        )
+
+    else:
+        choice = data["choices"][0]
+        message = choice["message"]
+
+        if (
+            message.get("refusal")
+            or choice.get("finish_reason") == "content_filter"
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="AI request was blocked.",
+            )
+
+        if choice.get("finish_reason") not in (None, "stop"):
+            raise ValueError("Incomplete Groq response")
+
+        raw = message["content"]
+
+    parsed = json.loads(raw)
+
+    if not isinstance(parsed, dict):
+        raise ValueError("Expected JSON object")
+
+    in_scope = parsed.pop("in_scope", None)
+
+    if in_scope is False:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "BD AI is exclusively designed for client "
+                "requirements and technical project analysis."
+            ),
+        )
+
+    if in_scope is not True:
+        raise ValueError("Missing scope decision")
+
+    return parsed
+
+
+def validate_response(provider, response):
+    try:
+        parsed = extract_response_json(provider, response)
 
         if set(parsed) != set(BDAIAnalysis.model_fields):
             raise ValueError("Unexpected response fields")
@@ -267,7 +286,51 @@ def validate_response(provider, response):
         ) from exc
 
 
-async def request_analysis(prompt_data, instruction, schema):
+def validate_structured_response(provider, response, model):
+    """Validate a provider payload against an arbitrary analysis model."""
+
+    try:
+        parsed = extract_response_json(provider, response)
+
+        if set(parsed) != set(model.model_fields):
+            raise ValueError("Unexpected response fields")
+
+        return model.model_validate(
+            parsed,
+            strict=True,
+        )
+
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        AttributeError,
+    ) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="AI returned an invalid analysis response.",
+        ) from exc
+
+
+def _reason(status: int) -> str:
+    if status == 429:
+        return "request limit reached (429)"
+    if status in (408, 504):
+        return f"timed out ({status})"
+    if 500 <= status <= 599:
+        return f"overloaded ({status})"
+    return f"error ({status})"
+
+
+async def request_json(
+    prompt_data,
+    instruction,
+    schema,
+    *,
+    validate,
+    max_output_tokens=None,
+):
     _last_provider.set(None)
 
     providers = configured_providers()
@@ -281,6 +344,7 @@ async def request_analysis(prompt_data, instruction, schema):
     prompt = json.dumps(prompt_data, ensure_ascii=False)
     timeout = float(settings.naksha_copilot_timeout_seconds)
     failure_statuses = []
+    failure_reasons = []
 
     async with httpx.AsyncClient(timeout=timeout) as client:
         for provider in providers:
@@ -292,6 +356,9 @@ async def request_analysis(prompt_data, instruction, schema):
 
             if time.monotonic() < until:
                 failure_statuses.append(last_status)
+                failure_reasons.append(
+                    f"{provider.name}: paused after {_reason(last_status)}"
+                )
                 continue
 
             url, headers, payload = build_request(
@@ -299,6 +366,7 @@ async def request_analysis(prompt_data, instruction, schema):
                 prompt,
                 instruction,
                 schema,
+                max_output_tokens=max_output_tokens,
             )
 
             try:
@@ -311,6 +379,28 @@ async def request_analysis(prompt_data, instruction, schema):
                     timeout=timeout,
                 )
 
+                for attempt, wait in enumerate(TRANSIENT_RETRY_DELAYS, 2):
+                    if response.status_code not in TRANSIENT_STATUSES:
+                        break
+
+                    logger.warning(
+                        "BD AI provider overloaded: provider=%s status=%s; "
+                        "retry %s in %.0fs",
+                        provider.name,
+                        response.status_code,
+                        attempt,
+                        wait,
+                    )
+                    await asyncio.sleep(wait)
+                    response = await asyncio.wait_for(
+                        client.post(
+                            url,
+                            headers=headers,
+                            json=payload,
+                        ),
+                        timeout=timeout,
+                    )
+
             except (httpx.RequestError, asyncio.TimeoutError):
                 _cooldowns[cooldown_key] = (
                     time.monotonic() + 20,
@@ -318,6 +408,7 @@ async def request_analysis(prompt_data, instruction, schema):
                 )
 
                 failure_statuses.append(503)
+                failure_reasons.append(f"{provider.name}: no response")
 
                 logger.warning(
                     "BD AI provider unavailable: %s",
@@ -329,6 +420,8 @@ async def request_analysis(prompt_data, instruction, schema):
 
             if status in (408, 429) or 500 <= status <= 599:
                 delay = retry_delay(response)
+                if status in TRANSIENT_STATUSES:
+                    delay = min(delay, TRANSIENT_COOLDOWN_SECONDS)
 
                 _cooldowns[cooldown_key] = (
                     time.monotonic() + delay,
@@ -336,6 +429,7 @@ async def request_analysis(prompt_data, instruction, schema):
                 )
 
                 failure_statuses.append(status)
+                failure_reasons.append(f"{provider.name}: {_reason(status)}")
 
                 logger.warning(
                     "BD AI failover: provider=%s status=%s",
@@ -357,7 +451,7 @@ async def request_analysis(prompt_data, instruction, schema):
 
             # Invalid, blocked or out-of-scope responses
             # must not trigger another provider.
-            result = validate_response(provider, response)
+            result = validate(provider, response)
 
             _cooldowns.pop(cooldown_key, None)
 
@@ -379,10 +473,49 @@ async def request_analysis(prompt_data, instruction, schema):
     ):
         raise HTTPException(
             status_code=429,
-            detail="All available AI providers reached their request limits.",
+            detail=(
+                "All available AI providers reached their request limits "
+                f"({'; '.join(failure_reasons)}). Retry in about a minute."
+            ),
         )
 
     raise HTTPException(
         status_code=503,
-        detail="All BD AI providers are temporarily unavailable.",
+        detail=(
+            "All BD AI providers are temporarily unavailable"
+            + (f" ({'; '.join(failure_reasons)})" if failure_reasons else "")
+            + ". Retry in a moment."
+        ),
+    )
+
+
+async def request_analysis(prompt_data, instruction, schema):
+    return await request_json(
+        prompt_data,
+        instruction,
+        schema,
+        validate=validate_response,
+    )
+
+
+async def request_structured(
+    prompt_data,
+    instruction,
+    schema,
+    model,
+    *,
+    max_output_tokens=None,
+):
+    """Request a structured analysis validated against ``model``."""
+
+    return await request_json(
+        prompt_data,
+        instruction,
+        schema,
+        validate=(
+            lambda provider, response: validate_structured_response(
+                provider, response, model
+            )
+        ),
+        max_output_tokens=max_output_tokens,
     )
