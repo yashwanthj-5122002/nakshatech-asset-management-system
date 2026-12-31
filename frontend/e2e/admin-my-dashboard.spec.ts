@@ -156,11 +156,20 @@ await signIn(page, fixture, 'admin')
       exact: true
     }).click()
 
-    await page.unroute('**/notifications/global/popup-queue?*')
-
+    // Keep this test isolated from unrelated Finance notifications.
     await expect(page).toHaveURL(new RegExp(`/tickets/${ticketId}$`))
-    const later = page.getByRole('button', { name: 'Later', exact: true })
-    await page.addLocatorHandler(later, () => later.click({ timeout: 1_000 }).catch(() => undefined))
+    await expect(ticketPopup).toBeHidden({ timeout: 15000 })
+
+    await page.addLocatorHandler(
+      ticketPopup,
+      async notice => {
+        await notice.getByRole('button', {
+          name: 'Close notification',
+          exact: true
+        }).click({ timeout: 5000 })
+      },
+      { noWaitAfter: true }
+    )
     await page.locator('.sidebar nav > a', { hasText: 'My Dashboard' }).click()
     await page.locator('.support-action-card', { hasText: 'My Tickets' }).click()
     await expect(page).toHaveURL(/\/tickets$/)
