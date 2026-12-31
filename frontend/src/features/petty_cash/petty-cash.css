@@ -20,6 +20,11 @@
 .petty-cash-confirm dd { margin: 0; color: #082a52; font-weight: 700; text-align: right; }
 .petty-cash-confirm div:last-child { border-bottom: 0; border-radius: 9px; padding: 13px 12px; background: #f4fbfd; font-size: 1.05rem; }
 
+.petty-cash-approval-line { display: grid; gap: 2px; margin: 4px 0; }
+.petty-cash-approval-line > span:first-child { font-weight: 700; color: #082a52; font-size: .8rem; }
+.petty-cash-approval-line small { color: #607589; font-size: .72rem; }
+.finance-table td.finance-empty-cell { text-align: center; color: #607589; padding: 22px; }
+
 /* Too little room for a separate table scroller: let the whole popup scroll instead. */
 @media (max-width: 760px), (max-height: 560px) {
   .sr-modal.petty-cash-history-modal { height: auto; max-height: 94vh; overflow: auto; }

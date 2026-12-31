@@ -1,8 +1,14 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 
 const API = 'http://127.0.0.1:38111'
 
-interface Fixture { password: string; emails: Record<string, string> }
+interface Fixture {
+  password: string
+  emails: Record<string, string>
+  managementToken: string
+  managementSecondaryToken: string
+}
 
 async function signIn(browser: Browser, fixture: Fixture, role: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage()
@@ -14,14 +20,91 @@ async function signIn(browser: Browser, fixture: Fixture, role: string): Promise
   return page
 }
 
+/** Management signs in with an emailed code, so its pages start from an issued session. */
+async function managementPage(browser: Browser, request: APIRequestContext, token: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage()
+  await page.goto('/login')
+  const profile = await request.get(`${API}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+  await page.evaluate(([value, user]) => {
+    sessionStorage.setItem('asset_token', value)
+    sessionStorage.setItem('asset_user', user)
+  }, [token, await profile.text()] as [string, string])
+  await page.goto('/management/approvals')
+  await expect(page.locator('.sidebar')).toBeVisible()
+  const popup = page.getByRole('dialog', {
+    name: /^Petty cash request .*approval/i
+  })
+  await expect(popup).toBeVisible({ timeout: 30000 })
+  await popup.getByRole('button', { name: 'View Details' }).click()
+  await expect(page).toHaveURL(/section=petty-cash/)
+  return page
+}
+
+async function tokenOf(page: Page): Promise<string> {
+  return (await page.evaluate(() => localStorage.getItem('asset_token') ?? sessionStorage.getItem('asset_token'))) ?? ''
+}
+
 function figure(page: Page, label: string) {
   return page.locator('.stat-card', { hasText: label }).locator('strong')
 }
 
-test('Finance allocates, Admin spends, and both see the same balance, bills and corrections', async ({ browser, request }) => {
-  test.slow()
+const today = () => new Date().toISOString().slice(0, 10)
+
+/** A full request -> both approvals -> release cycle through the API (used for test setup speed). */
+async function fundViaApi(request: APIRequestContext, fixture: Fixture, tokens: Record<string, string>, amount: string,
+  options: { mode?: string; reference?: string | null } = {}) {
+  const recipients = await (await request.get(`${API}/api/petty-cash/recipients`, {
+    headers: { Authorization: `Bearer ${tokens.admin}` },
+  })).json() as Array<{ id: number; email: string; branches: Array<{ id: number }> }>
+  const mine = recipients.find(item => item.email === fixture.emails.admin)
+  const created = await (await request.post(`${API}/api/petty-cash/requests`, {
+    headers: { Authorization: `Bearer ${tokens.admin}` },
+    multipart: {
+      submission_key: randomUUID(), recipient_id: String(mine?.id), branch_id: String(mine?.branches[0].id),
+      amount, purpose: 'Office float', remarks: '', request_date: today(),
+    },
+  })).json() as { id: number }
+  for (const token of [tokens.vinod, tokens.chethan]) {
+    await request.post(`${API}/api/petty-cash/requests/${created.id}/decision`, {
+      headers: { Authorization: `Bearer ${token}` }, data: { action: 'approve', remarks: null },
+    })
+  }
+  return (await request.post(`${API}/api/petty-cash/requests/${created.id}/release`, {
+    headers: { Authorization: `Bearer ${tokens.finance}` },
+    data: {
+      release_key: randomUUID(), amount, payment_mode: options.mode ?? 'cash', payment_date: today(),
+      reference: options.reference ?? null, remarks: null,
+    },
+  })).json()
+}
+
+test('Admin requests, both managers approve, Finance releases; balances, bills and corrections stay exact', async ({ browser, request }) => {
+  test.setTimeout(180_000)
   const fixture: Fixture = await (await request.post(`${API}/__test__/ticket-fixture`)).json()
   const admin = await signIn(browser, fixture, 'admin')
+
+  // Dismiss informational petty cash notifications during ledger testing.
+  await admin.addLocatorHandler(
+    admin.getByRole('dialog', {
+      name: /^Petty cash (request|funds released)/i
+    }),
+    async notice => {
+      const close = notice.getByRole('button', {
+        name: 'Close notification'
+      })
+
+      try {
+        await close.click({
+          force: true,
+          timeout: 1500
+        })
+      } catch (error) {
+        if (await notice.isVisible()) {
+          throw error
+        }
+      }
+    }
+  )
   await admin.locator('.support-action-card', { hasText: 'Record Petty Cash Expense' }).click()
   await expect(admin.getByText('Finance has not allocated any petty cash to you yet')).toBeVisible()
 
@@ -34,45 +117,67 @@ test('Finance allocates, Admin spends, and both see the same balance, bills and 
   await finance.getByRole('tab', { name: 'Petty Cash Management' }).click()
   await expect(finance.getByText('ADVANCE SETTLEMENT QUEUE')).toHaveCount(0)
 
-  async function allocate(amount: string, mode: string, reference: string) {
-    await finance.getByRole('button', { name: 'Allocate Funds' }).click()
-    const dialog = finance.getByRole('dialog', { name: 'Allocate Funds' })
-    const recipient = dialog.locator('select').first()
-    const value = await recipient.locator('option', { hasText: fixture.emails.admin }).getAttribute('value')
-    await recipient.selectOption(value)
-    await expect(dialog.locator('select').nth(1)).not.toHaveValue('')
-    await dialog.getByLabel('Amount').fill(amount)
-    await dialog.locator('select').nth(2).selectOption(mode)
-    await dialog.getByLabel('Transaction Reference').fill(reference)
-    await dialog.getByLabel('Remarks').fill('Monthly office float')
-    await dialog.getByRole('button', { name: 'Allocate Funds' }).click()
-    return dialog
-  }
+  // Admin raises a petty cash request. Nothing is credited yet.
   const reference = `UTR-${Date.now()}`
-  await expect(await allocate('5000.50', 'upi', reference)).toHaveCount(0)
+  await admin.goto('/admin/my-dashboard')
+  await admin.locator('.support-action-card', { hasText: 'Request Petty Cash' }).click()
+  const ask = admin.getByRole('dialog', { name: 'Request Petty Cash' })
+  // The current Admin is preselected; do not accidentally fund a seeded Admin.
+  await expect(ask.getByLabel('Recipient Admin').locator('option:checked')).toContainText(fixture.emails.admin)
+  await ask.getByLabel('Amount').fill('5000.50')
+  await ask.getByLabel('Purpose').fill('Monthly office float')
+  await ask.getByLabel('Remarks').fill('Monthly office float')
+  await ask.getByRole('button', { name: 'Submit Request' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(admin.locator('.success-message')).toContainText('submitted for approval')
+  await expect(admin.locator('.petty-cash-approval-line').first()).toContainText('Vinod Kumar CS')
+  await expect(admin.locator('.petty-cash-approval-line').first()).toContainText('Pending')
+  await expect(figure(admin, 'Available Balance')).toHaveText('₹0.00')
+
+  // Finance sees the request immediately but cannot release before both approvals.
+  await finance.reload()
+  await expect(finance.locator('.finance-table').getByText('Pending Approval', { exact: true })).toBeVisible()
+  await expect(finance.getByRole('button', { name: 'Release Funds' })).toHaveCount(0)
+
+  // Vinod approves first in the Management approval area.
+  const vinod = await managementPage(browser, request, fixture.managementToken)
+  await expect(vinod.getByText('Petty Cash Fund Requests')).toBeVisible()
+  const vinodCard = vinod.locator('.management-approval-card', { hasText: 'Monthly office float' })
+  await expect(vinodCard).toBeVisible()
+  await vinodCard.getByLabel('Your Remarks').fill('Approved for the office')
+  await vinodCard.getByRole('button', { name: 'Approve Request' }).click()
+  await expect(vinodCard.getByText('Partially Approved')).toBeVisible()
+
+  // Still not releasable after one approval.
+  await finance.reload()
+  await expect(finance.locator('.finance-table').getByText('Partially Approved', { exact: true })).toBeVisible()
+  await expect(finance.getByRole('button', { name: 'Release Funds' })).toHaveCount(0)
+
+  // Chethan approves second.
+  const chethan = await managementPage(browser, request, fixture.managementSecondaryToken)
+  const chethanCard = chethan.locator('.management-approval-card', { hasText: 'Monthly office float' })
+  await expect(chethanCard.getByText('Partially Approved')).toBeVisible()
+  await chethanCard.getByRole('button', { name: 'Approve Request' }).click()
+  await expect(chethanCard.getByText('Fully Approved')).toBeVisible()
+
+  // Finance releases the approved funds.
+  await finance.reload()
+  await expect(finance.locator('.finance-table').getByText('Fully Approved', { exact: true })).toBeVisible()
+  const financePopup = finance.getByRole('dialog', {
+    name: /^Petty cash request .*fully approved/i
+  })
+  await expect(financePopup).toBeVisible({ timeout: 30000 })
+  await financePopup.getByRole('button', { name: 'View Details' }).click()
+  await expect(finance).toHaveURL(/tab=petty-cash/)
+  await finance.getByRole('button', { name: 'Release Funds' }).click()
+  const release = finance.getByRole('dialog', { name: /^Release Funds/ })
+  await release.getByLabel('Payment Mode').selectOption('upi')
+  await release.getByLabel('Transaction Reference').fill(reference)
+  await release.getByLabel('Remarks').fill('Monthly office float')
+  await release.getByRole('button', { name: 'Release Funds' }).click()
+  await expect(release).toHaveCount(0)
   await expect(figure(finance, 'Total Funds Allocated')).toHaveText('₹5,000.50')
-  // A second allocation in the month asks first. Cancel, Close and Escape record nothing and keep the form.
-  const repeated = await allocate('5000.50', 'upi', reference)
-  const confirm = finance.getByRole('dialog', { name: 'Funds Already Allocated' })
-  await expect(confirm.locator('dd').nth(0)).toContainText('Ticket admin')
-  await expect(confirm.locator('dd').nth(2)).toHaveText('₹5,000.50')
-  await expect(confirm.locator('dd').nth(3)).toHaveText('₹5,000.50')
-  await expect(confirm.locator('dd').nth(4)).toHaveText('₹10,001.00')
-  const reopen = () => repeated.getByRole('button', { name: 'Allocate Funds' }).click()
-  await confirm.getByRole('button', { name: 'Cancel' }).click()
-  await reopen()
-  await confirm.getByRole('button', { name: 'Close' }).click()
-  await reopen()
-  await expect(confirm).toBeVisible()
-  await finance.keyboard.press('Escape')
-  await expect(confirm).toHaveCount(0)
-  await expect(repeated.getByLabel('Amount')).toHaveValue('5000.50')
-  await expect(repeated.getByLabel('Remarks')).toHaveValue('Monthly office float')
-  await expect(figure(finance, 'Total Funds Allocated')).toHaveText('₹5,000.50')
-  await reopen()
-  await confirm.getByRole('button', { name: 'Continue Allocation' }).click()
-  await expect(repeated.getByRole('alert')).toContainText('already recorded')
-  await repeated.getByRole('button', { name: 'Cancel' }).click()
+  await expect(finance.locator('.finance-table').getByText('Released', { exact: true })).toBeVisible()
 
   // Admin: overspending is refused, then a valid expense reduces the balance.
   await admin.goto('/admin/petty-cash/new')
@@ -91,7 +196,7 @@ test('Finance allocates, Admin spends, and both see the same balance, bills and 
   await expect(figure(admin, 'Total Funds Received')).toHaveText('₹5,000.50')
   await expect(figure(admin, 'Total Expenses')).toHaveText('₹1,250.25')
   await expect(figure(admin, 'Available Balance')).toHaveText('₹3,750.25')
-  await expect(admin.locator('.finance-table')).toHaveCount(0)
+  await expect(admin.locator('.finance-table')).toHaveCount(1)  // the requests register
   await admin.getByRole('button', { name: 'Fund Allocation History' }).click()
   const received = admin.getByRole('dialog', { name: 'Fund Allocation History' })
   await expect(received).toContainText(reference)
@@ -103,7 +208,7 @@ test('Finance allocates, Admin spends, and both see the same balance, bills and 
   // Finance sees the expense and opens its bill straight away.
   await finance.getByRole('button', { name: 'Refresh' }).click()
   await expect(figure(finance, 'Available Balance')).toHaveText('₹3,750.25')
-  await expect(finance.locator('.finance-table')).toHaveCount(0)
+  await expect(finance.locator('.finance-table')).toHaveCount(1)  // the requests register
   await finance.getByRole('button', { name: 'Petty Cash Expense Register' }).click()
   const register = finance.getByRole('dialog', { name: 'Petty Cash Expense Register' })
   await expect(register).toContainText('Printer paper')
@@ -131,14 +236,17 @@ test('Finance allocates, Admin spends, and both see the same balance, bills and 
   ])
   expect(bill.status()).toBe(200)
   await finance.bringToFront()
-  await finance.keyboard.press('Escape')
+  await register.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(register).toHaveCount(0)
 
-  // Replenishment, then a correction that keeps the original entry.
-  const topUp = await allocate('1000', 'cash', '')
-  await confirm.getByRole('button', { name: 'Continue Allocation' }).click()
-  await expect(topUp).toHaveCount(0)
+  // Replenishment through the same approval workflow, then a correction that keeps the original entry.
+  await fundViaApi(request, fixture, {
+    admin: await tokenOf(admin), finance: await tokenOf(finance),
+    vinod: fixture.managementToken, chethan: fixture.managementSecondaryToken,
+  }, '1000')
+  await finance.reload()
   await expect(figure(finance, 'Available Balance')).toHaveText('₹4,750.25')
+  await admin.reload()
   await admin.getByRole('button', { name: 'Petty Cash Expense Register' }).click()
   const expenses = admin.getByRole('dialog', { name: 'Petty Cash Expense Register' })
   await expenses.getByLabel('Expense Date').fill('2026-01-15')

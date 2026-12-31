@@ -10,10 +10,12 @@ import {
   ThumbsDown,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { DashboardHeader } from '../components/DashboardHeader'
 import { StatCard } from '../components/StatCard'
 import { useITMonthUrl } from '../context/ITMonthContext'
+import { PettyCashManagementApprovals } from '../features/petty_cash/PettyCashManagementApprovals'
 import { apiFetch, downloadFile } from '../lib/api'
 import { monthLabel } from '../lib/itMonth'
 import '../management-control.css'
@@ -101,6 +103,23 @@ function statusLabel(status: PurchaseStatus) {
 }
 
 export function ManagementApprovalCenter() {
+  const { user } = useAuth()
+  const [params] = useSearchParams()
+  const canApprovePettyCash = user?.role === 'management'
+    && ['vinod@nakshatech.com', 'chethan@nakshatech.com'].includes(user.email.trim().toLowerCase())
+  if (canApprovePettyCash && params.get('section') === 'petty-cash') {
+    return <>
+      <DashboardHeader variant="ops" icon={ShieldCheck} eyebrow="MANAGEMENT · PETTY CASH"
+        title="Petty Cash Approvals"
+        description="Review Admin fund requests. Both management approvals are required before Finance can release the approved amount."
+        actions={<Link className="secondary-button" to="/management/approvals">Purchase Approvals</Link>} />
+      <PettyCashManagementApprovals />
+    </>
+  }
+  return <PurchaseApprovalCenter showPettyCash={canApprovePettyCash} />
+}
+
+function PurchaseApprovalCenter({ showPettyCash }: { showPettyCash: boolean }) {
   const { selectedMonth } = useITMonthUrl()
   const [data, setData] = useState<ManagementControlData | null>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -192,7 +211,10 @@ export function ManagementApprovalCenter() {
         eyebrow="PURCHASE GOVERNANCE"
         title="Purchase Approval Centre"
         description={`Management purchase governance for ${monthLabel(selectedMonth)}. Every Purchase Request remains visible through Pending, Approved, Sent Back, Rejected and Purchase Completed states.`}
-        actions={<button className="secondary-button" onClick={() => void exportWorkbook()} disabled={busy === 'excel'}><Download size={17} /> {busy === 'excel' ? 'Preparing…' : 'Purchase Excel'}</button>}
+        actions={<>
+          {showPettyCash && <Link className="secondary-button" to="/management/approvals?section=petty-cash">Petty Cash Approvals</Link>}
+          <button className="secondary-button" onClick={() => void exportWorkbook()} disabled={busy === 'excel'}><Download size={17} /> {busy === 'excel' ? 'Preparing…' : 'Purchase Excel'}</button>
+        </>}
         summary={<>
           <StatCard icon={FileCheck2} label="Pending Approval" value={summary?.pending_approval ?? '—'} tone="purple" note="Awaiting a Management decision" />
           <StatCard icon={RotateCcw} label="Sent Back" value={summary?.sent_back ?? '—'} tone="orange" note="Returned for correction" />

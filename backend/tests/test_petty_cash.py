@@ -1,4 +1,8 @@
-"""Petty cash ledger: balances, access, duplicates, corrections and concurrent spending."""
+"""Petty cash ledger: balances, access, duplicates, corrections and concurrent spending.
+
+Funding always runs through the dual-approval workflow (request -> Vinod + Chethan
+approve -> Finance release); these tests exercise the ledger behaviour on top of it.
+"""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 import os
@@ -17,11 +21,12 @@ from app.models.entities import User
 from app.modules.employee_portal.models import AuditEvent, Branch, UserBranchAccess
 from app.modules.finance.models import ExpenseClaim
 from app.modules.payables.models import Payable
-from app.modules.petty_cash import service
+from app.modules.petty_cash import request_service, service
 from app.modules.petty_cash.models import PettyCashAccount, PettyCashTransaction
 from auth_helpers import issue_test_session
 
 TODAY = date.today().isoformat()
+VINOD, CHETHAN = "vinod@nakshatech.com", "chethan@nakshatech.com"
 
 
 def pdf(marker="bill"):
@@ -33,9 +38,11 @@ def api():
     with SessionLocal() as db:
         ho, blr = Branch(code="HO", name="Head Office"), Branch(code="BLR", name="Bengaluru")
         db.add_all([ho, blr])
-        users = {key: User(email=f"{key}@pc.test", full_name=key, role=role, password_hash="x", branch="Head Office")
-                 for key, role in {"finance": "finance", "admin": "admin", "other": "admin", "software": "software_team",
-                                   "management": "management", "employee": "employee"}.items()}
+        users = {key: User(email=email, full_name=key, role=role, password_hash="x", branch="Head Office")
+                 for key, email, role in [("finance", "finance@pc.test", "finance"), ("admin", "admin@pc.test", "admin"),
+                                          ("other", "other@pc.test", "admin"), ("software", "software@pc.test", "software_team"),
+                                          ("vinod", VINOD, "management"), ("chethan", CHETHAN, "management"),
+                                          ("outsider", "outsider@pc.test", "management"), ("employee", "employee@pc.test", "employee")]}
         db.add_all(users.values())
         db.flush()
         db.add(UserBranchAccess(user_id=users["admin"].id, branch_id=blr.id))
@@ -49,16 +56,34 @@ def api():
         def call(self, who, method, path, **kwargs):
             return self.client.request(method, f"/api/petty-cash{path}", headers={"Authorization": f"Bearer {tokens[who]}"}, **kwargs)
 
-        def month_status(self, body, who="finance"):
-            keys = ("request_id", "recipient_id", "branch_id", "allocation_date", "amount")
-            return self.call(who, "GET", "/allocations/monthly-status", params={key: body[key] for key in keys})
+        def request_funds(self, who="admin", key=None, **changes):
+            body = {"submission_key": key or str(uuid.uuid4()), "recipient_id": ids["admin"], "branch_id": ids["ho"],
+                    "amount": "1000.00", "purpose": "Office float", "remarks": "", "request_date": TODAY} | changes
+            return self.call(who, "POST", "/requests", data=body)
 
-        def allocate(self, who="finance", confirm=True, **changes):
-            body = {"request_id": str(uuid.uuid4()), "recipient_id": ids["admin"], "branch_id": ids["ho"], "amount": "1000.00",
-                    "allocation_date": TODAY, "payment_mode": "cash", "reference": None, "remarks": "Float"} | changes
-            if confirm and who == "finance":
-                body["confirmed_month_allocated"] = self.month_status(body).json()["previous_allocated"]
-            return self.call(who, "POST", "/allocations", json=body)
+        def decide(self, who, request_id, action="approve", remarks=None):
+            return self.call(who, "POST", f"/requests/{request_id}/decision", json={"action": action, "remarks": remarks})
+
+        def release(self, request_id, who="finance", key=None, **changes):
+            body = {"release_key": key or str(uuid.uuid4()), "amount": "1000.00", "payment_mode": "cash",
+                    "payment_date": TODAY, "reference": None, "remarks": None} | changes
+            return self.call(who, "POST", f"/requests/{request_id}/release", json=body)
+
+        def fund(self, amount="1000.00", recipient_id=None, branch_id=None, allocation_date=TODAY,
+                 payment_mode="cash", reference=None, remarks=None, key=None, approve=None):
+            """Full workflow up to the ledger entry; returns that allocation's transaction payload."""
+            created = self.request_funds(
+                key=key, recipient_id=recipient_id or ids["admin"], branch_id=branch_id or ids["ho"],
+                amount=amount, request_date=allocation_date).json()
+            for who in (approve or ("vinod", "chethan")):
+                # A replayed submission is already decided; that must not fail the replay.
+                assert self.decide(who, created["id"]).status_code in (200, 409)
+            released = self.release(created["id"], key=key, amount=amount, payment_mode=payment_mode,
+                                    reference=reference, remarks=remarks, payment_date=allocation_date)
+            assert released.status_code == 200
+            code = released.json()["release"]["transaction_code"]
+            return next(item for item in self.call("finance", "GET", "/transactions?section=allocations&page_size=100").json()["items"]
+                        if item["code"] == code)
 
         def spend(self, account_id, who="admin", files=None, **changes):
             data = {"request_id": str(uuid.uuid4()), "account_id": account_id, "title": "Tea", "category": "refreshments",
@@ -82,11 +107,11 @@ def figures(summary):
 
 
 def test_allocation_expense_and_replenishment_balances_are_exact(api):
-    first = api.allocate(amount="1000.10").json()
+    first = api.fund(amount="1000.10")
     for _ in range(3):
         assert api.spend(first["account_id"], amount="0.10").status_code == 200
     assert figures(api.summary()) == ("1000.10", "0.30", "999.80")
-    assert api.allocate(amount="0.20").json()["balance_after"] == "1000.00"
+    assert api.fund(amount="0.20")["balance_after"] == "1000.00"
     assert figures(api.summary("admin")) == ("1000.30", "0.30", "1000.00")
 
     expense = api.spend(first["account_id"], files=[pdf("receipt")], title="Courier").json()
@@ -97,28 +122,27 @@ def test_allocation_expense_and_replenishment_balances_are_exact(api):
 
 
 def test_accounts_are_separate_per_recipient_and_branch(api):
-    ho = api.allocate().json()["account_id"]
-    blr = api.allocate(branch_id=api.ids["blr"], amount="50").json()["account_id"]
-    other = api.allocate(recipient_id=api.ids["other"], amount="70").json()["account_id"]
+    ho = api.fund()["account_id"]
+    blr = api.fund(branch_id=api.ids["blr"], amount="50")["account_id"]
+    other = api.fund(recipient_id=api.ids["other"], amount="70")["account_id"]
     assert len({ho, blr, other}) == 3
     assert api.spend(blr, amount="50.01").status_code == 409
     assert api.spend(blr, amount="50").status_code == 200
     assert {row["id"]: row["available_balance"] for row in api.summary()["accounts"]} == {ho: "1000.00", blr: "0.00", other: "70.00"}
     assert [row["id"] for row in api.summary("other")["accounts"]] == [other]
-    assert api.allocate(recipient_id=api.ids["other"], branch_id=api.ids["blr"]).status_code == 422
-    assert api.allocate(recipient_id=api.ids["employee"]).status_code == 422
+    refused = api.request_funds(recipient_id=api.ids["other"], branch_id=api.ids["blr"])
+    assert refused.status_code == 422  # The recipient is not authorized for this branch.
+    assert api.request_funds(recipient_id=api.ids["employee"]).status_code == 422
 
 
-def test_only_finance_allocates_and_admins_see_only_their_own_cash(api):
-    for who in ("admin", "software", "management", "employee"):
-        assert api.allocate(who).status_code == 403, who
-        body = {"request_id": str(uuid.uuid4()), "recipient_id": 1, "branch_id": 1, "allocation_date": TODAY, "amount": "1"}
-        assert api.month_status(body, who).status_code == 403, who
-        assert api.call(who, "GET", "/recipients").status_code == 403, who
-    for who in ("software", "management", "employee"):
+def test_only_the_right_roles_touch_funds_and_admins_see_only_their_own_cash(api):
+    for who in ("finance", "software", "outsider", "employee"):
+        assert api.request_funds(who=who).status_code == 403, who
+    for who in ("software", "outsider", "employee"):
         assert api.call(who, "GET", "/summary").status_code == 403, who
         assert api.call(who, "GET", "/transactions?section=expenses").status_code == 403, who
-    account = api.allocate().json()["account_id"]
+        assert api.call(who, "GET", "/recipients").status_code == 403, who
+    account = api.fund()["account_id"]
     expense = api.spend(account).json()
     assert api.spend(account, "finance").status_code == 403
     assert api.spend(account, "other").status_code == 404
@@ -132,13 +156,13 @@ def test_only_finance_allocates_and_admins_see_only_their_own_cash(api):
     {"category": "unknown"}, {"expense_date": (date.today() + timedelta(days=2)).isoformat()},
 ])
 def test_invalid_expenses_change_nothing(api, changes):
-    account = api.allocate().json()["account_id"]
+    account = api.fund()["account_id"]
     assert api.spend(account, **changes).status_code == 422
     assert figures(api.summary()) == ("1000.00", "0.00", "1000.00")
 
 
 def test_expense_needs_a_real_bill(api):
-    account = api.allocate().json()["account_id"]
+    account = api.fund()["account_id"]
     assert api.spend(account, files=[]).status_code == 422
     assert api.spend(account, files=[("files", ("bill.pdf", b"not a pdf", "application/pdf"))]).status_code == 415
     assert api.spend(account, files=[pdf("same"), pdf("same")]).status_code == 422
@@ -147,10 +171,10 @@ def test_expense_needs_a_real_bill(api):
 
 def test_retries_and_duplicates_are_recorded_once(api):
     key = str(uuid.uuid4())
-    first, again = api.allocate(request_id=key), api.allocate(request_id=key)
-    assert first.json()["id"] == again.json()["id"]
-    assert api.allocate(request_id=key, amount="5").status_code == 409
-    account = first.json()["account_id"]
+    first, again = api.fund(key=key), api.fund(key=key)
+    assert first["id"] == again["id"]
+    assert api.request_funds(key=key, amount="5").status_code == 409
+    account = first["account_id"]
 
     # A retry must succeed even when the first attempt used up the balance.
     key = str(uuid.uuid4())
@@ -158,15 +182,21 @@ def test_retries_and_duplicates_are_recorded_once(api):
     assert [item.status_code for item in spent] == [200, 200] and spent[0].json()["id"] == spent[1].json()["id"]
     assert figures(api.summary()) == ("1000.00", "1000.00", "0.00")
 
-    assert api.allocate(payment_mode="upi").status_code == 422
-    assert api.allocate(payment_mode="upi", reference="UTR 123").status_code == 200
-    assert api.allocate(payment_mode="upi", reference="utr123").status_code == 409
+    second = api.request_funds(amount="10")
+    for who in ("vinod", "chethan"):
+        api.decide(who, second.json()["id"])
+    assert api.release(second.json()["id"], amount="10", payment_mode="upi", reference=None).status_code == 422
+    assert api.release(second.json()["id"], amount="10", payment_mode="upi", reference="UTR 123").status_code == 200
+    third = api.request_funds(amount="100")
+    for who in ("vinod", "chethan"):
+        api.decide(who, third.json()["id"])
+    assert api.release(third.json()["id"], amount="100", payment_mode="upi", reference="utr123").status_code == 409
     assert api.spend(account, amount="1000", files=[pdf("x")]).status_code == 409  # Same bill, same amount.
-    assert api.summary()["available_balance"] == "1000.00"
+    assert api.summary()["available_balance"] == "10.00"
 
 
 def test_corrections_are_reversals_that_keep_the_original(api):
-    allocation = api.allocate(payment_mode="bank_transfer", reference="NEFT1").json()
+    allocation = api.fund(payment_mode="bank_transfer", reference="NEFT1")
     expense = api.spend(allocation["account_id"], amount="400", files=[pdf("y")]).json()
     assert api.reverse("finance", allocation["id"]).status_code == 409  # Part of it is already spent.
     assert api.reverse("admin", allocation["id"]).status_code == 403
@@ -180,47 +210,14 @@ def test_corrections_are_reversals_that_keep_the_original(api):
     history = api.call("admin", "GET", "/transactions?section=expenses").json()["items"]
     assert len(history) == 3 and history[-1]["amount"] == "400.00" and history[-1]["reversed_by_code"] == correction["code"]
 
-    second = api.allocate(payment_mode="upi", reference="U1", amount="10").json()
+    second = api.fund(payment_mode="upi", reference="U1", amount="10")
     assert api.reverse("finance", second["id"]).status_code == 200
-    assert api.allocate(payment_mode="upi", reference="U1", amount="100").status_code == 200  # Reference is released.
+    api.fund(payment_mode="upi", reference="U1", amount="100")  # Reference is released.
     assert figures(api.summary()) == ("1100.00", "400.00", "700.00")
 
 
-def test_repeated_monthly_allocation_needs_confirmation_of_the_current_total(api):
-    def attempt(**changes):
-        return api.allocate(confirm=False, **({"allocation_date": "2026-03-10"} | changes))
-
-    first = attempt()
-    assert first.status_code == 200  # Nothing allocated for the month yet.
-    refused = attempt(allocation_date="2026-03-31", amount="250.50")
-    assert refused.status_code == 409 and "Funds already allocated for March 2026: ₹1000.00" in refused.json()["detail"]
-    assert figures(api.summary()) == ("1000.00", "0.00", "1000.00")
-
-    key = str(uuid.uuid4())
-    status = api.month_status({"request_id": key, "recipient_id": api.ids["admin"], "branch_id": api.ids["ho"],
-                               "allocation_date": "2026-03-31", "amount": "250.50"}).json()
-    assert status == {"month": "2026-03", "previous_allocated": "1000.00", "proposed_amount": "250.50",
-                      "resulting_total": "1250.50", "requires_confirmation": True}
-    confirmed = [attempt(request_id=key, amount="250.50", confirmed_month_allocated="1000.00") for _ in range(2)]
-    assert [item.status_code for item in confirmed] == [200, 200] and confirmed[0].json()["id"] == confirmed[1].json()["id"]
-    assert attempt(confirmed_month_allocated="1000.00").status_code == 409  # That total is out of date now.
-
-    # Another month, year, branch or Admin is independent, and the balance simply carries on.
-    assert attempt(allocation_date="2026-04-01", amount="10").json()["balance_after"] == "1260.50"
-    assert attempt(allocation_date="2025-03-10", amount="10").status_code == 200
-    assert attempt(branch_id=api.ids["blr"]).status_code == 200
-    assert attempt(recipient_id=api.ids["other"]).status_code == 200
-
-    # Reversed allocations do not count, whichever month the reversal was made in.
-    assert api.reverse("finance", first.json()["id"]).status_code == 200
-    assert attempt(confirmed_month_allocated="250.50", amount="1").status_code == 200
-    april = api.call("finance", "GET", "/transactions?section=allocations&month=2026-04").json()["items"][0]
-    assert api.reverse("finance", april["id"]).status_code == 200
-    assert attempt(allocation_date="2026-04-02").status_code == 200
-
-
 def test_month_and_date_filters_cover_all_records_net_of_reversals_and_balance_carries_forward(api):
-    account = api.allocate(allocation_date="2026-01-31", amount="1000").json()["account_id"]
+    account = api.fund(allocation_date="2026-01-31", amount="1000")["account_id"]
     for index in range(12):
         assert api.spend(account, expense_date="2026-02-28", amount="10.10", title=f"Tea {index}").status_code == 200
     assert api.spend(account, expense_date="2026-03-01", amount="5").status_code == 200
@@ -249,11 +246,11 @@ def test_month_and_date_filters_cover_all_records_net_of_reversals_and_balance_c
 
     # January's unspent money stays available and is topped up, never reset.
     assert figures(api.summary()) == ("1000.00", "126.20", "873.80")
-    assert api.allocate(amount="100").json()["balance_after"] == "973.80"
+    assert api.fund(amount="100")["balance_after"] == "973.80"
 
 
 def test_ledger_is_append_only_audited_and_separate_from_other_finance_records(api):
-    item = api.allocate().json()
+    item = api.fund()
     api.spend(item["account_id"])
     with SessionLocal() as db:
         row = db.get(PettyCashTransaction, item["id"])
@@ -266,7 +263,8 @@ def test_ledger_is_append_only_audited_and_separate_from_other_finance_records(a
             db.flush()
         db.rollback()
         events = db.scalars(select(AuditEvent.event_type).where(AuditEvent.module == "petty_cash").order_by(AuditEvent.id)).all()
-        assert events == ["PETTY_CASH_ALLOCATION", "PETTY_CASH_EXPENSE"]
+        assert "PETTY_CASH_ALLOCATION" in events and "PETTY_CASH_EXPENSE" in events
+        assert "PETTY_CASH_REQUEST_SUBMITTED" in events and "PETTY_CASH_REQUEST_RELEASED" in events
         assert db.scalar(select(func.count(ExpenseClaim.id))) == db.scalar(select(func.count(Payable.id))) == 0
 
 
@@ -284,16 +282,19 @@ def test_concurrent_requests_cannot_overspend_or_duplicate_on_postgresql():
         Base.metadata.create_all(engine)
         with Session() as db:
             branch = Branch(code="HO", name="Head Office")
-            people = [User(email=f"{role}@pc.test", full_name=role, role=role, password_hash="x", branch="Head Office") for role in ("finance", "admin")]
+            people = [User(email=email, full_name=role, role="management" if role in ("vinod", "chethan") else role,
+                           password_hash="x", branch="Head Office")
+                      for role, email in [("finance", "finance@pc.test"), ("admin", "admin@pc.test"),
+                                          ("vinod", VINOD), ("chethan", CHETHAN)]]
             db.add_all([branch, *people])
             db.commit()
-            branch_id, (finance_id, admin_id) = branch.id, [user.id for user in people]
+            branch_id, ids = branch.id, {user.full_name: user.id for user in people}
 
-        def run(user_id, action, **values):
+        def run(user_id, operation, **values):
             with Session() as db:
                 user = db.get(User, user_id)
                 try:
-                    return action(db, None, CurrentAuth(user=user, claims={"role": user.role}, session=None), **values).id
+                    return operation(db, None, CurrentAuth(user=user, claims={"role": user.role}, session=None), **values).id
                 except HTTPException as exc:
                     return exc.status_code * -1
 
@@ -301,40 +302,48 @@ def test_concurrent_requests_cannot_overspend_or_duplicate_on_postgresql():
             with ThreadPoolExecutor(count) as pool:
                 return list(pool.map(call, range(count)))
 
-        def allocation(key, reference=None, confirmed=None):
-            return run(finance_id, service.allocate, request_id=key, recipient_id=admin_id, branch_id=branch_id, amount="100",
-                       allocation_date=date.today(), payment_mode="upi" if reference else "cash", reference=reference, remarks=None,
-                       confirmed_month_allocated=confirmed)
+        # Concurrent releases of one approved request: exactly one records the funds.
+        funding = run(ids["admin"], request_service.submit, submission_key=str(uuid.uuid4()), recipient_id=ids["admin"],
+                      branch_id=branch_id, amount="1000", purpose="Float", remarks=None, request_date=date.today())
+        decisions = together(2, lambda index: run(ids[("vinod", "chethan")[index]], request_service.decide,
+                                                  request_id=funding, action="approve", remarks=None))
+        assert all(result > 0 for result in decisions)
+        results = together(10, lambda _: run(ids["finance"], request_service.release, request_id=funding,
+                                             release_key=str(uuid.uuid4()), amount="1000", payment_mode="cash",
+                                             payment_date=date.today(), reference=None, remarks=None))
+        assert sum(result > 0 for result in results) == 1 and results.count(-409) == 9
 
-        # Of ten first-time or ten equally confirmed allocations at once, only one may go through.
-        def recorded(results):
-            return sum(result > 0 for result in results), results.count(-409)
-
-        assert recorded(together(10, lambda _: allocation(str(uuid.uuid4())))) == (1, 9)
-        assert recorded(together(10, lambda _: allocation(str(uuid.uuid4()), "UTR9", "100.00"))) == (1, 9)
+        # The same release submission replayed records once.
         same = str(uuid.uuid4())
-        assert len(set(together(10, lambda _: allocation(same, confirmed="200.00")))) == 1
-        for total in range(300, 1200, 100):
-            assert allocation(str(uuid.uuid4()), confirmed=f"{total}.00") > 0
+        second = run(ids["admin"], request_service.submit, submission_key=str(uuid.uuid4()), recipient_id=ids["admin"],
+                     branch_id=branch_id, amount="500", purpose="Float", remarks=None, request_date=date.today())
+        for approver in ("vinod", "chethan"):
+            assert run(ids[approver], request_service.decide, request_id=second, action="approve", remarks=None) > 0
+        replays = together(10, lambda _: run(ids["finance"], request_service.release, request_id=second,
+                                             release_key=same, amount="500", payment_mode="cash",
+                                             payment_date=date.today(), reference=None, remarks=None))
+        assert len(set(replays)) == 1
+
         with Session() as db:
             account = db.scalars(select(PettyCashAccount)).one()
-            assert account.balance_paise == 120000
+            assert account.balance_paise == 150000
 
         def expense(key, index):
             bill = service.ValidatedFinanceAttachment(f"{index}.pdf", "application/pdf", ".pdf", f"%PDF-{index}".encode())
-            return run(admin_id, service.record_expense, request_id=key, account_id=account.id, title="Tea", category="other",
-                       expense_date=date.today(), amount="500", description="d", bills=[bill])
+            return run(ids["admin"], service.record_expense, request_id=key, account_id=account.id, title="Tea",
+                       category="other", expense_date=date.today(), amount="500", description="d", bills=[bill])
 
         results = together(10, lambda index: expense(str(uuid.uuid4()), index))
-        assert sum(result > 0 for result in results) == 2 and results.count(-409) == 8
+        assert sum(result > 0 for result in results) == 3 and results.count(-409) == 7
         target = max(results)
-        reversals = together(6, lambda _: run(admin_id, service.reverse, transaction_id=target, request_id=str(uuid.uuid4()), reason="Mistake"))
+        reversals = together(6, lambda _: run(ids["admin"], service.reverse, transaction_id=target,
+                                              request_id=str(uuid.uuid4()), reason="Mistake"))
         assert sum(result > 0 for result in reversals) == 1
         same = str(uuid.uuid4())
         assert len(set(together(10, lambda _: expense(same, 99)))) == 1
         with Session() as db:
             summary = service.account_summaries(db)
-            assert (summary["total_allocated"], summary["total_expenses"], summary["available_balance"]) == ("1200.00", "1000.00", "200.00")
+            assert (summary["total_allocated"], summary["total_expenses"], summary["available_balance"]) == ("1500.00", "1500.00", "0.00")
     finally:
         engine.dispose()
         with owner.begin() as connection:

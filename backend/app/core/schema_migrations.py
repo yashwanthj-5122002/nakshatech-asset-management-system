@@ -49,6 +49,67 @@ def _migrate_login_security(connection) -> None:
             connection.execute(text(f"ALTER TABLE users ADD COLUMN {name} {sql_type}"))
 
 
+def _migrate_petty_cash_request_number(connection) -> None:
+    """Upgrade the experimental request table without replacing its records."""
+    inspector = inspect(connection, raiseerr=False)
+    table = "petty_cash_requests"
+    if inspector is None or not inspector.has_table(table):
+        return
+
+    columns = {column["name"]: column for column in inspector.get_columns(table)}
+    column = columns.get("request_number")
+    if column is None:
+        connection.execute(text(
+            "ALTER TABLE petty_cash_requests ADD COLUMN request_number VARCHAR(24)"
+        ))
+        logger.info("Added petty_cash_requests.request_number")
+    elif not column["nullable"]:
+        # New request numbers are derived from the generated primary key after
+        # the insert, within the same transaction.
+        if connection.dialect.name != "postgresql":
+            raise RuntimeError("Legacy petty cash request_number is NOT NULL; contact the DBA before proceeding")
+        connection.execute(text(
+            "ALTER TABLE petty_cash_requests ALTER COLUMN request_number DROP NOT NULL"
+        ))
+
+    # Backfill only missing numbers; do not change any existing identifiers,
+    # request amounts, approvals, releases, or ledger records.
+    rows = connection.execute(text(
+        "SELECT id, created_at FROM petty_cash_requests WHERE request_number IS NULL ORDER BY id"
+    )).mappings().all()
+    for row in rows:
+        created_at = row["created_at"]
+        if created_at is None:
+            raise RuntimeError("Petty cash request has no creation date; migration cannot assign its number")
+        year = created_at.year if hasattr(created_at, "year") else int(str(created_at)[:4])
+        request_number = f"PCR-{year}-{row['id']:05d}"
+        connection.execute(text(
+            "UPDATE petty_cash_requests SET request_number = :number "
+            "WHERE id = :id AND request_number IS NULL"
+        ), {"number": request_number, "id": row["id"]})
+
+    # Fresh installations already have the ORM's unique index. Only add one
+    # to legacy installations which do not have an equivalent unique rule.
+    inspector = inspect(connection)
+    index_exists = any(
+        index.get("unique") and index.get("column_names") == ["request_number"]
+        and (index.get("dialect_options") or {}).get("postgresql_where") is None
+        and (index.get("dialect_options") or {}).get("sqlite_where") is None
+        for index in inspector.get_indexes(table)
+    )
+    constraint_exists = any(
+        constraint.get("column_names") == ["request_number"]
+        for constraint in inspector.get_unique_constraints(table)
+    )
+    if not (index_exists or constraint_exists):
+        connection.execute(text(
+            "CREATE UNIQUE INDEX uq_petty_cash_requests_request_number_compat "
+            "ON petty_cash_requests (request_number)"
+        ))
+    if rows:
+        logger.info("Backfilled %s missing petty cash request numbers", len(rows))
+
+
 def run_startup_schema_migrations(engine: Engine) -> None:
     """Migrate a supported PostgreSQL schema once; safe to call per process.
 
@@ -58,6 +119,7 @@ def run_startup_schema_migrations(engine: Engine) -> None:
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
             _migrate_login_security(connection)
+            _migrate_petty_cash_request_number(connection)
             if inspect(connection).has_table("prj_business_projections"):
                 columns = {c["name"] for c in inspect(connection).get_columns("prj_business_projections")}
                 for name, sql_type in (
@@ -79,6 +141,7 @@ def run_startup_schema_migrations(engine: Engine) -> None:
         connection.execute(text("SET LOCAL statement_timeout = '120s'"))
         connection.execute(text("SELECT pg_advisory_xact_lock(20261125, 209)"))
         _migrate_login_security(connection)
+        _migrate_petty_cash_request_number(connection)
 
         if connection.execute(text("SELECT to_regclass('bd_employee_prospects')")).scalar_one() is not None:
             connection.execute(text("LOCK TABLE bd_employee_prospects IN SHARE ROW EXCLUSIVE MODE"))

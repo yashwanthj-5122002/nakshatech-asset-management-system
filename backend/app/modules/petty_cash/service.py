@@ -46,7 +46,7 @@ _AMOUNT = re.compile(r"\d{1,10}(\.\d{1,2})?")
 
 def require_role(auth: CurrentAuth, *roles: str) -> None:
     # Exact match on purpose: Software Team's Admin equivalence must not extend to handling cash.
-    if auth.effective_role not in roles:
+    if auth.effective_role not in roles or auth.user.role != auth.effective_role:
         raise HTTPException(403, "You are not authorized to use this petty cash function")
 
 
@@ -121,15 +121,21 @@ def get_or_create_account(db: Session, recipient_id: int, branch_id: int) -> Pet
     return account
 
 
-def finish(db: Session, request: Request, auth: CurrentAuth, item: PettyCashTransaction, branch_id: int) -> PettyCashTransaction:
-    """Audit and commit. If the same submission won a race, return its record instead."""
+def finish(db: Session, request: Request, auth: CurrentAuth, item: PettyCashTransaction, branch_id: int,
+           *, commit: bool = True) -> PettyCashTransaction:
+    """Audit and commit. If the same submission won a race, return its record instead.
+
+    ``commit=False`` lets a caller (the approved-funds release) keep the ledger entry
+    in the same database transaction as its own status change.
+    """
     record_audit(
         db, event_type=f"PETTY_CASH_{item.kind.upper()}", request=request, user=auth.user, branch_id=branch_id,
         module="petty_cash", target_type="petty_cash_transaction", target_id=item.id,
         details={"code": item.code, "account_id": item.account_id, "amount": money(item.amount_paise),
                  "balance_after": money(item.balance_after_paise), "reverses_id": item.reverses_id},
     )
-    db.commit()
+    if commit:
+        db.commit()
     return item
 
 
@@ -143,38 +149,28 @@ def recover_conflict(db: Session, request_id: str, request_hash: str, message: s
 
 def eligible_recipients(db: Session) -> list[User]:
     return list(db.scalars(
-        select(User).where(User.role == ADMIN, User.is_active.is_(True)).order_by(User.full_name, User.id)).all())
+        select(User).where(User.role == ADMIN, User.is_active.is_(True), User.account_status == "active").order_by(User.full_name, User.id)).all())
 
 
 def month_range(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(year, month, monthrange(year, month)[1])
 
 
-def month_allocated(db: Session, recipient_id: int, branch_id: int, on: date, request_id: str) -> int:
-    """Effective allocations dated in the same month. Reversed ones, and this same submission, do not count."""
-    reversal = aliased(PettyCashTransaction)
-    return int(db.scalar(
-        select(func.coalesce(func.sum(PettyCashTransaction.amount_paise), 0))
-        .join(PettyCashAccount, PettyCashAccount.id == PettyCashTransaction.account_id)
-        .outerjoin(reversal, reversal.reverses_id == PettyCashTransaction.id)
-        .where(PettyCashAccount.recipient_id == recipient_id, PettyCashAccount.branch_id == branch_id,
-               PettyCashTransaction.kind == ALLOCATION, PettyCashTransaction.transaction_date.between(*month_range(on.year, on.month)),
-               PettyCashTransaction.request_id != request_id, reversal.id.is_(None))))
+def record_allocation(db: Session, request: Request, auth: CurrentAuth, *, request_id: str, recipient_id: int, branch_id: int,
+                      amount: str, allocation_date: date, payment_mode: str, reference: str | None, remarks: str | None,
+                      commit: bool = True) -> PettyCashTransaction:
+    """The single ledger write path for petty cash funding.
 
-
-def monthly_status(db: Session, *, request_id: str, recipient_id: int, branch_id: int, allocation_date: date, amount: str) -> dict:
-    proposed, previous = parse_amount(amount), month_allocated(db, recipient_id, branch_id, allocation_date, request_id)
-    return {"month": f"{allocation_date:%Y-%m}", "previous_allocated": money(previous), "proposed_amount": money(proposed),
-            "resulting_total": money(previous + proposed), "requires_confirmation": previous > 0}
-
-
-def allocate(db: Session, request: Request, auth: CurrentAuth, *, request_id: str, recipient_id: int, branch_id: int,
-             amount: str, allocation_date: date, payment_mode: str, reference: str | None, remarks: str | None,
-             confirmed_month_allocated: str | None = None) -> PettyCashTransaction:
+    Only the dual-approval release workflow calls this, so no allocation can be
+    recorded without both management approvals first.
+    """
+    require_role(auth, FINANCE)
     paise = parse_amount(amount)
     reference, remarks = clean(reference), clean(remarks)
     request_hash = fingerprint(ALLOCATION, auth.user.id, recipient_id, branch_id, paise, allocation_date, payment_mode, reference, remarks)
     if existing := find_replay(db, request_id, request_hash):
+        if not commit:
+            raise HTTPException(409, "This release key was already used for a ledger entry")
         return existing
     check_date(allocation_date, "Allocation date")
     if payment_mode not in PAYMENT_MODES:
@@ -182,20 +178,17 @@ def allocate(db: Session, request: Request, auth: CurrentAuth, *, request_id: st
     if payment_mode != "cash" and not reference:
         raise HTTPException(422, "Transaction reference is required for Bank Transfer and UPI")
     recipient = db.get(User, recipient_id)
-    if not recipient or recipient.role != ADMIN or not recipient.is_active:
+    if not recipient or recipient.role != ADMIN or not recipient.is_active or recipient.account_status != "active":
         raise HTTPException(422, "Select an active Admin as the recipient")
     if branch_id not in {branch.id for branch in get_user_branches(db, recipient)}:
         raise HTTPException(422, "The recipient is not authorized for this branch")
     try:
         account = lock_account(db, get_or_create_account(db, recipient_id, branch_id).id)
         if existing := find_replay(db, request_id, request_hash):
+            if not commit:
+                raise HTTPException(409, "This release key was already used for a ledger entry")
             db.rollback()
             return existing
-        # Finance must have confirmed the month's current total. Checked under the account lock, so an
-        # allocation recorded by someone else in the meantime needs a fresh confirmation.
-        previous = month_allocated(db, recipient_id, branch_id, allocation_date, request_id)
-        if previous and confirmed_month_allocated != money(previous):
-            raise HTTPException(409, f"Funds already allocated for {allocation_date:%B %Y}: ₹{money(previous)}. Confirm the additional allocation to continue.")
         item = PettyCashTransaction(
             account_id=account.id, kind=ALLOCATION, amount_paise=paise, balance_after_paise=move_balance(db, account.id, paise),
             transaction_date=allocation_date, request_id=request_id, request_hash=request_hash, payment_mode=payment_mode,
@@ -206,8 +199,12 @@ def allocate(db: Session, request: Request, auth: CurrentAuth, *, request_id: st
             key = f"{payment_mode}:{''.join(reference.split()).upper()}"
             db.add(PettyCashReference(reference_key=key, transaction_id=item.id))
             db.flush()
-        return finish(db, request, auth, item, branch_id)
-    except IntegrityError:
+        return finish(db, request, auth, item, branch_id, commit=commit)
+    except IntegrityError as exc:
+        if not commit:
+            # The caller holds the funding-request row lock. Never roll it back
+            # and continue payment recording outside that transaction.
+            raise HTTPException(409, "An allocation with this transaction reference or release key is already recorded") from exc
         return recover_conflict(db, request_id, request_hash, "An allocation with this transaction reference is already recorded")
 
 
